@@ -124,6 +124,16 @@ function _hub_forget!(l::HubLink, p::HubPeer)
     _hub_drop!(p)
 end
 
+# Whose `key` is, asking the authority again when it is one it has not heard of (a hub that joined
+# after this one took its ticket), at most every few seconds.
+function _vouch(l::HubLink, key::AbstractString)
+    isempty(key) && return nothing
+    v = key_owner(l.authority, key)
+    v === nothing && time() - keys_checked(l.authority) > 5 || return v
+    try refresh_keys!(l.authority) catch end
+    return key_owner(l.authority, key)
+end
+
 # Every minute, which keys the authority still vouches for: a peer whose key it no longer does is forgotten.
 function _hub_keys_watch(l::HubLink)
     while !l.closed
@@ -271,7 +281,7 @@ function _hub_control!(l::HubLink, p::HubPeer, m)
         # The key it says is its own: vouched for or not. A hello proves nothing; the CURVE handshake to
         # a worker does (gate protocol v3), this tells who to expect there.
         p.key = string(get(m, "key", ""))
-        p.vouched = isempty(p.key) ? nothing : key_owner(l.authority, p.key)
+        p.vouched = _vouch(l, p.key)
     elseif t == "ping"
         _hub_send(p, Dict("t" => "pong", "id" => m["id"]))
     elseif t == "grant"

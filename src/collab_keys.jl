@@ -23,6 +23,9 @@ Ask again which keys `authority` vouches for. Returns those it no longer does.
 """
 function refresh_keys! end
 
+"When `authority` was last asked which keys it vouches for (`time()`)."
+keys_checked(::KeyAuthority) = 0.0
+
 "The keys a knowledge base vouches for in project `project`'s rooms (collab.jl's hub keys there)."
 mutable struct ZemiKeys <: KeyAuthority
     const origin::String
@@ -44,6 +47,8 @@ function _set_keys!(k::ZemiKeys, list)
     k.checked = time()
     return k
 end
+
+keys_checked(k::ZemiKeys) = k.checked
 
 key_owner(k::ZemiKeys, key::AbstractString) = get(k.keys, String(key), nothing)
 
