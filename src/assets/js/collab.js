@@ -96,6 +96,14 @@
 #cw-grantmenu label:hover{background:var(--bg3,#1a1e2e)} #cw-grantmenu label.off{opacity:.5;cursor:default}
 #cw-grantmenu small{color:var(--dim,#6a7090)}
 #cw-grantmenu button{margin:6px 6px 2px;font:12px system-ui,sans-serif}
+.collab-compute .cw-ask{--c:var(--gold,#ffd700);animation:cw-pulse 1.6s ease-in-out infinite}
+@keyframes cw-pulse{50%{background:color-mix(in srgb,var(--c) 30%,transparent)}}
+#cw-grantmenu.cw-askmenu{max-width:560px}
+#cw-grantmenu .cw-diff{margin:4px 6px;padding:6px 8px;max-height:260px;overflow:auto;background:var(--bg,#0d1120);border-radius:5px;
+  font:12px/1.45 var(--mono,ui-monospace,monospace);white-space:pre}
+#cw-grantmenu .cw-diff .add{color:var(--green,#56d364)} #cw-grantmenu .cw-diff .del{color:var(--red,#e57575)}
+#cw-grantmenu .cw-row{display:flex;gap:6px;justify-content:flex-end}
+.collab-run .cw-askbtn{margin:0 8px 8px;font:12px system-ui,sans-serif}
 .collab-run{margin:6px 0 2px;border:1px solid color-mix(in srgb,var(--green,#56d364) 40%,transparent);border-radius:6px;
   background:color-mix(in srgb,var(--green,#56d364) 5%,transparent);font-size:12.5px}
 .collab-run .cw-rh{display:flex;align-items:center;gap:8px;padding:4px 8px;color:var(--dim,#6a7090);font-size:11px;
@@ -136,7 +144,10 @@
       doc.on('update', this._onUpdate);
       awareness.on('update', this._onAware);
       awareness.on('change', this._onAwareChange);
-      this.timers = [setInterval(() => this.stats(), 3000), setInterval(() => this.sendSig({ type: 'ping' }), 25000)];
+      // Each page says it is here every 20 s; one not heard from for a minute, and not reached directly, has
+      // gone without saying so (a closed laptop, a killed tab) and is dropped.
+      this.timers = [setInterval(() => this.stats(), 3000), setInterval(() => this.sendSig({ type: 'ping' }), 25000),
+                     setInterval(() => { this.publish(this.room, { type: 'here', from: this.me }); this.prune(); }, 20000)];
       this._bye = () => this.publish(this.room, { type: 'bye', from: this.me });
       window.addEventListener('beforeunload', this._bye);
       this.connect();
@@ -164,8 +175,10 @@
     publish(topic, data) { this.sendSig({ type: 'publish', topic, data }); }
     onPublish(topic, data) {
       if (!data || data.from === this.me || (data.to && data.to !== this.me)) return;
+      const known = this.peers.get(data.from);
+      if (known) known.heard = Date.now();
       if (topic === this.room) {
-        if (data.type === 'announce') this.meet(data.from, !data.to);
+        if (data.type === 'announce' || data.type === 'here') this.meet(data.from, data.type === 'announce' && !data.to);
         else if (data.type === 'signal') this.signal(data.from, data.signal);
         else if (data.type === 'bye') this.drop(data.from);
       } else if (topic === this.relayTopic && typeof data.m === 'string') {
@@ -190,6 +203,10 @@
       }
       this.onChange();
       return p;
+    }
+    prune() {
+      const now = Date.now();
+      for (const p of [...this.peers.values()]) if (p.state !== 'direct' && now - (p.heard || p.since) > 60000) this.drop(p.id);
     }
     drop(id) {
       const p = this.peers.get(id); if (!p) return;
@@ -275,6 +292,7 @@
     }
     // A message from peer `p`, by `via`: applied, and what it asks for answered the same way.
     receive(p, data, via) {
+      p.heard = Date.now();
       const { encoding: e, decoding: d, sync, awareness: a } = this.SY;
       try {
         const dec = d.createDecoder(data), enc = e.createEncoder();
@@ -580,7 +598,26 @@
     return undefined;
   }
   // A grant holds while the cell's text is the source granted: as the hub has it, and as it is typed.
-  const holds = (id, grant) => { const h = liveHash(id); return grant.current && (h === undefined || h === grant.hash); };
+  const holds = (id, grant) => { const h = liveHash(id); return h === undefined ? grant.current : h === grant.hash; };
+  const sha256 = async text => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))]
+    .map(x => x.toString(16).padStart(2, '0')).join('');
+
+  // Lines of `a` and `b`, marked ' ' kept, '-' gone, '+' new (longest common subsequence; a long cell is shown whole).
+  function lineDiff(a, b) {
+    const A = a.split('\n'), B = b.split('\n'), n = A.length, m = B.length;
+    if (n * m > 250000) return [...A.map(x => ['-', x]), ...B.map(x => ['+', x])];
+    const L = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+    const out = []; let i = 0, j = 0;
+    while (i < n && j < m) {
+      if (A[i] === B[j]) { out.push([' ', A[i]]); i++; j++; }
+      else if (L[i + 1][j] >= L[i][j + 1]) out.push(['-', A[i++]]);
+      else out.push(['+', B[j++]]);
+    }
+    while (i < n) out.push(['-', A[i++]]);
+    while (j < m) out.push(['+', B[j++]]);
+    return out;
+  }
   let computeTimer = null;
   const computeSoon = () => { clearTimeout(computeTimer); computeTimer = setTimeout(compute, 250); };
 
@@ -590,6 +627,18 @@
     if (!h) { document.querySelectorAll('.collab-run').forEach(el => el.remove()); return; }
     const granted = new Map((h.granted || []).map(g => [g.cell, g]));
     const received = new Map((h.received || []).map(r => [r.cell, r]));
+    const asks = new Map();
+    for (const a of h.asks || []) (asks.get(a.cell) || asks.set(a.cell, []).get(a.cell)).push(a);
+    // This page's asks: run once granted the text asked for; told so when turned down.
+    for (const [id, want] of S.asking) {
+      const r = received.get(id), a = (h.asked || []).find(x => x.cell === id);
+      if (r && r.hash === want.hash) { S.asking.delete(id); if (liveHash(id) === want.hash) runOn(id); }
+      else if (a && a.state === 'declined' && a.hash === want.hash) {
+        S.asking.delete(id);
+        S.runs.set(id, { busy: false, from: want.name, at: Date.now(), v: (S.runV = (S.runV || 0) + 1),
+                         result: { error: `${want.name} declined to run this version.` } });
+      }
+    }
     const offer = h.can_grant && (h.peers || []).some(x => x.state === 'open');
     document.querySelectorAll('.cell.code').forEach(cell => {
       const id = cell.dataset.cid, head = cell.querySelector('.cellhead');
@@ -611,12 +660,15 @@
           ? 'Run this cell on ' + r.from + "'s worker" : 'Changed since ' + r.from + ' granted it: their worker runs only the source they granted')}">` +
           `${busy ? '…' : '▶'} on ${esc(r.from)}</button>`;
       }
+      for (const a of asks.get(id) || [])
+        html += `<button class="cw-tag cw-ask" data-ask="${esc(id)}" data-peer="${esc(a.peer)}" title="${esc(a.name)} asks to run this cell as it is now on your worker">✋ ${esc(a.name)} asks</button>`;
       if (!html) return;
       const span = document.createElement('span');
       span.className = 'collab-compute';
       span.innerHTML = html;
       span.querySelectorAll('[data-grant]').forEach(b => b.onclick = e => { e.stopPropagation(); grantMenu(b, b.dataset.grant); });
       span.querySelectorAll('[data-run]').forEach(b => b.onclick = e => { e.stopPropagation(); runOn(b.dataset.run); });
+      span.querySelectorAll('[data-ask]').forEach(b => b.onclick = e => { e.stopPropagation(); askMenu(b, b.dataset.ask, b.dataset.peer); });
       head.appendChild(span);
     });
     // Results: kept while the page lives, drawn again only when a run changes them.
@@ -640,6 +692,15 @@
       ` · ${esc(new Date(x.at).toLocaleTimeString())}</span><button class="x" title="Put away">✕</button></div>`;
     const pre = (text, cls) => { if (!text) return; const p = document.createElement('pre'); if (cls) p.className = cls; p.textContent = text; box.appendChild(p); };
     pre(r.error, 'err');
+    if (r.askable) {
+      const b = document.createElement('button');
+      b.className = 'cw-btn go cw-askbtn';
+      const waiting = S.asking.has(id);
+      b.textContent = waiting ? `Asked ${x.from}: waiting for an answer…` : `Ask ${x.from} to run this version`;
+      b.disabled = waiting;
+      b.onclick = () => askFor(id);
+      box.appendChild(b);
+    }
     pre(r.stdout);
     pre(r.stderr, 'err');
     pre(r.exception, 'err');
@@ -667,9 +728,9 @@
     const r = ((S.hubs && S.hubs.received) || []).find(x => x.cell === id);
     if (!r || (S.runs.get(id) || {}).busy) return;
     if (!holds(id, r)) {
-      // Their worker would run the source they granted, which is not what this cell shows.
+      // Their worker would run the source they granted, which is not what this cell shows: ask for this one.
       S.runs.set(id, { busy: false, from: r.from, at: Date.now(), v: (S.runV = (S.runV || 0) + 1),
-                       result: { error: `This cell has changed since ${r.from} granted it, and their worker runs only the source granted. Ask them to grant it again.` } });
+                       result: { error: `This cell has changed since ${r.from} granted it, and their worker runs only the text granted.`, askable: true } });
       return compute();
     }
     S.runs.set(id, { ...(S.runs.get(id) || {}), busy: true });
@@ -680,6 +741,51 @@
     if (!S) return;
     S.runs.set(id, { busy: false, result, from: result.ran_on || r.from, at: Date.now(), v: (S.runV = (S.runV || 0) + 1) });
     compute();
+  }
+
+  async function askFor(id) {
+    const r = ((S.hubs && S.hubs.received) || []).find(x => x.cell === id), yt = S.texts.get(id);
+    if (!r || !yt) return;
+    const hash = await sha256(yt.toString());
+    const res = await api('POST', '/api/collab/ask', { cell: id, hash });
+    const x = S.runs.get(id) || {};
+    if (res && res.error) S.runs.set(id, { ...x, v: (S.runV = (S.runV || 0) + 1), result: { error: res.error } });
+    else {
+      S.asking.set(id, { hash, name: r.from });
+      S.runs.set(id, { ...x, v: (S.runV = (S.runV || 0) + 1), result: { ...x.result } });   // drawn again, as waiting
+    }
+    compute();
+  }
+
+  // An ask, on the owner's page: what changed since the asker was granted the cell, to allow or decline.
+  async function askMenu(anchor, id, peer) {
+    closeMenu();
+    const a = ((S.hubs && S.hubs.asks) || []).find(x => x.cell === id && x.peer === peer), yt = S.texts.get(id);
+    if (!a || !yt) return;
+    const text = yt.toString(), same = (await sha256(text)) === a.hash;
+    const m = document.createElement('div');
+    m.id = 'cw-grantmenu'; m.className = 'cw-askmenu';
+    const diff = a.was ? lineDiff(a.was, text) : text.split('\n').map(x => ['+', x]);
+    m.innerHTML = `<div class="cw-mh"><b>${esc(a.name)}</b> asks to run <b>${esc(id)}</b> as it is now on your worker.` +
+      (a.was ? ' What changed since you granted it:' : ' It was not granted to them before:') + '</div>' +
+      `<pre class="cw-diff">${diff.map(([k, l]) => `<span class="${k === '+' ? 'add' : k === '-' ? 'del' : ''}">${k} ${esc(l)}</span>`).join('\n')}</pre>` +
+      (same ? '' : `<div class="cw-mh" style="color:var(--gold,#ffd700)">The cell has changed since ${esc(a.name)} asked: this is not the text they asked for.</div>`) +
+      `<div class="cw-row"><button class="cw-btn go" data-allow${same ? '' : ' disabled'}>Allow</button><button class="cw-btn" data-decline>Decline</button></div>`;
+    document.body.appendChild(m);
+    const rc = anchor.getBoundingClientRect();
+    m.style.left = Math.max(8, Math.min(rc.left + scrollX, scrollX + innerWidth - m.offsetWidth - 8)) + 'px';
+    m.style.top = (rc.bottom + scrollY + 4) + 'px';
+    m.onclick = e => e.stopPropagation();
+    const say = res => { if (res && res.error) { const d = document.createElement('div'); d.className = 'cw-mh'; d.style.color = 'var(--red,#e57575)'; d.textContent = res.error; m.appendChild(d); return true; } };
+    m.querySelector('[data-allow]').onclick = async () => {
+      if (say(await api('POST', '/api/collab/grant', { cell: id, peer, source: text }))) return;
+      await pollHubs(); closeMenu();
+    };
+    m.querySelector('[data-decline]').onclick = async () => {
+      if (say(await api('POST', '/api/collab/decline', { cell: id, peer }))) return;
+      await pollHubs(); closeMenu();
+    };
+    setTimeout(() => document.addEventListener('click', closeMenu), 0);
   }
 
   function closeMenu() { const m = document.getElementById('cw-grantmenu'); if (m) m.remove(); document.removeEventListener('click', closeMenu); }
@@ -811,7 +917,7 @@
     const color = chosen && COLORS.includes(chosen) ? chosen : COLORS[nameHash % COLORS.length];
     awareness.setLocalStateField('user', { name: t.name || 'Someone', color, colorLight: color + '33', since: Date.now() });
     S = { SY, doc, awareness, order: doc.getArray('order'), meta: doc.getMap('meta'), texts: doc.getMap('text'),
-          committed: doc.getMap('committed'), bound: new Map(), unshared: new Set(), runs: new Map(), base: null, applying: false, pref: color,
+          committed: doc.getMap('committed'), bound: new Map(), unshared: new Set(), runs: new Map(), asking: new Map(), base: null, applying: false, pref: color,
           kb, project, mode, room: t.room, name: t.name, others: t.rooms || [], started: Date.now() };
     S.provider = new Room(SY, { ws: t.ws, room: t.room, doc, awareness, mode, onChange: () => { decorate(); ui.render(); } });
     sessionStorage.setItem(inRoomKey(), JSON.stringify({ kb, project, mode }));

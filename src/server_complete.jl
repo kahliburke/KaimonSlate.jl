@@ -2879,12 +2879,20 @@ function _make_router(h::Hub)
         _json(r)
     end))
     # Granting a cell to another hub in the room, taking it back, and running a cell granted to this one
-    # (collab_peer.jl). Bodies {cell, peer} and {cell}.
+    # (collab_peer.jl), and asking for and declining a cell's changed text. Bodies {cell, peer[, source]}, {cell[, hash]}.
     _collab_json(f) = try _json(f()) catch e
         HTTP.Response(400, ["Content-Type" => "application/json"], JSON.json(Dict("error" => sprint(showerror, e))))
     end
     HTTP.register!(router, "POST", "/api/{id}/collab/grant", req -> _withnb(h, req, nb -> begin
-        b = _body(req); _collab_json(() -> collab_grant!(nb, String(get(b, "cell", "")), String(get(b, "peer", ""))))
+        b = _body(req)
+        src = get(b, "source", nothing)
+        _collab_json(() -> collab_grant!(nb, String(get(b, "cell", "")), String(get(b, "peer", "")); source = src isa AbstractString ? src : nothing))
+    end))
+    HTTP.register!(router, "POST", "/api/{id}/collab/ask", req -> _withnb(h, req, nb -> begin
+        b = _body(req); _collab_json(() -> collab_ask!(nb, String(get(b, "cell", "")), String(get(b, "hash", ""))))
+    end))
+    HTTP.register!(router, "POST", "/api/{id}/collab/decline", req -> _withnb(h, req, nb -> begin
+        b = _body(req); _collab_json(() -> collab_decline!(nb, String(get(b, "cell", "")), String(get(b, "peer", ""))))
     end))
     HTTP.register!(router, "POST", "/api/{id}/collab/revoke", req -> _withnb(h, req, nb -> begin
         b = _body(req); _collab_json(() -> collab_revoke!(nb, String(get(b, "cell", "")), String(get(b, "peer", ""))))

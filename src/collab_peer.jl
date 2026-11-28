@@ -109,10 +109,11 @@ _push_policy!(nb, w) = ReportEngine._tool(w.kernel, "__slate_peer_policy", Dict(
     collab_grant!(nb, cell, peer) -> NamedTuple
 
 Grant cell `cell` of notebook `nb` to hub `peer` (an id from `collab_hubs`): its worker may run that
-cell's present source for that hub's key. The grant is sent to the hub. A changed cell needs granting
+cell's present source for that hub's key, or `source`, the cell's text as its owner saw and approved it
+(an answer to an ask). The grant is sent to the hub. A changed cell needs granting
 again. Returns `(; cell, hash, to)`.
 """
-function collab_grant!(nb, cell::AbstractString, peer::AbstractString)
+function collab_grant!(nb, cell::AbstractString, peer::AbstractString; source::Union{Nothing,AbstractString} = nothing)
     l = lock(() -> get(HUB_LINKS, nb.id, nothing), HUB_LINKS_LOCK)
     l === nothing && error("This notebook is in no room")
     p = lock(() -> get(l.peers, String(peer), nothing), l.lock)
@@ -122,7 +123,7 @@ function collab_grant!(nb, cell::AbstractString, peer::AbstractString)
     p.vouched === nothing && error("That hub's key is not one the knowledge base vouches for")
     c = findfirst(x -> x.id == cell, nb.report.cells)
     c === nothing && error("No cell $cell")
-    source = nb.report.cells[c].source
+    source = source === nothing ? nb.report.cells[c].source : String(source)
     hash = bytes2hex(SHA.sha256(source))
     w = _grantable_worker(nb)
     lock(_GRANTS_LOCK) do
@@ -130,6 +131,7 @@ function collab_grant!(nb, cell::AbstractString, peer::AbstractString)
         get!(Dict{String,NamedTuple}, _GRANTS[nb.id], p.key)[String(cell)] = (; hash, source)
     end
     _push_policy!(nb, w)
+    lock(() -> delete!(l.asks, (p.id, String(cell))), l.lock)
     _hub_send(p, Dict("t" => "grant", "cell" => String(cell), "hash" => hash, "server_key" => w.server_key,
                       "endpoint" => w.endpoint))
     return (; cell = String(cell), hash, to = p.name)
@@ -157,7 +159,9 @@ _cell_hash(nb, cell) = (i = findfirst(x -> x.id == cell, nb.report.cells); i ===
 
 What the page shows of grants: `granted`, the cells this hub lets others run (`(; cell, hash, to, current)`,
 `to` the hubs as `(; peer, name, here)`), and `received`, the cells others let it run (`(; cell, from,
-hash, current)`). `current` is false once the cell's source here differs from the source granted.
+hash, current)`), `asks`, others' asks to run a cell's text here (`(; peer, name, cell, hash, was)`,
+`was` the source granted them before), and `asked`, this hub's own (`(; cell, hash, name, state)`).
+`current` is false once the cell's source here differs from the source granted.
 `can_grant` says whether this notebook's worker can run cells for others, `why_not` why it cannot.
 """
 function collab_grants(nb, l)
@@ -175,7 +179,45 @@ function collab_grants(nb, l)
     received = lock(() -> [(; cell = c, from = g.name, hash = g.hash) for (c, g) in l.received], l.lock)
     received = [(; r..., current = r.hash == _cell_hash(nb, r.cell)) for r in received]
     why_not = try _grantable_worker(nb); "" catch e; sprint(showerror, e) end
-    return (; granted, received, can_grant = isempty(why_not), why_not)
+    # Asks, with the source the asker was last granted, so the owner sees what changed.
+    sources = lock(() -> deepcopy(get(_GRANTS, nb.id, Dict{String,Dict{String,NamedTuple}}())), _GRANTS_LOCK)
+    keyof = Dict(p.id => p.key for p in peers)
+    asks = filter(a -> haskey(keyof, a.peer), lock(() -> collect(values(l.asks)), l.lock))   # of hubs still in the room
+    asks = [(; a.peer, a.name, a.cell, a.hash, was = (v = get(get(sources, get(keyof, a.peer, ""), Dict()), a.cell, nothing);
+                                                    v === nothing ? "" : v.source)) for a in asks]
+    asked = lock(() -> [(; cell = c, a.hash, a.name, a.state) for (c, a) in l.asked], l.lock)
+    return (; granted, received, asks, asked, can_grant = isempty(why_not), why_not)
+end
+
+"Turn down hub `peer`'s ask to run cell `cell`: the ask is dropped, and the hub told."
+function collab_decline!(nb, cell::AbstractString, peer::AbstractString)
+    l = lock(() -> get(HUB_LINKS, nb.id, nothing), HUB_LINKS_LOCK)
+    l === nothing && error("This notebook is in no room")
+    p = lock(l.lock) do
+        delete!(l.asks, (String(peer), String(cell)))
+        get(l.peers, String(peer), nothing)
+    end
+    p === nothing || p.state != :open || _hub_send(p, Dict("t" => "declined", "cell" => String(cell)))
+    return (; cell = String(cell))
+end
+
+"""
+    collab_ask!(nb, cell, hash) -> NamedTuple
+
+Ask the hub that granted cell `cell` to this one to let it run the cell's text as it is here (`hash`,
+its SHA-256): its owner sees the ask and answers it by granting that text, or not.
+"""
+function collab_ask!(nb, cell::AbstractString, hash::AbstractString)
+    l = lock(() -> get(HUB_LINKS, nb.id, nothing), HUB_LINKS_LOCK)
+    l === nothing && error("This notebook is in no room")
+    occursin(r"^[0-9a-f]{64}$", hash) || error("A hash is 64 hex digits")
+    g = lock(() -> get(l.received, String(cell), nothing), l.lock)
+    g === nothing && error("Cell $cell is granted to this hub by no one: there is no one to ask")
+    p = lock(() -> get(l.peers, g.from, nothing), l.lock)
+    (p === nothing || p.state != :open) && error("$(g.name)'s hub is not in the room")
+    _hub_send(p, Dict("t" => "ask", "cell" => String(cell), "hash" => String(hash)))
+    lock(() -> (l.asked[String(cell)] = (; hash = String(hash), to = p.id, name = p.name, state = "waiting")), l.lock)
+    return (; cell = String(cell), to = p.name)
 end
 
 # ── Running, on the grantee's hub ────────────────────────────────────────────────────────────────
