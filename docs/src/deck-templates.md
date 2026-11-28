@@ -230,3 +230,37 @@ provide_deck_template!(@pkg_asset("typst/deck.typ"); body_width = 1818)
 ```
 
 A value that is not a number in (0, 10000] throws an `ArgumentError`. `deck_template` returns the width in a `body_width` field.
+
+## Layout source and regions
+
+An exporter needs to know where the PDF deck puts each block. Slate reads these places from the Typst project.
+
+### Marks
+
+Each block of a slide is one `#blk(…)[…]` call in `doc.typ`. A compile with the input `slate-marks=1` writes one record for each block and each region, as metadata under the label `<slate>`. A compile with no such input writes none, and the pages are the same. Read the records with `typst query`:
+
+```sh
+typst query doc.typ "<slate>" --input slate-marks=1 --field value
+```
+
+The record of a block or a region has its `page` and its text size `size`. It has its box too: `x`, `y`, `w`, and `h`. All lengths are in `u`, from the top left corner of the page.
+
+### Regions
+
+`region(name, body)` draws `body` as the region `name` of the slide. The names are `title`, `subtitle`, `byline`, and `abstract`. A template that draws such a part from notebook content must put it in `region`. Else an exporter gets no region and no region text. This fragment draws the regions of a title slide:
+
+```typst
+#let metablock(title, subtitle, byline, abstract) = {
+  region("title", text(size: 80 * u, weight: "bold", title))
+  if subtitle != none { region("subtitle", text(size: 40 * u, subtitle)) }
+  if byline != none { region("byline", byline) }
+}
+```
+
+Slate warns when a region is taller than its container, outside the page, over another region, or over a block. The check runs `typst query` beside the compile. A query that fails gives one warning, and the export goes on.
+
+On the live deck, `.slide-title` has `data-deck-region="title"`. The subtitle and the byline of a `title` cell and the text of an `abstract` cell are in `<slate-subtitle>`, `<slate-byline>`, and `<slate-abstract>` elements.
+
+### Centre slides
+
+`center-body(body)` gives the body of a `layout=center` slide the width of its content, as the live deck does. The base `slide` uses it. A template that draws its own centre slide calls `fit(center-body(body))`.

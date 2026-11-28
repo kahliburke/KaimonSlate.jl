@@ -31,6 +31,10 @@ were written when they went out. They are marked.
 - `SlateExtensionsBase.slate_export_figure(io, mime, x, ctx)` lets a package draw its figures for the Typst PDF export, as PDF, SVG, or
   PNG, on the worker, with no open tab. `ctx` (`FigureContext`) gives the width, figure cap, scale, palette, `text_size`, and colour
   `roles`. A throw gives an export warning. `provide_deck_template!(…; body_width)` gives the body width in `u`.
+- Regions: the base preamble has `region(name, body)`. A template names each region it draws: `"title"`, `"subtitle"`, `"byline"`, `"abstract"`.
+  The live deck has `data-deck-region` and `<slate-*>` elements for the subtitle, byline, and abstract. A compile with `--input slate-marks=1`
+  writes the box and size of each block and region under `<slate>`: read them with `typst query doc.typ "<slate>"`.
+  The export dialog warns of a region out of its area or over another. `center-body(body)` sizes the body of a centre slide.
 
 ### Changed
 
@@ -70,10 +74,13 @@ were written when they went out. They are marked.
 - PDF figures have `figures.radius` corners.
 - A `Markdown.MD` value of a code cell (`md"…"`, `@doc`) renders as a markdown cell, not as Julia's HTML.
 - An output with no picture in the PDF export prints a note, in documents too. A figure-hook picture has its live size.
+- The PDF title slide has the live sizes: title 0.94 em (was 2.4), dim subtitle at its heading size, byline at body size. The live deck centres them.
+- The PDF deck draws every line of a `title` cell on the title slide. A `center` slide body is as wide as its widest content.
 
 ### Fixed
 
 - A `[@fig:label]` on a slide is `Figure N` in the PDF deck. It was a citation, and the reference printed as `(fig:label?)`.
+- A picture narrower than its column has its own box in the layout.
 
 ## [2.4.0] - 2026-11-25
 

@@ -12,7 +12,7 @@ _mknb(src) = NS.LiveNotebook("deck", "/tmp/slidetest.jl", RE.parse_report(src),
     ReentrantLock(), "", false, Dict{String,String}())
 
 # Types whose values have a figure hook (SlateExtensionsBase `slate_export_figure`), for the tests of
-# the figure hook. A decline or a throw takes the next path.
+# the figure hook and the layout source. A decline or a throw takes the next path.
 module FigHook
 import SlateExtensionsBase as SEB
 struct Svg end

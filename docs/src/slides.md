@@ -399,6 +399,7 @@ typeset landscape deck **server-side via Typst** — one slide per page at the d
   slide stays crisp on a projector.
 - A `layout=section` or `layout=center` slide looks as on the live deck, and a slide title sits above all columns.
 - A reference such as `[@fig:label]` on a slide prints as the figure number.
+- The body of a `layout=center` slide is as wide as its widest content and centred, as on the live deck.
 - **Speaker notes** — tick **Append speaker-notes pages to the deck** to follow the deck with a
   notes appendix (one page per slide that has `notes` cells).
 
