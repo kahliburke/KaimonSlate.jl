@@ -11,7 +11,7 @@
 (function () {
   'use strict';
   const ICE = [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }];
-  const COLORS = ['#e06c75', '#61afef', '#98c379', '#e5c07b', '#c678dd', '#56b6c2', '#d19a66', '#be5046'];
+  const COLORS = ['#e06c75', '#61afef', '#98c379', '#e5c07b', '#c678dd', '#56b6c2', '#d19a66', '#f78fd2'];
   const MSG_SYNC = 0, MSG_AWARENESS = 1;
   const RELAY_AFTER_MS = 5000;           // how long a direct connection gets before the relay carries a peer
   const saved = () => { try { return JSON.parse(localStorage.getItem('slateCollab') || '{}'); } catch (_) { return {}; } };
@@ -838,8 +838,13 @@
     const me = S.awareness.clientID, mine = S.awareness.getLocalState().user;
     const others = [...S.awareness.getStates()].filter(([c, st]) => c !== me && st && st.user && st.user.name !== mine.name);
     if (!others.some(([c, st]) => st.user.color === mine.color && c < me)) return;
-    const used = new Set(others.map(([, st]) => st.user.color));
-    const color = COLORS.find(c => !used.has(c));
+    // The free colour whose hue is farthest from those taken.
+    const hue = c => { const [r, g, b] = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255), mx = Math.max(r, g, b), d = mx - Math.min(r, g, b);
+                       return d === 0 ? 0 : (60 * (mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4)); };
+    const apart = (a, b) => { const x = Math.abs(hue(a) - hue(b)); return Math.min(x, 360 - x); };
+    const used = others.map(([, st]) => st.user.color);
+    const free = COLORS.filter(c => !used.includes(c));
+    const color = free.sort((a, b) => Math.min(...used.map(u => apart(b, u))) - Math.min(...used.map(u => apart(a, u))))[0];
     if (color) S.awareness.setLocalStateField('user', { ...mine, color, colorLight: color + '33' });
   }
 
