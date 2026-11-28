@@ -46,6 +46,23 @@ function _zset(sock, opt::Integer, s::AbstractString)
     rc == 0 || error("zmq_setsockopt($opt) failed")
 end
 
+# A reply on `sock` by `deadline` (`time()`), or `nothing`. ZMQ.jl's `rcvtimeo` wait starts again
+# whenever the socket's descriptor signals, and libzmq signals it on its own events (each reconnect
+# after a refused handshake), so a peer the worker refuses would be waited on for ever. This reads
+# without blocking and polls on a short backoff, which also suits Windows, where a poll handle per
+# wait misbehaves.
+function _recv_by(sock::ZMQ.Socket, deadline::Float64)
+    msg = ZMQ.Message()
+    pause = 0.002
+    while true
+        ZMQ.lib.zmq_msg_recv(msg, sock, ZMQ.ZMQ_DONTWAIT) != -1 && return collect(msg)
+        ZMQ.lib.zmq_errno() == ZMQ.EAGAIN || error("Receiving from the other worker failed: ", ZMQ.jl_zmq_error_str())
+        time() >= deadline && return nothing
+        sleep(pause)
+        pause = min(2pause, 0.05)
+    end
+end
+
 """
     peer_ask(endpoint, server_key, text; timeout = 60) -> String
 
@@ -58,16 +75,14 @@ function peer_ask(endpoint::AbstractString, server_key::AbstractString, text::Ab
     sock = ZMQ.Socket(ctx, ZMQ.REQ)
     try
         sock.linger = 0
-        sock.rcvtimeo = round(Int, 1000 * timeout)
         _zset(sock, _ZMQ_CURVE_SERVERKEY, server_key)
         _zset(sock, _ZMQ_CURVE_PUBLICKEY, pub)
         _zset(sock, _ZMQ_CURVE_SECRETKEY, sec)
         ZMQ.connect(sock, endpoint)
         ZMQ.send(sock, text)
-        return String(ZMQ.recv(sock, Vector{UInt8}))
-    catch e
-        e isa ZMQ.TimeoutError && error("The other worker did not answer in $(timeout) s (not admitted, or away)")
-        rethrow()
+        reply = _recv_by(sock, time() + timeout)
+        reply === nothing && error("The other worker did not answer in $(timeout) s (not admitted, or away)")
+        return String(reply)
     finally
         close(sock)
         close(ctx)

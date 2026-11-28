@@ -12,7 +12,7 @@ import Serialization                         # slate_emit value → bytes (uncon
 import Base64                                # …then base64 so an arbitrary Julia value rides the string stream
 import Logging, Dates                        # timestamped worker log (legible after a slow bring-up / eval)
 import Sockets                               # TCP reachability probe for peer-route resolution
-import SHA                                   # a peer's granted cell is matched by its source's SHA-256
+import SHA                                   # code a peer runs is allowed by its SHA-256
 
 # Cold-boot phase timing: start()'s socket bring-up self-reports into the worker log with the same
 # `[slate-boot]` prefix the boot script uses, timed from `__init__`.
@@ -1423,22 +1423,31 @@ end
 # `_peer_request` as TOML text, never deserialized: a verb and its fields, answered with TOML.
 
 const _PEER_LOCK = ReentrantLock()
-"Who's who among peers' hubs (key Z85 → peer id) and what each is granted (peer id → grants)."
-const _PEER_POLICY = Ref((; keys = Dict{String,String}(), grants = Dict{String,Any}()))
+"Who's who among peers' hubs (key Z85 → peer id) and what each may run (peer id → `(; always, hashes, once)`)."
+const _PEER_POLICY = Ref((; keys = Dict{String,String}(), allow = Dict{String,NamedTuple}()))
+"One-time allowances used here, by id: a policy pushed again never makes one usable twice."
+const _PEER_SPENT = Set{String}()
 
 _peer_of_key(z85::String) = lock(() -> get(_PEER_POLICY[].keys, z85, nothing), _PEER_LOCK)
 
 """
-Set the whole peer policy from TOML text: `[keys]` maps each Z85 key to its peer id, and
-`[grants.<peer id>.<cell id>]` holds a granted cell's `hash` (SHA-256 of its source) and `source`.
-An empty policy admits no one. Returns `(; peers, cells)`.
+Set the whole peer policy from TOML text. `[keys]` maps each Z85 key to its peer id, and
+`[allow.<peer id>]` says what that peer may run: `always = true` anything; `hashes`, any code whose
+SHA-256 is listed; `once`, a list of `{ id, hash }`, that code one time each. An empty policy admits
+no one. Returns `(; peers)`.
 """
 function __slate_peer_policy(policy::String)
     p = Pkg.TOML.parse(policy)
     k = Dict{String,String}(String(z) => String(id) for (z, id) in get(p, "keys", Dict()))
-    g = Dict{String,Any}(String(id) => v for (id, v) in get(p, "grants", Dict()))
-    lock(() -> (_PEER_POLICY[] = (; keys = k, grants = g)), _PEER_LOCK)
-    return (; peers = length(k), cells = sum(v -> v isa AbstractDict ? length(v) : 0, values(g); init = 0))
+    a = Dict{String,NamedTuple}()
+    for (id, v) in get(p, "allow", Dict())
+        v isa AbstractDict || continue
+        once = [(; id = String(get(o, "id", "")), hash = String(get(o, "hash", ""))) for o in get(v, "once", Any[]) if o isa AbstractDict]
+        a[String(id)] = (; always = get(v, "always", false) === true, hashes = Set{String}(String.(get(v, "hashes", String[]))),
+                          once = filter(o -> !isempty(o.id), once))
+    end
+    lock(() -> (_PEER_POLICY[] = (; keys = k, allow = a)), _PEER_LOCK)
+    return (; peers = length(k))
 end
 
 _peer_reply(d::AbstractDict) = sprint(Pkg.TOML.print, d)
@@ -1459,28 +1468,40 @@ function _peer_request(peer::String, text::String)
 end
 
 """
+    _peer_may_run!(peer, hash) -> Union{Nothing,String}
+
+Whether peer `peer` may run code whose SHA-256 is `hash`: `nothing` when it may (a one-time
+allowance for it is used up now), else why not.
+"""
+function _peer_may_run!(peer::String, hash::String)
+    lock(_PEER_LOCK) do
+        a = get(_PEER_POLICY[].allow, peer, nothing)
+        a === nothing && return "Nothing is allowed you here"
+        (a.always || hash in a.hashes) && return nothing
+        i = findfirst(o -> o.hash == hash && !(o.id in _PEER_SPENT), a.once)
+        i === nothing && return "This code is not allowed you here: ask for it to be"
+        push!(_PEER_SPENT, a.once[i].id)
+        return nothing
+    end
+end
+
+"""
     _peer_run(peer, req) -> Dict
 
-Run cell `req["cell"]` for peer `peer`, as granted: the grant (set by this worker's own hub, see
-`__slate_peer_policy`) holds the cell's source and its SHA-256, and the request must name that same
-hash. What runs is the grant's source, never anything the peer sent. The answer is the run's
-output: stdout and stderr, the value's text, its displays (MIME type and base64 data), any exception
-and the duration.
+Run code for peer `peer`: `req["source"]`, whose SHA-256 must be `req["hash"]`, when this worker's
+hub has allowed it that code (see `__slate_peer_policy`); `req["label"]` names it in tracebacks.
+The answer is the run's output: stdout and stderr, the value's text, its displays (MIME type and
+base64 data), any exception and the duration.
 """
 function _peer_run(peer::String, req::AbstractDict)
-    cell, hash = String(get(req, "cell", "")), String(get(req, "hash", ""))
-    g = lock(_PEER_LOCK) do
-        grants = get(_PEER_POLICY[].grants, peer, nothing)
-        grants isa AbstractDict ? get(grants, cell, nothing) : nothing
-    end
-    g isa AbstractDict || return Dict("error" => "Cell $(repr(cell)) is not granted to you")
-    source = String(get(g, "source", ""))
-    want = String(get(g, "hash", ""))
-    (!isempty(want) && hash == want && bytes2hex(SHA.sha256(source)) == want) ||
-        return Dict("error" => "Cell $(repr(cell)) has changed since it was granted: ask its owner to grant it again")
-    w = __slate_eval(source; filename = "cell:" * cell, run_id = "peer:" * peer * ":" * cell)
+    source, hash = String(get(req, "source", "")), String(get(req, "hash", ""))
+    label = first(String(get(req, "label", "")), 80)
+    bytes2hex(SHA.sha256(source)) == hash || return Dict("error" => "The code is not the code its hash names")
+    why = _peer_may_run!(peer, hash)
+    why === nothing || return Dict("error" => why, "hash" => hash)
+    w = __slate_eval(source; filename = "peer:" * peer * (isempty(label) ? "" : ":" * label), run_id = "peer:" * peer * ":" * first(hash, 12))
     return Dict{String,Any}(
-        "cell" => cell, "stdout" => String(w.stdout), "stderr" => String(w.stderr),
+        "hash" => hash, "stdout" => String(w.stdout), "stderr" => String(w.stderr),
         "value" => String(w.value_repr), "duration_ms" => Float64(w.duration_ms),
         "exception" => w.exception === nothing ? "" : first(String(w.exception), 4000),
         "displays" => [Dict("mime" => String(m), "data" => Base64.base64encode(d)) for (m, d) in w.mime])
