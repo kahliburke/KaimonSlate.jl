@@ -147,6 +147,17 @@ accent = "#e4002b"
 
 A length has the unit `u` (1/1920 of the slide width) or `em` (a multiple of the body text size). A key or value that fails a check shows a warning under the setting and in the export dialog, and Slate does not use it. `fit.text-floor` and `fit.figure-cap` set the text floor and the figure cap of the section above.
 
+### Block kinds
+
+Each kind of markdown block takes its look from the deck settings, on the live deck and in the PDF deck:
+
+- A block quote is a key message: a band with a bar on its left.
+- A paragraph that is all emphasis is a caption: smaller text in the dim colour.
+- `!!! note "Title"` is an admonition: a box with a bar on its left and a bold title.
+- A table has a bold header row and a rule under each row.
+
+A deck template can draw each kind in its own way. See [Deck templates](deck-templates.md).
+
 ### Builds
 
 A slide can bring its content in a piece at a time. `→` walks the steps, then moves to the next

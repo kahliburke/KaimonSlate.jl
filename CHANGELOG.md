@@ -25,6 +25,9 @@ were written when they went out. They are marked.
   A bad key, unit, or value gives a warning in the setting and the export dialog. A colour is a hex value, a `[palette]` name,
   or `slate.<name>`. Each value is a `--deck-*` custom property, and a slides export writes `deck-settings.typ` into the project.
   The setting `text.list-marker` sets the bullet colour (`accent`).
+- Slate finds the kind of each markdown block once and writes an element around it: `<slate-key-message>`, `<slate-caption>`,
+  `<slate-admonition>`, `<slate-figure>`, `<slate-table>`. They make no box outside a slide, and a slide stylesheet selects them.
+  The base preamble has `base-draw`, one function for each kind. A template replaces one with `#let draw = (caption: it => …)`.
 
 ### Changed
 
@@ -59,6 +62,10 @@ were written when they went out. They are marked.
 - PDF output text is 0.7 em of the body (was 0.56 em). PDF figures have their natural size, at most their column.
 - Base tables take `[table]` on both decks: full width, 0.8 em text, bold header on a fill, a rule under each row. The setting
   `table.rule-width` (2 u) sets that rule; `0u` removes it. PDF list markers are `•`, `◦`, `▪`.
+- A key message is a band with a left bar, and a caption is 0.8 em in the dim colour, on both decks. A `caption` cell prints "Figure N.".
+- An admonition on a slide is a box with a left bar and a bold heading on both decks. Article and report PDFs draw the box too.
+- PDF figures have `figures.radius` corners.
+- A `Markdown.MD` value of a code cell (`md"…"`, `@doc`) renders as a markdown cell, not as Julia's HTML.
 
 ### Fixed
 

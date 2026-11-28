@@ -1125,7 +1125,8 @@ function cell_json(c::Cell, bindref::Dict{String,Tuple{Cell,BindSpec}} = Dict{St
         "blocked" => c.blocked,
         "blockedHost" => c.blocked_host,
         "blockedAt" => c.blocked_at,
-        "output"  => _externalize_blobs(nbid, is_prose(c.kind) ? _asset_srcs(nbid, markdown_html(_mdsrc, c.interp; prose = cites ? _cite_rw : identity)) :
+        "output"  => _externalize_blobs(nbid, is_prose(c.kind) ? _asset_srcs(nbid, markdown_html(_mdsrc, c.interp; prose = cites ? _cite_rw : identity,
+                            caption = :caption in c.flags ? get(fignums, c.id, nothing) : nothing)) :
                         (live_placeholder && _is_live(c) ? _live_output_placeholder() : output_html(c))),
         # How the browser should treat this output's session-boundness (see `_live_output_placeholder`):
         # "render" = the real, live-for-THIS-session thing; "placeholder" = a stand-in awaiting the connect
@@ -1197,7 +1198,12 @@ function cell_json(c::Cell, bindref::Dict{String,Tuple{Cell,BindSpec}} = Dict{St
         d["roleCaption"] = true
         if haskey(fignums, c.id)
             d["figNum"] = fignums[c.id]
-            d["output"] = "<span class=\"figlabel\">Figure " * string(fignums[c.id]) * ".</span> " * d["output"]
+            # The label goes at the start of the first paragraph of the caption, so that it stays on
+            # that line where a paragraph is a block (on a slide).
+            label = "<span class=\"figlabel\">Figure " * string(fignums[c.id]) * ".</span> "
+            first_p = r"<slate-caption number=\"\d+\">\s*<p>"
+            d["output"] = occursin(first_p, d["output"]) ? replace(d["output"], first_p => s -> s * label; count = 1) :
+                          label * d["output"]
         end
     end
     c.kind === ReportEngine.FOREIGN && (d["header"] = c.header)   # its `#%%` line as a newer Slate wrote it

@@ -153,3 +153,32 @@ The base `slide` draws its body inside `base-rhythm(body)`. This function gives 
   #base-rhythm(fit(body))
 ]
 ```
+
+## Block kinds
+
+Slate finds the kind of each block of markdown in one place and writes it into the markdown as an element. These kinds have an element:
+
+| Kind | Markdown | Element |
+|:-----|:---------|:--------|
+| `key-message` | A block quote. | `<slate-key-message>` |
+| `caption` | A paragraph that is all emphasis, and each block of a cell with the `caption` tag. | `<slate-caption>` |
+| `admonition` | `!!! category "Title"`. | `<slate-admonition category="…" heading="…">` |
+| `figure` | A paragraph with only one image or one `{{ }}` figure value. | `<slate-figure>` |
+| `table` | A table. | `<slate-table>` |
+
+A code block and each other block have no element. The elements are in the HTML of the notebook and of the live deck, and in the markdown of the PDF exports. Outside a slide, an element makes no box (`display: contents`). On a slide, your stylesheet selects the element and its child, for example `.deck-slide slate-caption > p`.
+
+### The draw dictionary
+
+The PDF deck draws each kind with a function of the dictionary `draw`. The base template defines `base-draw` with one function for each kind. Each function reads the deck settings. To draw a kind in your own way, give its function in `draw`:
+
+```typst
+#let draw = (
+  caption: it => text(size: 0.8em, style: "italic", it.body),
+  key-message: it => block(stroke: (left: 4pt + settings.roles.accent), inset: 12pt, it.body),
+)
+```
+
+`it` is a dictionary. `it.body` is the content of the block. The attributes are `category` and `heading` for an admonition, and `number` for the caption of a numbered figure. A function paints a block and does not size it. A key of `draw` that is not a block kind gives an export warning.
+
+A template that does not call `base-rhythm` keeps each block as its markdown gives it. A function in `draw` always applies.

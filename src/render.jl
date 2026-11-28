@@ -18,6 +18,7 @@ using ..ReportEngine
 import Base64
 
 include(joinpath(@__DIR__, "expanduser_fix.jl"))   # `~` in a backtrace path (`_linkify_trace`)
+include(joinpath(@__DIR__, "block_kinds.jl"))      # the block kinds of markdown (`_md_blocks`)
 
 export render_html, render_report_file, output_html, markdown_html
 
@@ -112,10 +113,11 @@ end
 Markdown source → HTML (live notebook + md cells). `interps` are the captured
 outputs of the cell's `{{ expr }}` blocks, spliced in document order. `prose` is applied to each
 markdown value spliced in, as the caller already applied it to the source (the live view's citation
-links, say), so spliced prose gets the same treatment as written prose.
+links, say), so spliced prose gets the same treatment as written prose. `caption` is the figure number
+of a cell with the `caption` tag: each of its blocks is then a caption (`_md_blocks`).
 """
-markdown_html(src::AbstractString; prose = identity) = _md_html(src, CellOutput[]; prose)
-markdown_html(src::AbstractString, interps; prose = identity) = _md_html(src, interps; prose)
+markdown_html(src::AbstractString; kw...) = _md_html(src, CellOutput[]; kw...)
+markdown_html(src::AbstractString, interps; kw...) = _md_html(src, interps; kw...)
 
 """
     output_html(cell) -> String
@@ -444,6 +446,19 @@ function _markdown_output(o)
     return ch.mime == "text/markdown" ? String(copy(ch.data)) : nothing
 end
 
+# True when the output `o` draws a figure: a picture, an HTML display, a component, or a chart. The
+# MIME types of its chunks decide, as `_render_chunks` draws them. A `Markdown.MD` value (its HTML,
+# then its markdown form) is prose, and so is math.
+function _is_figure_value(o)
+    o.exception === nothing || return false
+    isempty(o.display) && return !isempty(o.echarts)
+    return any(pairs(o.display)) do (i, ch)
+        startswith(ch.mime, "image/") || ch.mime in _FIGURE_CHUNK_MIMES ||
+            (ch.mime == "text/html" && !_is_md_value_html(o.display, i))
+    end
+end
+const _FIGURE_CHUNK_MIMES = ("application/vnd.kaimonslate.component+json", "application/vnd.kaimonslate.html+html")
+
 # The markdown template with each markdown-valued `{{ expr }}` capture's text in place (passed through
 # `prose`); the other interpolations stay as tokens. Returns `(template, exprs)`.
 function _md_spliced(src::AbstractString, interps = CellOutput[]; prose = identity)
@@ -460,7 +475,7 @@ end
 # Other self-contained outputs (image / HTML / LaTeX / scalar) embed directly; echarts & interactive
 # tables emit a host placeholder (`.ichart`/`.itable` keyed by index) that the SPA hydrates from the
 # cell's collected `echarts`/`tables` — same order as here.
-function _md_html(src::AbstractString, interps = CellOutput[]; prose = identity)
+function _md_html(src::AbstractString, interps = CellOutput[]; prose = identity, caption = nothing)
     tmpl, exprs = _md_spliced(src, interps; prose)
     frags = String[]; ec = 0; tc = 0
     for i in 1:length(exprs)
@@ -508,21 +523,12 @@ function _md_html(src::AbstractString, interps = CellOutput[]; prose = identity)
             print(b, t)
         end
     end
-    s = String(take!(b))
-    p = CommonMark.Parser()
-    # Tables (GFM) and `!!! category "Title"` callouts — the latter is the syntax Julia authors
-    # already write in docstrings and Documenter, and the category is free-form, so a notebook can
-    # coin its own (`!!! answer`) and style it. Emits `.admonition.<category>` + `.admonition-title`.
-    enable!(p, CommonMark.TableRule())
-    enable!(p, CommonMark.AdmonitionRule())
-    # Pandoc `:::` fenced divs → `<div class=…>`. Slides lay out and build with them (`::: columns`,
-    # `::: {.column width="40%"}`, `::: step`, `::: incremental`); outside a deck they are plain divs.
-    enable!(p, CommonMark.FencedDivRule())
-    # GitHub's `~~struck~~` and `- [x]` task items, and `[^1]` footnotes.
-    enable!(p, CommonMark.StrikethroughRule())
-    enable!(p, CommonMark.TaskListRule())
-    enable!(p, CommonMark.FootnoteRule())
-    html = CommonMark.html(p(s))
+    # Each block of a kind gets its `<slate-…>` element (block_kinds.jl). The markdown values are in
+    # the source already, so this one call covers them. A `{{ }}` value alone in its paragraph is a
+    # figure when it draws a picture, a chart or a component (`_is_figure_value`).
+    isfig(i) = i <= length(interps) && _is_figure_value(interps[i])
+    s = _md_kinds(String(take!(b)); caption, figure = isfig)
+    html = CommonMark.html(_md_parser()(s))
     for (i, m) in enumerate(math)
         tex = m
         for j in 1:length(exprs)                                    # interpolations inside math → raw TeX
@@ -709,16 +715,32 @@ _gallery_cols(n) = n == 2 || n == 4 ? 2 : n <= 9 ? 3 : 4
 const _RESTATED_MIMES = ("text/html", "text/latex", "application/vnd.kaimonslate.component+json",
                          "application/vnd.kaimonslate.html+html")
 
+# Julia's HTML of a `Markdown.MD` value starts with this tag.
+const _MD_VALUE_HTML = codeunits("<div class=\"markdown\">")
+
+# True when chunk `i` is the HTML of a `Markdown.MD` value and its markdown form comes next.
+function _is_md_value_html(chunks, i)
+    d = chunks[i].data
+    return chunks[i].mime == "text/html" && i < lastindex(chunks) && chunks[i + 1].mime == "text/markdown" &&
+           length(d) >= length(_MD_VALUE_HTML) && view(d, 1:length(_MD_VALUE_HTML)) == _MD_VALUE_HTML
+end
+
 function _render_chunks(chunks)
     io = IOBuffer()
     grid = 0                                   # images still to place in an open gallery grid
     prev = ""
-    for ch in chunks
+    for (i, ch) in pairs(chunks)
         # Markdown right after a value's HTML, LaTeX or Slate display is that value's other form, kept
         # for export (capture.jl `_capture_export_markdown!`); markdown on its own is the value's display.
         alt = ch.mime == "text/markdown" && prev in _RESTATED_MIMES
         prev = ch.mime
         alt && continue
+        # A `Markdown.MD` value shows its markdown form, not Julia's HTML: the markdown renders as a
+        # markdown cell does, so its blocks get their kinds (`<slate-key-message>` and the others).
+        if _is_md_value_html(chunks, i)
+            prev = ""
+            continue
+        end
         if ch.mime == "application/vnd.kaimonslate.gallery"
             n = something(tryparse(Int, String(copy(ch.data))), 0)
             n > 0 || continue
@@ -758,8 +780,11 @@ function _render_chunks(chunks)
             # A self-contained HTML fragment (the `slate_render` escape hatch) — trusted, injected as-is.
             print(io, "<div class=\"disp html\">", String(copy(ch.data)), "</div>")
         elseif ch.mime == "text/markdown"
-            # Prose, rendered as a markdown cell's would be.
-            print(io, "<div class=\"disp md\">", _md_html(String(copy(ch.data))), "</div>")
+            # Prose, rendered as a markdown cell's would be. A `[name](@ref)` link of a docstring becomes
+            # the inert docs link that an HTML output gets (capture.jl `_fix_at_refs`).
+            html = _md_html(String(copy(ch.data)))
+            occursin("\"@ref", html) && (html = replace(html, ReportEngine._ATREF_RE => ReportEngine._atref_span))
+            print(io, "<div class=\"disp md\">", html, "</div>")
         end
     end
     grid > 0 && print(io, "</div>")
