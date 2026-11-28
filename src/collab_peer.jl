@@ -167,6 +167,9 @@ function _run_asked!(l::HubLink, p::HubPeer, m)
     p.vouched === nothing && return no("The knowledge base does not vouch for your hub's key")
     bytes2hex(SHA.sha256(source)) == hash || return no("The code is not the code its hash names")
     w = try _WORKER_OF[](l.nb) catch e; return no(sprint(showerror, e)) end
+    # A hosted hub is its project's server: it runs what anyone the knowledge base vouches for in the
+    # room sends (the project's contributors), with no one to ask.
+    collab_hosted() && lock(() -> (get!(() -> RunAllowance(p.name), _ALLOWED, p.key).always = true), _ALLOWED_LOCK)
     if _allowed(p.key, hash)
         lock(() -> (_LAST_RUN[(p.key, cell)] = source), _ALLOWED_LOCK)
         return _run_go!(p, id, w)

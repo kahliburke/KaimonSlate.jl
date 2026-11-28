@@ -40,7 +40,7 @@ function ZemiKeys(origin::AbstractString, project::AbstractString, list)
     return k
 end
 
-function _set_keys!(k::ZemiKeys, list)
+function _set_keys!(k::KeyAuthority, list)
     k.keys = Dict{String,NamedTuple}(String(x["key"]) => (; name = String(get(x, "name", "")), label = String(get(x, "label", "")),
                                                           user_id = Int(get(x, "user_id", 0)))
                                      for x in list if x isa AbstractDict && haskey(x, "key"))
@@ -51,6 +51,34 @@ end
 keys_checked(k::ZemiKeys) = k.checked
 
 key_owner(k::ZemiKeys, key::AbstractString) = get(k.keys, String(key), nothing)
+
+"""
+The keys a knowledge base vouches for in the rooms of the hub it hosts, asked with the secret the two
+share at `<base>/.zemi/hub-keys` (Zemi's hosted_slate.jl): its project's contributors' hubs, and its own.
+"""
+mutable struct HostedKeys <: KeyAuthority
+    const base::String
+    const secret::String
+    keys::Dict{String,NamedTuple}
+    checked::Float64
+end
+
+function HostedKeys(base::AbstractString, secret::AbstractString, list)
+    k = HostedKeys(String(base), String(secret), Dict{String,NamedTuple}(), 0.0)
+    _set_keys!(k, list)
+    return k
+end
+
+keys_checked(k::HostedKeys) = k.checked
+key_owner(k::HostedKeys, key::AbstractString) = get(k.keys, String(key), nothing)
+
+function refresh_keys!(k::HostedKeys)
+    resp = _BIB_GET[](k.base * "/.zemi/hub-keys", ["Accept" => "application/json", "X-Zemi-Hub-Secret" => k.secret])
+    resp.status == 200 || return String[]
+    before = Set(keys(k.keys))
+    _set_keys!(k, get(JSON.parse(String(resp.body)), "keys", Any[]))
+    return collect(setdiff(before, keys(k.keys)))
+end
 
 function refresh_keys!(k::ZemiKeys)
     token = bib_access_token(k.origin)

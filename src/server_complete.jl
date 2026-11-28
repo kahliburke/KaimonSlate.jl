@@ -495,8 +495,8 @@ include("export_typst.jl")   # export_pdf(nb) — publication-quality PDF via Ty
 include("bib_remote.jl")     # a bibliography named by its address: fetched, cached, revalidated
 include("collab.jl")         # writing a notebook together: a ticket to its room at a knowledge base
 include("collab_keys.jl")    # whose hub a CURVE key is: the knowledge base vouches
-include("collab_hub.jl")
-include("collab_peer.jl")    # running a cell on another participant's worker, as its owner granted it     # the hub in the room: direct channels to the other participants' hubs
+include("collab_hub.jl")     # the hub in the room: direct channels to the other participants' hubs
+include("collab_peer.jl")    # running a cell on another participant's worker, as its owner allows
 include("memostore.jl")      # MemoStore (server-side copy — stateless, root passed explicitly): pack/unpack
 include("export_bundle.jl")  # export_standalone(nb) / expand(jl) — self-contained single-source .jl
 
@@ -4487,6 +4487,7 @@ function _ws_calls(stream, nb::LiveNotebook; app::Bool = false)
                     if get(req, "in", false) === true
                         now = collab_page_in!(nb, c, page)
                         _ws_send!(c, JSON.json(Dict("t" => "carrier", "page" => now.page, "pages" => now.pages)))
+                        collab_hosted() && collab_hosted_join!(nb)   # a hosted hub is in the room too, as the project's server
                     else
                         collab_page_out!(nb, page)
                     end

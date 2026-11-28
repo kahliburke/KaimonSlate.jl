@@ -70,6 +70,47 @@ function _inject_hosted(html::AbstractString, req, nb)
     return replace(String(html), "window.__SLATE_HOSTED__=null;" => "window.__SLATE_HOSTED__=" * replace(JSON.json(d), "</" => "<\\/") * ";"; count = 1)
 end
 
+"""
+    collab_hosted_ticket(nb) -> NamedTuple
+
+A ticket to notebook `nb`'s room for this hosted hub itself, as its project's server: asked of the
+knowledge base beside its check (`KAIMONSLATE_HOSTED_CHECK`), at `/.zemi/hub-ticket`, with the secret
+the two share and this hub's CURVE key, which it vouches for in the project's rooms from then on.
+Shaped as [`collab_ticket`](@ref)'s, with `hosted`, where to ask which keys it vouches for.
+"""
+function collab_hosted_ticket(nb)
+    check, secret = get(ENV, "KAIMONSLATE_HOSTED_CHECK", ""), get(ENV, "KAIMONSLATE_HOSTED_SECRET", "")
+    base = replace(check, r"/\.zemi/check$" => "")
+    (isempty(secret) || base == check) && return (; ok = false, status = 400, signin = false, error = "No knowledge base to ask for the hub's ticket")
+    hub_key = first(hub_keypair())
+    resp = try
+        _BIB_POST[](base * "/.zemi/hub-ticket", ["Content-Type" => "application/json", "Accept" => "application/json", "X-Zemi-Hub-Secret" => secret],
+                    JSON.json(Dict("document" => _ensure_docid!(nb), "hub_key" => hub_key)))
+    catch e
+        return (; ok = false, status = 502, signin = false, error = "The knowledge base did not answer: " * first(split(sprint(showerror, e), '\n')))
+    end
+    resp.status == 200 || return (; ok = false, status = Int(resp.status), signin = false, error = "The knowledge base refused the hub's ticket: HTTP $(resp.status)")
+    t = JSON.parse(String(resp.body))
+    origin = String(t["kb"])
+    ws = replace(origin, r"^http"i => "ws") * String(t["path"]) * "?ticket=" * String(t["ticket"])
+    return (; ok = true, ws, room = String(t["room"]), name = String(get(t, "name", "")), expires = String(get(t, "expires", "")),
+            rooms = get(t, "rooms", Any[]), origin, project = String(t["project"]), hub_key, hub_keys = get(t, "hub_keys", Any[]),
+            hosted = (; base, secret))
+end
+
+"A hosted hub takes part in notebook `nb`'s room once a page of it is there, and stays while the hub serves it."
+function collab_hosted_join!(nb)
+    l = lock(() -> get(HUB_LINKS, nb.id, nothing), HUB_LINKS_LOCK)
+    l === nothing || l.closed || return
+    errormonitor(Threads.@spawn try
+        t = collab_hosted_ticket(nb)
+        t.ok ? collab_hub_join!(nb, t) : @warn "slate collab: the hosted hub could not join the room" error = t.error
+    catch e
+        @warn "slate collab: the hosted hub could not join the room" exception = e
+    end)
+    return
+end
+
 # ── This hub's pages in a room ───────────────────────────────────────────────────────────────────
 # Several pages of one notebook can be in its room: people on a hosted hub, or one person's tabs. Each
 # sees every change to the notebook, whoever made it, so one of them carries the hub's changes to the

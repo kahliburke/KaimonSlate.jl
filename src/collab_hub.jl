@@ -72,7 +72,7 @@ to: kept as it is when already there, moved when the room changed.
 function collab_hub_join!(nb, t)
     lock(HUB_LINKS_LOCK) do
         old = get(HUB_LINKS, nb.id, nothing)
-        authority = ZemiKeys(t.origin, t.project, t.hub_keys)
+        authority = hasproperty(t, :hosted) ? HostedKeys(t.hosted.base, t.hosted.secret, t.hub_keys) : ZemiKeys(t.origin, t.project, t.hub_keys)
         if old !== nothing && !old.closed && old.room == t.room
             old.authority = authority                 # a fresh ticket's word on the keys
             return old
