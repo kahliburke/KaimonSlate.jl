@@ -105,6 +105,7 @@
 #cw-grantmenu .cw-diff .add{color:var(--green,#56d364)} #cw-grantmenu .cw-diff .del{color:var(--red,#e57575)}
 #cw-grantmenu .cw-row{display:flex;gap:6px;justify-content:flex-end}
 .collab-run pre.note{color:var(--dim,#6a7090)} .collab-run.busy{border-style:dashed}
+.collab-run .cw-here{margin:0 8px 8px;font:12px system-ui,sans-serif} .cell.cw-ran-there .output{display:none}
 .collab-run{margin:6px 0 2px;border:1px solid color-mix(in srgb,var(--green,#56d364) 40%,transparent);border-radius:6px;
   background:color-mix(in srgb,var(--green,#56d364) 5%,transparent);font-size:12.5px}
 .collab-run .cw-rh{display:flex;align-items:center;gap:8px;padding:4px 8px;color:var(--dim,#6a7090);font-size:11px;
@@ -691,8 +692,11 @@
       head.appendChild(span);
     });
     document.querySelectorAll('.collab-compute').forEach(el => kept.has(el) || el.remove());
-    // Results: kept while the page lives, drawn again only when a run changes them.
+    // Results: kept while the page lives, drawn again only when a run changes them. A cell whose last
+    // run was on another's worker shows that result, its output here hidden.
     document.querySelectorAll('.collab-run').forEach(el => { const x = S.runs.get(el.dataset.cell); if (!x || String(x.v) !== el.dataset.v) el.remove(); });
+    document.querySelectorAll('.cell.cw-ran-there').forEach(el => { const x = S.runs.get(el.dataset.cid); if (!x || x.away) el.classList.remove('cw-ran-there'); });
+    for (const [id, x] of S.runs) if (!x.away) { const el = document.getElementById('cell-' + id); if (el) el.classList.add('cw-ran-there'); }
     for (const [id, x] of S.runs) {
       const cell = document.getElementById('cell-' + id);
       if (!cell || cell.querySelector(`.collab-run[data-v="${x.v}"]`)) continue;
@@ -713,6 +717,13 @@
     const pre = (text, cls) => { if (!text) return; const p = document.createElement('pre'); if (cls) p.className = cls; p.textContent = text; box.appendChild(p); };
     if (x.busy) { pre(`${x.from} is asked first, unless they have allowed this already.`, 'note'); return box; }
     pre(r.error, 'err');
+    if (x.away) {
+      const b = document.createElement('button');
+      b.className = 'cw-btn go cw-here';
+      b.textContent = 'Run it here';
+      b.onclick = () => { runHereOnce.add(id); window.runCell && window.runCell(id, true); };
+      box.appendChild(b);
+    }
     pre(r.stdout);
     pre(r.stderr, 'err');
     pre(r.exception, 'err');
@@ -737,18 +748,35 @@
     return box;
   }
 
-  // Run cell `id` where its person runs it: on another's worker when they chose one in the room
-  // (true), else here as usual (false, for the page's own Run to go ahead).
+  // Run cell `id` where its person runs it: on another's worker when they chose one (true), else here
+  // as usual (false, for the page's own Run to go ahead). One chosen but not in the room runs nowhere
+  // until it is back, or until its person runs it here once. A cell shows the result of its last run
+  // alone: a run here puts away what another's worker gave, and a run there hides the output here.
+  const runHereOnce = new Set();
   window.slateRunElsewhere = id => {
     const r = S && S.base && region(id);
-    if (!r || !r.hub) return false;
-    runThere(id, r);
-    return true;
+    if (r && !runHereOnce.delete(id)) {
+      if (r.hub) runThere(id, r);
+      else {
+        S.runs.set(id, { busy: false, from: r.pref.name, at: Date.now(), v: runV(), away: true,
+                         result: { error: `${r.pref.name} is not in the room, so this cell did not run.` } });
+        compute();
+      }
+      return true;
+    }
+    if (S && S.runs.delete(id)) compute();
+    return false;
   };
   async function runThere(id, r) {
     if ((S.runs.get(id) || {}).busy) return;
     const yt = S.texts.get(id), c = cells().find(x => x.id === id);
     const source = yt ? yt.toString() : (c ? c.source || '' : '');
+    // What runs there is saved here as well, without running, and on the others' hubs.
+    if (c && !srcEq(source, c.source || '')) {
+      window.srcMap && (window.srcMap[id] = source);
+      api('POST', '/api/collab/apply', { ops: [{ op: 'source', id, source }] }).catch(() => {});
+    }
+    S.committed.set(id, source);
     S.runs.set(id, { busy: true, from: r.pref.name, at: Date.now(), v: runV() });
     compute();
     let result;
