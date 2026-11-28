@@ -246,6 +246,8 @@ Tag a chart cell `ghost` and, while it is presented, changing a control leaves a
 figure as it was before the change. A drag compares against where it started, so a question answered
 live ("what if the damping doubles?") shows both curves at once.
 
+In the PDF deck, a picture with no width of its own has its natural size, as on the live deck. One pixel is one slide unit, up to the width of its column. The text of an output is 0.7 of the body text size.
+
 ### Makie figures that build
 
 A CairoMakie figure can build on a slide too. Draw it as usual, keep the plots you want to bring in,

@@ -45,10 +45,11 @@ h1 = "2.6em"
 h2 = "1.85em"
 h3 = "1.2em"
 
+# `cell-gap` is the gap between the cells of a slide and below a key message, `after-table` the space
+# below a table. `heading-above` and `heading-below` are the margins of a heading, in em of the heading.
 [rhythm]
 cell-gap = "18u"
 after-table = "0em"
-nested-list = "0.28em"
 heading-above = "0.6em"
 heading-below = "0.45em"
 
@@ -64,11 +65,14 @@ pad-y = "20u"
 size = "0.8em"
 color = "dim"
 
+# `rule-width` is the width of the rule under each row. With "0u" the rows have no rule and take no
+# room for it.
 [table]
 header-fill = "slate.bg2"
 header-color = "strong"
 stripe-fill = "none"
 rule-color = "slate.border"
+rule-width = "2u"
 text-size = "0.8em"
 line-height = 1.2
 pad-x = "0.6em"

@@ -34,6 +34,8 @@ were written when they went out. They are marked.
   On the live deck the first heading of a slide is in `.slide-title`, and a slide with a `title` cell has `data-role="title"`.
 - One fit for text and figures on both decks. The preamble defines `u` and `SLIDE_H` and records each fit as `(kind: "fit", …)`
   under `<slate>`. A slide below the floor gives a warning in the export dialog, `X-Slate-Warnings`, the `export_pdf` answer, and deck print.
+- The default `slide` draws its body in `base-rhythm(body)`. A template with its own pages keeps its rules, or calls `base-rhythm`.
+  The default `slide` stays callable as `base-slide`, and the default `fit` as `base-fit`.
 
 ### Visible changes
 
@@ -49,6 +51,14 @@ were written when they went out. They are marked.
 - Inter 4.1 is the base font on both decks (the PDF used New Computer Modern). Slate ships it (OFL, 1.7 MB). The live base CSS reads the deck settings.
 - The slides PDF takes the Theme picker palette (`light`: Daylight, `dark`: Midnight). Text is no longer black.
 - A template with `figures.slate-palette` fixes the figure palette in the PDF, deck print, live charts, and captures. The export dialog says so.
+- PDF geometry as the live deck: body padding 84, 120, and 72 u, body at the top, slide number at the bottom right.
+- PDF headings take the sizes of the settings and the live weights; a level-2 heading has the accent bar.
+- PDF lines and blocks follow the live rhythm: CSS line boxes, settings spacing, 18 u below cells, no space below a table.
+- Live deck: a heading has `rhythm.heading-above` and a block quote has no indent. A nested list has item spacing, and a markdown cell pads 12 by 16 u.
+- Code takes `code.font`; output blocks have a `code.fill` band, with no red tint, on both decks.
+- PDF output text is 0.7 em of the body (was 0.56 em). PDF figures have their natural size, at most their column.
+- Base tables take `[table]` on both decks: full width, 0.8 em text, bold header on a fill, a rule under each row. The setting
+  `table.rule-width` (2 u) sets that rule; `0u` removes it. PDF list markers are `•`, `◦`, `▪`.
 
 ### Fixed
 

@@ -61,6 +61,24 @@ The preamble also defines `SLIDE_H` and the slide unit `u`. One `u` is 1/1920 of
 
 `fit` records its result for each slide as metadata under the label `<slate>`: `(kind: "fit", slide, s, f, at_floor, size)`. `s` is the text scale and `f` is the figure scale. `at_floor` is true when the slide does not fit at the smallest text scale. The export dialog warns about each such slide. A slide that skips `fit` gives no record.
 
+The base `slide` and the base `fit` stay callable as `base-slide` and `base-fit` after you redefine the names. Your `slide` can call `base-slide` for the layouts that it does not change. This fragment draws a section slide in its own way:
+
+```typst
+#let slide(body, layout: none, title: none, n: none) = {
+  if layout == "section" {
+    page(fill: rgb("#003247"))[
+      #set text(fill: white)
+      #title
+      #fit(body)
+    ]
+  } else {
+    base-slide(body, layout: layout, title: title, n: n)
+  }
+}
+```
+
+A Typst function keeps the definitions that it saw when you defined it, so a new `fit` does not reach `base-slide`. To change `fit`, define your own `slide` as well.
+
 ## Deck settings
 
 Deck settings are the content values of the deck: text sizes, spacing, colours, and the paint of each block. The live deck and the PDF deck read the same values. The base file `src/assets/deck-settings.toml` lists every key with its unit and its base value.
@@ -125,3 +143,13 @@ A slides export writes `deck-settings.typ` into the Typst project. It defines `S
 ### Inter
 
 The base font of the deck is Inter 4.1, under the SIL Open Font License. Slate ships its TTF files. A font list of the settings can name Inter. The export then copies the files into `fonts/` of the Typst project. To use another font, set `text.font`, ship the files under `fonts/` with `files`, and load the same font in your CSS.
+
+## Draw pages with the base rhythm
+
+The base `slide` draws its body inside `base-rhythm(body)`. This function gives the body the vertical rhythm of the live base deck, from the deck settings. A template that draws its own pages can call `base-rhythm` around its `fit` to get the same rhythm, or keep its own rules. This fragment keeps the base rhythm and replaces the page:
+
+```typst
+#let slide(body, layout: none, title: none, n: none) = page(margin: 60 * u)[
+  #base-rhythm(fit(body))
+]
+```
