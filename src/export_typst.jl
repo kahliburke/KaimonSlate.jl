@@ -213,6 +213,30 @@ function _warm_hook_figs!(nb::LiveNotebook, figs::_CompFigs, warnings::Vector{St
     return figs
 end
 
+# The pictures of the figure hooks in the MIME types of an exporter (`plan.mimes`), into `plan.forms`:
+# the hook gets one MIME type at a time, so each output can give a form in each type. The picture of
+# the Typst pass (`figs`, from `_warm_hook_figs!`) is the form of its type, with no second round trip,
+# and a video or audio type is not asked: a figure hook draws pictures only. A throw stops the search
+# for that output and adds the warning of the Typst export.
+function _hook_forms!(plan, nb::LiveNotebook, warnings::Vector{String}, geo, figs::_CompFigs)
+    for (cid, slot, region, held) in _hook_targets(nb)
+        k = held ? _running_kernel(nb, region) : nothing
+        k === nothing && continue
+        typst = get(figs, (cid, _hook_slot(slot)), nothing)   # (bytes, file extension)
+        forms = Tuple{String,Vector{UInt8}}[]
+        for m in plan.mimes
+            (startswith(m, "video/") || startswith(m, "audio/")) && continue
+            typst !== nothing && get(_FIGURE_MIME_EXT, m, "") == typst[2] && (push!(forms, (m, typst[1])); continue)
+            r = try; ReportEngine.export_figure(k, cid, slot, [m], _figure_ctx(geo, cid, slot)); catch; nothing; end
+            (r === nothing || !r.held) && break
+            isempty(r.error) || (push!(warnings, _hook_throw_warning(cid, r)); break)
+            isempty(r.mime) || push!(forms, (r.mime, r.bytes))
+        end
+        isempty(forms) || (plan.forms[(cid, slot)] = forms)
+    end
+    return plan
+end
+
 # The warning for the cells whose figure output comes from storage. The advice comes first and the cell
 # ids last, so that the header of the export dialog (300 characters a line) cuts ids, not the advice.
 function _stored_figs_warning(cells::Vector{String})
@@ -795,49 +819,56 @@ function _typst_preamble_slides(title::AbstractString; syntax::AbstractString = 
     // each region (`region`) of a slide writes records under the label `<slate>`; without it they
     // draw their body and nothing else. All lengths of a record are in `u`, from the top left corner
     // of the page.
-    // - `(kind: "block", frag, cell, i, block, page, x, y, w, h, ah, size)`: block `i` of the cell
+    // - `(kind: "block", frag, cell, i, block, page, x, y, w, h, ah, size, lh)`: block `i` of the cell
     //   fragment `frag` ("s<slide>f<fragment>") of cell `cell`, of block kind `block`. `x`, `y` and `w` are the left
     //   edge, the top and the width of its column, and `h` its height.
-    //   `ah` is the height of its container, when that has one. `size` is the text size at its place.
-    // - `(kind: "region", name, page, x, y, w, h, ah, size)`: the same for a region.
-    // - `(kind: "text", size, page, …)`: the text size of a paragraph, a heading, a list or a code
-    //   block inside a block or a region, with the `frag` and `i` of the block or the `name` of the
-    //   region. The first one of a block is the text size of the block.
+    //   `ah` is the height of its container, when that has one. `size` is the text size at its place,
+    //   `lh` the line pitch `P` at its place (see below).
+    // - `(kind: "region", name, page, x, y, w, h, ah, size, lh)`: the same for a region.
+    // - `(kind: "text", size, lh, page, …)`: the text size and the line pitch of a paragraph, a heading,
+    //   a list or a code block inside a block or a region, with the `frag` and `i` of the block or the
+    //   `name` of the region. The first one of a block is the text size and the line pitch of the block.
     // - `(kind: "figure", page, x, y, w, h, frag, i)`: the picture of a figure block, after the fit.
-    // - `(kind: "cell", col, row, end, page, x, y, size, frag, i)`: a corner of a cell in the first
+    // - `(kind: "cell", col, row, end, page, x, y, size, lh, frag, i)`: a corner of a cell in the first
     //   row or the first column of a table block: the top left one (`end` false) and the bottom right
-    //   one (`end` true). They give the start and the end of each column and of each row.
+    //   one (`end` true). They give the start and the end of each column and of each row, and the text
+    //   size and the line pitch of the cells.
     // The box of prose, of a caption and of a region holds whole line boxes of CSS (`lines`): a line
     // of pitch `P` (its top edge, its bottom edge and the leading) has `(P - (A + D)) / 2` above its
     // ascender `A` and below its descender `D`, measured on the font in use. Inside `base-rhythm` a
-    // line has those edges already, so nothing is added.
+    // line has those edges already, so nothing is added, and `P` is the CSS line height.
     // The mark is placed, so it takes no space: the layout is the same with and without marks. The
     // measured copies of `fit` draw the body with no mark.
     #let MARKS = sys.inputs.at("slate-marks", default: "0") == "1"
     #let slate-mark(rec, body, lines: false) = {
       let id = rec + (kind: "text")
       let here-u() = { let p = here().position(); (page: p.page, x: p.x / u, y: p.y / u) }
-      let sized(it) = context { [#metadata(id + (page: here().page(), size: text.size / u)) <slate>]; it }
+      // The line pitch `P` in force, in `u`. Call it inside `context`.
+      let pitch() = (measure(text(bottom-edge: "baseline", "x")).height + measure(text(top-edge: "baseline", "x")).height
+        + par.leading.to-absolute()) / u
+      let sized(it) = context { [#metadata(id + (page: here().page(), size: text.size / u, lh: pitch())) <slate>]; it }
       place(layout(c => context {
         let (above, below) = if lines {
           let (A, D) = font-ascdesc()
           let (t, b) = (measure(text(bottom-edge: "baseline", "x")).height, measure(text(top-edge: "baseline", "x")).height)
-          let half = (t + b + par.leading.to-absolute() - A - D) / 2
+          let half = (pitch() * u - A - D) / 2
           (A + half - t, D + half - b)
         } else { (0 * u, 0 * u) }
         let sz = measure(width: c.width, body)
         let p = here-u()
         [#metadata(rec + p + (y: p.y - above / u, w: c.width / u, h: (sz.height + above + below) / u,
-          ah: if c.height < 100 * SLIDE_H { c.height / u }, size: text.size / u)) <slate>]
+          ah: if c.height < 100 * SLIDE_H { c.height / u }, size: text.size / u, lh: pitch())) <slate>]
       }))
       show par: sized
       show heading: sized
       show list: sized
       show enum: sized
-      show raw.where(block: true): it => { show raw.line.where(number: 1): sized; it }
+      // An output of a code cell (`outblock`, `valblock`, `errblock`) is inline raw text, with no
+      // paragraph: in a code block the first line of any raw text gives the record.
+      show raw: it => if it.block or rec.at("block", default: none) == "code" { show raw.line.where(number: 1): sized; it } else { it }
       show <slate-figure>: it => { context { let s = measure(it); [#metadata(id + here-u() + (kind: "figure", w: s.width / u, h: s.height / u)) <slate>] }; it }
       show table.cell: it => if rec.at("block", default: none) == "table" and (it.x == 0 or it.y == 0) {
-        let corner(end) = context [#metadata(id + here-u() + (kind: "cell", col: it.x, row: it.y, end: end, size: text.size / u)) <slate>]
+        let corner(end) = context [#metadata(id + here-u() + (kind: "cell", col: it.x, row: it.y, end: end, size: text.size / u, lh: pitch())) <slate>]
         place(top + left, corner(false))
         place(bottom + right, corner(true))
         it
@@ -866,9 +897,10 @@ function _typst_preamble_slides(title::AbstractString; syntax::AbstractString = 
     // `linebox(L, body)` gives `body` the line box of CSS for the line height `L`, as `base-rhythm` does.
     #let SUBLEVEL = state("slate-subtitle-level", 3)
     #let linebox(L, body) = context text(..line-edges(L), body)
-    // A region holds a block as wide as the column, so that its mark has the box of the column.
+    // A region holds a block as wide as the column, so that its mark has the box of the column. The
+    // line box is set outside the region, so that its mark records the line height of its lines.
     #let metablock(title, subtitle, byline, abstract) = align(center, {
-      let line(name, L, body) = region(name, block(width: 100%, linebox(L, body)))
+      let line(name, L, body) = linebox(L, region(name, block(width: 100%, body)))
       if title != none {
         block(inset: (top: 0.18em), text(size: 0.94em, weight: 800, fill: $(p.title),
           block(inset: (bottom: 0.2em), line("title", HEAD-LH, title))))
@@ -934,21 +966,36 @@ function _typst_preamble_slides(title::AbstractString; syntax::AbstractString = 
     } else if hook { n.width / (1in / 96) } else if svg != none {
       if svg.width or svg.height { n.width / (1in / 96) }
     }
+    // A video or audio file of markdown alone in its paragraph (Julia `_clip_typ`). A PDF cannot play
+    // it, so it draws a placeholder in the box that the live deck gives the clip: a frame with a play
+    // mark and `label`. A video of `w` × `h` px fills the width of its column at that aspect, up to the
+    // figure cap, as on the live deck (notebook.css `--clip-ar`). An audio file has the size of the live
+    // audio controls, 300 × 54 u, in the centre of its column.
+    #let clipframe(w, h, label) = box(width: w, height: h, inset: 8 * u, clip: true, fill: settings.roles.dim.transparentize(80%), align(center + horizon, {
+        let s = calc.min(0.4 * h, 64 * u)
+        let mark = polygon(fill: settings.roles.dim, (0 * u, 0 * u), (0.87 * s, s / 2), (0 * u, s))
+        let t = text(size: 0.7em, fill: settings.roles.dim, label)
+        if h < 120 * u { grid(columns: 2, column-gutter: 12 * u, align: horizon, mark, t) } else { stack(spacing: 16 * u, align(center, mark), t) }
+      }))
     // An SVG with one absolute side is drawn in the box of its browser size (`svg-size`). Typst draws
     // the viewBox in the middle of the box that it measures, so `cover` crops the empty bands.
     #let drawfig(v, f) = layout(c => {
+      let clip = v.at("clip", default: none)
       let hook = v.at("hook", default: false)
-      let svg = if not hook and lower(v.p).ends-with(".svg") { svg-tag(v.p) }
-      let n = if svg != none { svg-size(measure(image(v.p)), svg) } else { measure(image(v.p)) }
-      let nw = natural-w(v.p, n, hook: hook, svg: svg)
+      let svg = if clip == none and not hook and lower(v.p).ends-with(".svg") { svg-tag(v.p) }
+      let n = if clip != none { (width: clip.w * u, height: clip.h * u) } else if svg != none { svg-size(measure(image(v.p)), svg) } else { measure(image(v.p)) }
+      let nw = if clip == none { natural-w(v.p, n, hook: hook, svg: svg) } else { none }
       let cw = if v.w != none { if type(v.w) == ratio { c.width * v.w } else { calc.min(c.width, v.w) } } else if nw == none { c.width } else { calc.min(c.width, nw * u) }
       let h = calc.max(u, f * calc.min(FIT.fig-cap * SLIDE_H, cw * (n.height / n.width)))
-      let pic = if svg == none { box(image(v.p, height: h)) } else {
+      let pic = if clip != none { clipframe(h * (n.width / n.height), h, clip.label) } else if svg == none { box(image(v.p, height: h)) } else {
         box(image(v.p, width: h * (n.width / n.height), height: h, fit: "cover"))
       }
       align(center, figrec(pic))
     })
     #show <slate-fig>: it => drawfig(it.value, 1)
+    #let clipfig(kind, w, h, label) = if kind == "audio" { align(center, figrec(clipframe(300 * u, 54 * u, label))) } else {
+      [#metadata((p: none, w: none, clip: (w: w, h: h, label: label))) <slate-fig>]
+    }
     #let notefig(s) = block(width: 100%, inset: 19 * u, text(size: 0.7em, style: "italic", fill: $(p.parlabel), s))
     #let figcaption(lbl, body) = block(width: 100%, inset: (x: 64 * u, y: 11 * u), text(size: 0.7em, fill: $(p.parlabel))[#text(weight: "bold")[#lbl.] #body])
     #let paramblock(items) = block(width: 100%, inset: (x: 21 * u, y: 13 * u), fill: $(p.parbg), radius: 8 * u, stroke: 1.33 * u + $(p.parborder),
@@ -1183,26 +1230,29 @@ function _rewrite_text_citations(text, citekeys, emit; figrefs = Dict{String,Tup
         end
     end)
 end
-# Rewrite citations across a markdown source, skipping fenced code blocks AND inline `code` spans
-# (so a literal `[@key]` shown in backticks is left untouched). `emit` selects sentinel vs HTML link;
-# `figrefs`/`figemit` handle `[@fig:label]` figure cross-references. With `unknown(cite)`, a bracketed
-# key the bibliography (`citekeys`) does not have is that text instead (see `_cite_missing`).
-function _rewrite_citations(md::AbstractString, citekeys = Set{String}(); emit = _cite_sentinel,
-                            figrefs = Dict{String,Tuple{Int,String}}(), figemit = _fig_text, unknown = nothing)
+# Apply `f` to the text of a markdown source outside its fenced code blocks and inline `code` spans:
+# `f` gets one line at a time, with each code span masked, and the spans come back after it.
+function _map_outside_code(f, md::AbstractString)
     out = IOBuffer(); infence = false
     for (li, ln) in enumerate(split(md, '\n'))
         li == 1 || print(out, '\n')
         if occursin(r"^\s*(```|~~~)", ln); infence = !infence; print(out, ln); continue; end
         if infence; print(out, ln); continue; end
-        # Protect inline `code` spans, rewrite the text between them, then restore the spans.
         spans = SubString{String}[]
         masked = replace(ln, r"`[^`]*`" => s -> (push!(spans, s); "\x00$(length(spans))\x00"))
-        done = _rewrite_text_citations(masked, citekeys, emit; figrefs, figemit, unknown)
+        done = f(masked)
         for (i, s) in enumerate(spans); done = replace(done, "\x00$(i)\x00" => s); end
         print(out, done)
     end
     return String(take!(out))
 end
+# Rewrite citations across a markdown source, skipping fenced code blocks AND inline `code` spans
+# (so a literal `[@key]` shown in backticks is left untouched). `emit` selects sentinel vs HTML link;
+# `figrefs`/`figemit` handle `[@fig:label]` figure cross-references. With `unknown(cite)`, a bracketed
+# key the bibliography (`citekeys`) does not have is that text instead (see `_cite_missing`).
+_rewrite_citations(md::AbstractString, citekeys = Set{String}(); emit = _cite_sentinel,
+                   figrefs = Dict{String,Tuple{Int,String}}(), figemit = _fig_text, unknown = nothing) =
+    _map_outside_code(t -> _rewrite_text_citations(t, citekeys, emit; figrefs, figemit, unknown), md)
 
 # Bare text of a `{{ expr }}` interpolation for the Typst export — mirrors the live renderer's
 # `_math_value`: a scalar's text, else a `text/latex` chunk's TeX with its `$`/`$$` delimiters
@@ -1249,15 +1299,14 @@ end
 # marks it with `hook`, so the preamble takes the size of the picture (`natural-w`).
 function _compfig_stager(c::Cell, dir::AbstractString, base::AbstractString, compfigs::_CompFigs, sizes)
     slotof = Dict(i => s for (s, i) in _component_slots(c))
-    n = Ref(0)
+    # A staged file has the number of its value in its name, so that an exporter finds the value.
     return function (i::Integer)
         hook = get(compfigs, (c.id, _hook_slot(i)), nothing)
         slot = get(slotof, Int(i), nothing)
         got = hook !== nothing ? hook : slot === nothing ? nothing : get(compfigs, (c.id, slot), nothing)
         got === nothing && return nothing
         bytes, ext = got
-        n[] += 1
-        fname = string(base, "_comp", n[], ".", ext)
+        fname = string(base, "_comp", i, ".", ext)
         write(joinpath(dir, fname), bytes)
         if sizes !== nothing
             e = Dict{String,Any}("block" => true)
@@ -1663,26 +1712,66 @@ end
 _output_chunk(o, mime) = (i = findfirst(ch -> ch.mime == mime, o.display); i === nothing ? nothing : String(copy(o.display[i].data)))
 _has_figure_bytes(o) = any(ch -> ch.mime in ("application/pdf", "image/svg+xml", "image/png"), o.display)
 
+# The display size `(w, h)` in px of the first video track of an MP4 or QuickTime file: the width and
+# the height of its `tkhd` box (16.16 fixed point). A browser shows a video at this natural size.
+# `nothing` when the file gives no size.
+_mp4_size(path::AbstractString) = try open(io -> _mp4_walk(io, filesize(path)), path) catch; nothing end
+function _mp4_walk(io::IO, stop::Integer)
+    while position(io) + 8 <= stop
+        start = position(io)
+        n, typ = Int(ntoh(read(io, UInt32))), String(read(io, 4))
+        n == 1 && (n = Int(ntoh(read(io, UInt64))))
+        n == 0 && (n = stop - start)
+        n < 8 && return nothing
+        if typ in ("moov", "trak")
+            sz = _mp4_walk(io, start + n)
+            sz === nothing || return sz
+        elseif typ == "tkhd"
+            skip(io, read(io, UInt8) == 1 ? 87 : 75)   # to the width, after the version byte
+            w, h = ntoh(read(io, UInt32)) / 65536, ntoh(read(io, UInt32)) / 65536
+            w > 0 && h > 0 && return (w, h)           # a sound track has 0 × 0
+        end
+        seek(io, start + n)
+    end
+    return nothing
+end
+
+# The Typst text that draws the video or audio file `clip` of a figure block in place of its markdown
+# file `file` (the alt text): `clipfig` of the slides preamble. The label is the alt text, else the file
+# name. A video gives the aspect of the file, else that of 300 × 150, the size that the live deck gives a
+# video with no known size (the default size of a CSS replaced element); `drawfig` fills the column with it.
+function _clip_typ(clip::AbstractString, text::AbstractString, file::AbstractString)
+    audio = startswith(_site_ctype(clip), "audio/")
+    w, h = audio ? (0, 0) : something(_mp4_size(clip), (300, 150))
+    label = isempty(strip(replace(text, r"</?slate-figure>" => ""))) ? string("\"", _typ_str(basename(clip)), "\"") : _md_render(file)
+    return string("#clipfig(\"", audio ? "audio" : "video", "\", ", w, ", ", h, ", ", label, ")")
+end
+
 # Write the markdown `md` of an output (block kinds marked) to `file` and print its `cmarker` call
 # through `blk`, with `tail` after it. On a slide (`blk` is a `_block_printer`) each block of `md` is a
-# block of the layout source, split by the rules of a markdown cell, in a file of its own.
+# block of the layout source, split by the rules of a markdown cell, in a file of its own. A figure
+# block gets the video or audio file of its media mark (`_take_media_marks`) as its `file`, and draws
+# its placeholder (`_clip_typ`).
 function _emit_output_md!(io::IO, dir, file, md, tail, blk)
     parts = blk === _plain_block ? [(kind = "prose", text = md)] : ReportRender._md_split(md)
     for (k, b) in enumerate(parts)
         f = k == 1 ? file : string(chopsuffix(file, ".md"), "_", k, ".md")
-        write(joinpath(dir, f), b.text)
-        print(io, blk(b.kind, string("#", _md_render(f), tail); src = b.text))
+        text, clip = _take_media_marks(b.text)
+        clip = b.kind == "figure" ? clip : nothing
+        write(joinpath(dir, f), text)
+        print(io, blk(b.kind, string(clip === nothing ? "#" * _md_render(f) : _clip_typ(clip, text, f), tail); src = text, file = clip))
     end
 end
 
 # Emit an output's markdown or math form natively; false if it has neither, or Typst can't set it.
-function _emit_typeset_output!(io::IO, dir::AbstractString, base::AbstractString, o; blk = _plain_block)
+# `stage` gets the markdown before it is written (see `_emit_output!`).
+function _emit_typeset_output!(io::IO, dir::AbstractString, base::AbstractString, o; blk = _plain_block, stage = identity)
     _has_figure_bytes(o) && return false
     md = _output_chunk(o, "text/markdown")
     if md !== nothing
         src = _normalize_math_delims(md; tex = _portable_tex)
         if _typst_typesets(:md, src)
-            _emit_output_md!(io, dir, base * ".md", ReportRender._md_kinds(src; plain = true), "\n", blk)
+            _emit_output_md!(io, dir, base * ".md", stage(ReportRender._md_kinds(src; plain = true)), "\n", blk)
             return true
         end
     end
@@ -1737,8 +1826,11 @@ _plain_block(kind, typ; kw...) = typ
 function _emit_output!(io::IO, dir::AbstractString, base::AbstractString, nb::LiveNotebook, c::Cell;
                        theme::AbstractString = "light", charttheme::AbstractString = "",
                        override::Bool = false, outputs::AbstractString = "all",
-                       compfigs::_CompFigs = _NO_COMPFIGS, blk = _plain_block)
+                       compfigs::_CompFigs = _NO_COMPFIGS, blk = _plain_block, warnings = nothing)
     put(kind, parts...) = print(io, blk(kind, string(parts...)))
+    # The images of a markdown output are staged as those of a markdown cell (`warnings` gets a line
+    # for each image whose file is not in the project).
+    stage(md) = _stage_typst_md_media(md, dir, base * "_out", _proj_root(nb); warnings, cell = c.id, media = true)
     o = c.output
     (o === nothing || !_outputs_any(outputs)) && return
     texts = _outputs_text_ok(outputs)
@@ -1762,15 +1854,18 @@ function _emit_output!(io::IO, dir::AbstractString, base::AbstractString, nb::Li
     md = hooked ? nothing : ReportRender._markdown_output(o)
     if md !== nothing
         # Prose: typeset as a markdown cell's would be, rather than rasterized as HTML.
-        _emit_output_md!(io, dir, base * "_out.md", ReportRender._md_kinds(_normalize_math_delims(md); plain = true), "\n\n", blk)
+        _emit_output_md!(io, dir, base * "_out.md", stage(ReportRender._md_kinds(_normalize_math_delims(md); plain = true)), "\n\n", blk)
         return
     end
     if texts && isempty(o.display) && !isempty(o.value_repr)
-        write(joinpath(dir, base * ".val"), plain(o.value_repr))
-        put("code", "#valblock(read(\"", base, ".val\"))\n")
+        val = plain(o.value_repr)
+        write(joinpath(dir, base * ".val"), val)
+        # The `text/plain` value is the one output whose text an exporter gets, as a code block.
+        print(io, blk("code", string("#valblock(read(\"", base, ".val\"))\n");
+                      src = strip(ReportEngine._md_fence_block("", val), '\n') * "\n"))
     end
     # Math, and HTML with a markdown form, print as text and formulas — ahead of any page snapshot.
-    if !hooked && _emit_typeset_output!(io, dir, base, o; blk)
+    if !hooked && _emit_typeset_output!(io, dir, base, o; blk, stage)
         for spec in _table_specs(c)
             put("table", _typst_table(spec; theme = theme))
         end
@@ -1799,7 +1894,8 @@ function _emit_output!(io::IO, dir::AbstractString, base::AbstractString, nb::Li
         # everything else takes `figureimg`'s default.
         pct = _has_component(o) && !hooked ? _comp_fig_width_pct(data, ext) : nothing
         opts = string(pct === nothing ? "" : ", width: $(pct)%", hooked ? ", hook: true" : "")
-        put("figure", "#figureimg(\"", base, ".", ext, "\"", opts, ")\n")
+        print(io, blk("figure", string("#figureimg(\"", base, ".", ext, "\"", opts, ")\n");
+                      file = base * "." * ext))
     elseif !isempty(_echarts_specs(c))
         # A client-rendered chart that no browser tab was open to snapshot (headless export) —
         # don't silently drop it, note the gap (mirrors the HTML export path).
@@ -1941,6 +2037,31 @@ function _slides_warnings(nb::LiveNotebook, recs, figwarns, plan)
     label = p -> _page_label(plan, p)
     return vcat(notebook_deck_settings(nb).warnings, _draw_warnings(recs), _fit_warnings(recs; label),
                 _region_warnings(recs, deck_canvas(String(get(nb.report.meta, "slideratio", "16:9"))), label), figwarns)
+end
+
+# One export warning for each part of slide `si` that stopped with an error: a code cell whose output
+# is an error, and a `{{ }}` of a markdown cell that threw (the export leaves its value out). `parts`
+# holds `(cell, src, interpbase)` as the fragments of `slide_deck` do; `src === nothing` is the whole
+# cell.
+function _error_warnings!(warnings::Vector{String}, si::Integer, parts)
+    line(e) = (l = first(split(strip(ReportEngine.strip_sgr(e)), '\n')); length(l) > 120 ? first(l, 119) * "…" : l)
+    for (c, src, ib) in parts
+        if is_prose(c.kind)
+            exprs = ReportEngine._md_template(something(src, c.source))[2]
+            for (i, e) in enumerate(exprs)
+                o = get(c.interp, ib + i, nothing)
+                (o === nothing || o.exception === nothing) && continue
+                f = ReportEngine._fence_call(e)
+                what = f === nothing ? string("`{{ ", length(strip(e)) > 60 ? first(strip(e), 59) * "…" : strip(e), " }}`") :
+                       string("the `", f.lang, "` code block")
+                push!(warnings, string("Slide ", si, ", cell ", c.id, ": ", what,
+                                       " stopped with an error, so the export leaves its value out: ", line(o.exception)))
+            end
+        elseif c.output !== nothing && c.output.exception !== nothing
+            push!(warnings, string("Slide ", si, ", cell ", c.id, ": the cell stopped with an error, so its output is the error: ",
+                                   line(c.output.exception)))
+        end
+    end
 end
 
 """
@@ -2203,11 +2324,12 @@ function _title_cell(src)
 end
 
 # `report_frontmatter` adds `rolecell`, the id of the `title` cell ("" with none), and `rest`, the
-# markdown of that cell that is no region.
+# markdown of that cell that is no region. `untitled` is the title when no cell gives one: the title of
+# the report (a loaded notebook has its file name there) for a document, "" for the deck value.
 
-function report_frontmatter(report)
+function report_frontmatter(report; untitled::AbstractString = report.title)
     cells = report.cells
-    title = report.title; subtitle = ""; byline = ""; abstract = ""; sublevel = 3
+    title = untitled; subtitle = ""; byline = ""; abstract = ""; sublevel = 3
     skip = Set{String}(); titlecell = ""; rolecell = ""; rest = ""
     titlei = findfirst(c -> :title in c.flags, cells)
     if titlei !== nothing
@@ -2706,7 +2828,8 @@ function _build_typst_project(nb::LiveNotebook; include_source::Bool = true,
             absarg = "none"
             if !isempty(strip(fm.abstract))
                 write(joinpath(dir, "abstract.md"),
-                      _stage_typst_md_media(_rewrite_citations(fm.abstract, citekeys; unknown = _cite_missing), dir, "abstract", _proj_root(nb); sizes = mediasz))
+                      _stage_typst_md_media(_rewrite_citations(fm.abstract, citekeys; unknown = _cite_missing), dir, "abstract", _proj_root(nb);
+                                            sizes = mediasz, warnings, cell = fm.rolecell))
                 absarg = _md_render("abstract.md")
             end
             print(io, "#metablock(", arg(fm.title), ", ", arg(fm.subtitle), ", ", arg(fm.byline), ", ", absarg, ")\n\n")
@@ -2731,7 +2854,7 @@ function _build_typst_project(nb::LiveNotebook; include_source::Bool = true,
                                    compfig = _compfig_stager(c, dir, base, compfigs, mediasz),
                                    fignum = get(figidx.numbers, c.id, nothing),
                                    interpbase = ibase)
-                md = _stage_typst_md_media(md, dir, base, _proj_root(nb); sizes = mediasz)   # author-embedded images → staged files
+                md = _stage_typst_md_media(md, dir, base, _proj_root(nb); sizes = mediasz, warnings, cell = c.id)   # author-embedded images → staged files
                 if isempty(strip(md))
                     inrow || continue                # empty markdown: standalone → skip; in a row → empty slot
                 else
@@ -2752,7 +2875,7 @@ function _build_typst_project(nb::LiveNotebook; include_source::Bool = true,
                 end
                 include_params && print(io, _emit_controls(c))   # frozen @bind controls — off by default
                 _emit_output!(io, dir, base, nb, c; theme = theme, charttheme = ct, override = override,
-                              outputs = outputs, compfigs = compfigs)
+                              outputs = outputs, compfigs = compfigs, warnings)
                 print(io, "\n")
             end
             if inrow                                  # close this grid slot; the row's last cell closes the grid
@@ -2851,12 +2974,12 @@ end
 # its blocks (`ReportRender._md_split`), each in a file of its own, and each output of a code cell is
 # one block. `divcolumn` is the number of the `::: column` that holds the markdown, or 0. `figidx` is the
 # `figure_index` of the notebook: the number of a caption and the target of a `[@fig:label]`.
-function _emit_slide_frag!(io::IO, dir, base, nb, frag::NamedTuple; theme, charttheme = "", override = false, show_source, include_params, citekeys = Set{String}(), figidx = figure_index(nb.report), outputs::AbstractString = "all", sizes = nothing, compfigs::_CompFigs = _NO_COMPFIGS, incell::Bool = false, blk = _plain_block, divcolumn::Integer = 0)
+function _emit_slide_frag!(io::IO, dir, base, nb, frag::NamedTuple; theme, charttheme = "", override = false, show_source, include_params, citekeys = Set{String}(), figidx = figure_index(nb.report), outputs::AbstractString = "all", sizes = nothing, warnings = nothing, compfigs::_CompFigs = _NO_COMPFIGS, incell::Bool = false, blk = _plain_block, divcolumn::Integer = 0)
     c, srcoverride = frag.cell, frag.src     # `frag.src` is a per-frag SOURCE override (String/nothing), NOT the themed-render Bool `override`
     if is_prose(c.kind) && !incell
         cio = IOBuffer()
         tight = _emit_slide_frag!(cio, dir, base, nb, frag; theme, charttheme, override, show_source, include_params, citekeys, figidx,
-                                  outputs, sizes, compfigs, blk, divcolumn, incell = true)
+                                  outputs, sizes, warnings, compfigs, blk, divcolumn, incell = true)
         position(cio) == 0 || print(io, tight ? "#mdcell(tight: true)[\n" : "#mdcell[\n", String(take!(cio)), "]\n\n")
         return false
     end
@@ -2864,7 +2987,7 @@ function _emit_slide_frag!(io::IO, dir, base, nb, frag::NamedTuple; theme, chart
         src = srcoverride === nothing ? c.source : srcoverride
         pieces = _split_columns(src)
         if !(length(pieces) == 1 && pieces[1] isa AbstractString)    # a `:::: columns` group splits the cell
-            kw = (; theme, charttheme, override, show_source, include_params, citekeys, figidx, outputs, sizes, compfigs, incell, blk)
+            kw = (; theme, charttheme, override, show_source, include_params, citekeys, figidx, outputs, sizes, warnings, compfigs, incell, blk)
             ib = frag.interpbase     # interpolations are numbered across the cell, so each piece starts after the last
             tight = false
             for (k, p) in enumerate(pieces)
@@ -2886,12 +3009,14 @@ function _emit_slide_frag!(io::IO, dir, base, nb, frag::NamedTuple; theme, chart
                            compfig = _compfig_stager(c, dir, base, compfigs, sizes),
                            interpbase = frag.interpbase,
                            fignum = :caption in c.flags ? get(figidx.numbers, c.id, nothing) : nothing)
-        md = _stage_typst_md_media(md, dir, base, _proj_root(nb); sizes = sizes)   # author-embedded images → staged files
-        isempty(strip(md)) && return false
+        md = _stage_typst_md_media(md, dir, base, _proj_root(nb); sizes, warnings, cell = c.id, media = true)   # author-embedded images → staged files
+        isempty(strip(first(_take_media_marks(md)))) && return false
         for (k, b) in enumerate(ReportRender._md_split(md))
             file = string(base, "b", k, ".md")
-            write(joinpath(dir, file), b.text)
-            print(io, blk(b.kind, string("#", _md_render(file), "\n\n"); src = b.text, divcolumn))
+            text, clip = _take_media_marks(b.text)
+            clip = b.kind == "figure" ? clip : nothing
+            write(joinpath(dir, file), text)
+            print(io, blk(b.kind, string(clip === nothing ? "#" * _md_render(file) : _clip_typ(clip, text, file), "\n\n"); src = text, divcolumn, file = clip))
         end
         return occursin(r"</slate-(?:key-message|admonition|table)>\s*$", md)
     else
@@ -2902,7 +3027,7 @@ function _emit_slide_frag!(io::IO, dir, base, nb, frag::NamedTuple; theme, chart
         ctl = include_params ? _emit_controls(c) : ""
         isempty(ctl) || print(io, blk("prose", ctl))
         _emit_output!(io, dir, base, nb, c; theme = theme, charttheme = charttheme, override = override,
-                      outputs = outputs, compfigs = compfigs, blk)
+                      outputs = outputs, compfigs = compfigs, blk, warnings)
         print(io, "\n")
     end
     return false
@@ -2912,13 +3037,22 @@ end
 # `deck` is the slide model. `pages[p]` is the index in `deck` of the slide on page `p` of the PDF
 # (0 for the title page of a notebook with no `title` cell); the pages after `pages` hold no slide of
 # the model (the references, the notes). `blocks` holds each block in the order of the document:
-# `(slide, frag, index, kind, cell, row, column, divcolumn, src)`.
+# `(slide, frag, index, kind, cell, row, column, divcolumn, src, file)`; `file` is the picture of a figure
+# output in the project directory, or the video or audio file of a figure of markdown, else `nothing`.
+# `texts` holds the markdown of each region, by `(slide, name)`. For an exporter (`exporter_deck`),
+# `mimes` are its figure MIME types and `forms` the pictures of the figure hooks in those types, by
+# output `(cell, slot)`.
 mutable struct _SlidePlan
     deck::Vector{NamedTuple}
     pages::Vector{Int}
     blocks::Vector{NamedTuple}
+    texts::Dict{Tuple{Int,String},String}
+    mimes::Vector{String}
+    forms::Dict{Tuple{String,Int},Vector{Tuple{String,Vector{UInt8}}}}
 end
-_SlidePlan() = _SlidePlan(NamedTuple[], Int[], NamedTuple[])
+_SlidePlan(mimes::Vector{String} = String[]) =
+    _SlidePlan(NamedTuple[], Int[], NamedTuple[], Dict{Tuple{Int,String},String}(), mimes,
+               Dict{Tuple{String,Int},Vector{Tuple{String,Vector{UInt8}}}}())
 
 # The `blk` function of `_emit_slide_frag!` for fragment `frag` of slide `slide`; `f` holds the cell,
 # the row and the column of the fragment. It numbers the blocks of the fragment in reading order,
@@ -2926,9 +3060,9 @@ _SlidePlan() = _SlidePlan(NamedTuple[], Int[], NamedTuple[])
 # `#blk(i, kind, frag: "s<slide>f<frag>", cell: "<id>")[…]`, with the line ends that follow `typ`.
 function _block_printer(plan::_SlidePlan, slide::Integer, frag::Integer, f)
     n = Ref(0)
-    return function (kind, typ; src = nothing, divcolumn = 0)
+    return function (kind, typ; src = nothing, divcolumn = 0, file = nothing)
         n[] += 1
-        push!(plan.blocks, (; slide, frag, index = n[], kind, cell = f.cell, row = f.row, column = f.column, divcolumn, src))
+        push!(plan.blocks, (; slide, frag, index = n[], kind, cell = f.cell, row = f.row, column = f.column, divcolumn, src, file))
         body = rstrip(typ)
         return string("#blk(", n[], ", \"", kind, "\", frag: \"s", slide, "f", frag, "\", cell: \"", _typ_str(f.cell), "\")[", lstrip(body), "]",
                       SubString(typ, ncodeunits(body) + 1))
@@ -2944,12 +3078,14 @@ compiled with the block and region marks on (`slate-mark` of the slides preamble
 other options of the slides PDF (`theme`, `charttheme`, `outputs`, …). Internal: it is not exported.
 
 A box is `(x, y, w, h)` in the slide unit `u`, from the top left corner of the page. The box of prose,
-of a caption and of a region holds whole line boxes of CSS. A text size is in `u`.
+of a caption and of a region holds whole line boxes of CSS. A text size is in `u`. A line height is
+the line pitch of the text in `u`, from the top of a line to the top of the next line: inside the base
+rhythm, the CSS line height times the text size.
 
-- `regions`: each region that the PDF draws, as `(name, page, box, size)`. `name` is "title",
-  "subtitle", "byline" or "abstract".
+- `regions`: each region that the PDF draws, as `(name, page, box, size, lineheight)`. `name` is
+  "title", "subtitle", "byline" or "abstract".
 - `blocks`: each block of the body, in reading order, as
-  `(kind, cell, frag, index, row, column, divcolumn, src, page, box, size, cols, rows)`.
+  `(kind, cell, frag, index, row, column, divcolumn, src, page, box, size, lineheight, cols, rows)`.
   - `kind`: its block kind: "prose", "key-message", "caption", "admonition", "code", "figure" or
     "table".
   - `cell`, `row`, `column`: the cell, the row and the `column=` value of its fragment, as in `frags`.
@@ -2957,10 +3093,12 @@ of a caption and of a region holds whole line boxes of CSS. A text size is in `u
   - `index`: its number in the fragment, in reading order. A `::: column` holds blocks: the blocks of
     column 1 come before the blocks of column 2. `divcolumn` is the number of that column, or 0.
   - `src`: its markdown, with `{{ }}` resolved and the block kinds marked; `nothing` for an output
-    of a code cell, except a markdown output: it splits into blocks as a markdown cell does.
-  - `page`, `box`, `size`: its page in the PDF, its box and its text size; `nothing` when the PDF
-    does not draw it. The box of a figure is the picture, the box of a table is the table, the box
-    of each other block is as wide as its column.
+    of a code cell, with two exceptions. A markdown output splits into blocks as a markdown cell
+    does. The `text/plain` value is a fenced code block of its text.
+  - `page`, `box`, `size`, `lineheight`: its page in the PDF, its box, its text size and its line
+    height; `nothing` when the PDF does not draw it. The box of a figure is the picture, the box of a
+    table is the table, the box of each other block is as wide as its column. The text size and the
+    line height of a table are those of its cells, and those of a code block are those of its code text.
   - `cols`, `rows`: the column widths and the row heights of a table, in `u`; else `nothing`.
 """
 function slide_layout(nb::LiveNotebook; level::Integer = get(nb.report.meta, "slidelevel", 2),
@@ -3001,18 +3139,20 @@ function _slide_layout(plan::_SlidePlan, records)
         si = get(plan.pages, r["page"], 0)
         si == 0 && continue
         t = findfirst(t -> get(t, "name", nothing) == r["name"] && t["page"] == r["page"], of("text"))
+        tr = t === nothing ? r : of("text")[t]
         push!(regions[si], (name = String(r["name"]), page = Int(r["page"]), box = _mark_box(r),
-                            size = Float64((t === nothing ? r : of("text")[t])["size"])))
+                            size = Float64(tr["size"]), lineheight = Float64(tr["lh"])))
     end
     blocks = [NamedTuple[] for _ in plan.deck]
     for b in plan.blocks
         b.slide == 0 && continue
         k = ("s$(b.slide)f$(b.frag)", b.index)
         r = get(marks, k, nothing)
-        page = box = size = cols = rows = nothing
+        page = box = size = lineheight = cols = rows = nothing
         if r !== nothing
             page, box = Int(r["page"]), _mark_box(r)
-            size = Float64(get(texts, k, r)["size"])
+            tr = get(texts, k, r)
+            size, lineheight = Float64(tr["size"]), Float64(tr["lh"])
             tc = get(cells, k, Any[])
             if b.kind == "figure" && haskey(figs, k)
                 box = _mark_box(figs[k])
@@ -3021,12 +3161,156 @@ function _slide_layout(plan::_SlidePlan, records)
                 box = (x = minimum(xs), y = minimum(ys), w = maximum(xs) - minimum(xs), h = maximum(ys) - minimum(ys))
                 cols = _tracks([c for c in tc if c["row"] == 0], "col", "x")
                 rows = _tracks([c for c in tc if c["col"] == 0], "row", "y")
-                size = Float64(first(tc)["size"])
+                size, lineheight = Float64(first(tc)["size"]), Float64(first(tc)["lh"])
             end
         end
-        push!(blocks[b.slide], (; b.kind, b.cell, b.frag, b.index, b.row, b.column, b.divcolumn, b.src, page, box, size, cols, rows))
+        push!(blocks[b.slide], (; b.kind, b.cell, b.frag, b.index, b.row, b.column, b.divcolumn, b.src, page, box, size,
+                                lineheight, cols, rows))
     end
     return [merge(sl, (regions = regions[si], blocks = blocks[si])) for (si, sl) in enumerate(plan.deck)]
+end
+
+# ── Exporters ─────────────────────────────────────────────────────────────────────────────────────
+# The deck value of an exporter (`SlateExtensionsBase.register_exporter!`; its docstring states the
+# keys) and the export through it.
+
+const _EXPORT_MAX_BYTES = 256 * 1024^2   # the size cap of the file that an exporter gives
+
+# The MIME type of a picture that the slides project staged, by its file extension.
+const _STAGED_MIME = Dict("pdf" => "application/pdf", "svg" => "image/svg+xml", "png" => "image/png",
+                          "jpg" => "image/jpeg", "jpeg" => "image/jpeg", "gif" => "image/gif", "webp" => "image/webp")
+
+# The markdown of a block for an exporter: each citation goes back from the sentinel of the Typst
+# export (`_cite_token`) to its markdown, `[@key]`, `[@key, supplement]` or `@key`.
+const _CITE_SENTINEL_RE = r"§c§([^§]*)§([^§]+)§([^§]*)§"
+_exporter_markdown(src::AbstractString) = replace(src, _CITE_SENTINEL_RE => function (s)
+    m = match(_CITE_SENTINEL_RE, s)
+    return m[1] == "p" ? "@" * m[2] : string("[@", m[2], isempty(m[3]) ? "" : ", " * m[3], "]")
+end)
+
+_deck_box(b) = b === nothing ? nothing : Dict{String,Any}("x" => b.x, "y" => b.y, "w" => b.w, "h" => b.h)
+
+# The `forms` of figure block `b`, in the order of `plan.mimes`. For each MIME type: the picture of the
+# figure hook, else a chunk of that type of the output, else the picture that the slides project
+# staged when it has that type. `file` is the staged picture of an output; a figure of a markdown cell
+# names its staged picture in its markdown, and a `{{ }}` value has its number in that name. A figure
+# of markdown with a video or audio file has that file as `file` (see `_media_forms`).
+function _figure_forms(plan::_SlidePlan, b, file, cells, dir, warnings)
+    slot, o = 0, nothing
+    if b.src === nothing
+        o = cells[b.cell].output
+    elseif file !== nothing
+        return _media_forms(plan, file, b.cell, warnings)
+    else
+        m = match(r"!\[[^\]]*\]\(<?([^)\s>]+)", b.src)
+        file = m === nothing ? nothing : String(m[1])
+        s = file === nothing ? nothing : match(r"_comp(\d+)\.\w+$", file)
+        slot = s === nothing ? -1 : parse(Int, s[1])
+        interp = cells[b.cell].interp
+        o = 1 <= slot <= length(interp) ? interp[slot] : nothing
+    end
+    hook = get(plan.forms, (b.cell, slot), Tuple{String,Vector{UInt8}}[])
+    root = normpath(dir) * Base.Filesystem.path_separator
+    path = file === nothing ? "" : normpath(joinpath(dir, file))
+    staged = startswith(path, root) && isfile(path) ? get(_STAGED_MIME, lowercase(chopprefix(splitext(path)[2], ".")), "") : ""
+    forms = Tuple{String,Vector{UInt8}}[]
+    for m in plan.mimes
+        i = findfirst(f -> first(f) == m, hook)
+        j = o === nothing ? nothing : findfirst(ch -> ch.mime == m, o.display)
+        bytes = i !== nothing ? hook[i][2] : j !== nothing ? copy(o.display[j].data) : staged == m ? read(path) : nothing
+        bytes === nothing || push!(forms, (m, bytes))
+    end
+    return forms
+end
+
+# The form of the video or audio file `path` of a markdown figure: its bytes under the MIME type of its
+# extension, when `plan.mimes` has that type. A file over the size cap gives no form and a warning.
+function _media_forms(plan::_SlidePlan, path, cell, warnings)
+    mime = first(split(_site_ctype(path), ';'))
+    mime in plan.mimes || return Tuple{String,Vector{UInt8}}[]
+    if filesize(path) > _EXPORT_MAX_BYTES
+        push!(warnings, string("Cell ", cell, ": the file `", basename(path), "` is larger than ", _EXPORT_MAX_BYTES >> 20,
+                               " MiB, so the export shows its alt text in its place."))
+        return Tuple{String,Vector{UInt8}}[]
+    end
+    return [(mime, read(path))]
+end
+
+function _deck_block(si, b, plan::_SlidePlan, files, cells, dir, warnings)
+    d = Dict{String,Any}("kind" => b.kind, "cell" => b.cell, "frag" => b.frag, "index" => b.index, "row" => b.row,
+                         "column" => b.column, "divcolumn" => b.divcolumn,
+                         "markdown" => b.src === nothing ? nothing : _exporter_markdown(b.src),
+                         "box" => _deck_box(b.box), "size" => b.size, "lineheight" => b.lineheight)
+    b.kind == "table" && (d["cols"] = b.cols; d["rows"] = b.rows)
+    b.kind == "figure" && (d["forms"] = _figure_forms(plan, b, get(files, (si, b.frag, b.index), nothing), cells, dir, warnings))
+    return d
+end
+
+function _deck_slide(si, sl, plan::_SlidePlan, files, cells, dir, warnings)
+    t = sl.title
+    return Dict{String,Any}(
+        "layout" => sl.layout, "transition" => sl.transition, "auto" => sl.auto,
+        "title" => t === nothing ? nothing : Dict{String,Any}("text" => get(plan.texts, (si, "title"), String(t.text)),
+                                                              "depth" => Int(t.depth), "cell" => String(t.cell)),
+        "notes" => String[cells[id].source for id in sl.notes],
+        "regions" => Any[Dict{String,Any}("name" => r.name, "text" => get(plan.texts, (si, r.name), nothing),
+                                          "box" => _deck_box(r.box), "size" => r.size, "lineheight" => r.lineheight)
+                 for r in sl.regions],
+        "blocks" => Any[_deck_block(si, b, plan, files, cells, dir, warnings) for b in sl.blocks])
+end
+
+"""
+    exporter_deck(nb; figure_mimes = ["image/png"], theme = "light", charttheme = "", warnings = String[]) -> Dict{String,Any}
+
+The deck value that an exporter gets (`SlateExtensionsBase.register_exporter!`, whose docstring states
+its keys): the slide model of the notebook with the boxes and the text sizes of its slides PDF, at the
+slide ratio and the slide level of the notebook. A figure block has a form for each type of
+`figure_mimes` that Slate has a picture of. `theme` and `charttheme` choose the Slate palette of the
+colour roles and of the figures, as for the slides PDF. The export warnings of the slides PDF go into
+`warnings`.
+"""
+function exporter_deck(nb::LiveNotebook; figure_mimes = ["image/png"], theme::AbstractString = "light",
+                       charttheme::AbstractString = "", warnings::Vector{String} = String[])
+    ratio = String(get(nb.report.meta, "slideratio", "16:9"))
+    plan = _SlidePlan(String[String(m) for m in figure_mimes])
+    figwarns = String[]
+    dir = _build_slides_project(nb; level = get(nb.report.meta, "slidelevel", 2), ratio, theme, charttheme, plan,
+                                warnings = figwarns)
+    try
+        recs = _typst_query(joinpath(dir, "doc.typ"), "<slate>"; marks = true)
+        append!(warnings, _slides_warnings(nb, recs, figwarns, plan))
+        files = Dict((b.slide, b.frag, b.index) => b.file for b in plan.blocks)
+        cells, title = lock(() -> (Dict(c.id => c for c in nb.report.cells),
+                                   String(report_frontmatter(nb.report; untitled = "").title)), nb.lock)
+        W, H = deck_canvas(ratio)
+        return Dict{String,Any}("title" => title, "size" => (Float64(W), Float64(H)), "ratio" => ratio,
+            "settings" => deck_settings_dict(notebook_deck_settings(nb).values; palette = _chart_theme(charttheme, theme)),
+            "slides" => Any[_deck_slide(si, sl, plan, files, cells, dir, warnings) for (si, sl) in enumerate(_slide_layout(plan, recs))])
+    finally
+        rm(dir; recursive = true, force = true)
+    end
+end
+
+"""
+    export_with(nb, name; theme = "light", charttheme = "", maxbytes = 256 MiB) -> Union{Nothing,NamedTuple}
+
+The file of the exporter `name` that a package of the notebook registers, as `(; exporter, bytes,
+warnings)`: Slate builds the deck value (`exporter_deck`) and the exporter runs on the main worker of
+the notebook. `warnings` are the export warnings of the slides PDF, then those of the exporter.
+`nothing` when no package of the notebook registers `name`. Throws when the exporter
+throws, or when its file has more than `maxbytes` bytes.
+"""
+function export_with(nb::LiveNotebook, name::AbstractString; theme::AbstractString = "light",
+                     charttheme::AbstractString = "", maxbytes::Integer = _EXPORT_MAX_BYTES)
+    _refresh_extensions_for_page!(nb)       # a package loaded since the last drain
+    i = findfirst(e -> e.name == name, notebook_exporters(nb))
+    i === nothing && return nothing
+    exporter = notebook_exporters(nb)[i]
+    warnings = String[]
+    deck = exporter_deck(nb; figure_mimes = exporter.figure_mimes, theme, charttheme, warnings)
+    out = ReportEngine.run_exporter(_running_kernel(nb, ""), exporter.name, deck; maxbytes)
+    append!(warnings, out.warnings)
+    return (; exporter, out.bytes, warnings = unique!(warnings))
 end
 
 # Write a deck template's files into the project `dir` and append its source to `io`, after the base
@@ -3068,6 +3352,7 @@ function _build_slides_project(nb::LiveNotebook; theme::AbstractString = "dark",
     ct = _deck_figure_palette(ds.values, palette)   # the Slate palette the figures render in
     geo = _slide_figure_geometry(nb, ds, ratio, level, ct; page_palette = palette)
     compfigs = _warm_hook_figs!(nb, _CompFigs(), warnings, geo; progress = cid -> _export_progress(nb, cid))
+    isempty(plan.mimes) || _hook_forms!(plan, nb, warnings, geo, compfigs)
     _warm_chart_svgs!(nb; theme = ct, progress = cid -> _export_progress(nb, cid))
     override && _warm_makie_figs!(nb; theme = ct, progress = cid -> _export_progress(nb, cid))
     _warm_html_rasters!(nb; theme = ct, figs = compfigs)   # one round-trip, under the EXPORT's palette (see above)
@@ -3095,7 +3380,8 @@ function _build_slides_project(nb::LiveNotebook; theme::AbstractString = "dark",
         deck = slide_deck(nb; level = level, drop = c -> c.id in fm.skip || :bibliography in c.flags)
         plan.deck = deck
         fragkw = (; theme = "deck", charttheme = ct, override = override, show_source = show_source,
-                  include_params = include_params, citekeys = citekeys, figidx = figidx, outputs = outputs, sizes = mediasz, compfigs = compfigs)
+                  include_params = include_params, citekeys = citekeys, figidx = figidx, outputs = outputs, sizes = mediasz, warnings,
+                  compfigs = compfigs)
         if fm.has
             # The title page belongs to the slide of the model that holds the `title` cell. The lines of
             # that cell that are no region are the blocks of fragment 0 of that slide.
@@ -3111,7 +3397,11 @@ function _build_slides_project(nb::LiveNotebook; theme::AbstractString = "dark",
             meta = string("metablock(", arg(fm.title), ", ", arg(fm.subtitle), ", ", arg(fm.byline), ", ", arg(fm.abstract), ")")
             print(io, "#SUBLEVEL.update(", fm.sublevel, ")\n")   # the heading level of the subtitle, for `metablock`
             print(io, "#slide(layout: \"title\", ", position(rio) == 0 ? meta : string("metarest(", meta, ", [\n", String(take!(rio)), "])"), ")\n\n")
+            haskey(bycell, fm.rolecell) && _error_warnings!(warnings, tsi, [(bycell[fm.rolecell], nothing, 0)])
             push!(plan.pages, tsi)
+            for (name, text) in (("title", fm.title), ("subtitle", fm.subtitle), ("byline", fm.byline), ("abstract", fm.abstract))
+                isempty(strip(text)) || get!(plan.texts, (tsi, name), String(text))
+            end
         end
         titles = fill("", length(deck))   # per slide: its `title: …` argument, or "" without a title
         for (si, sl) in enumerate(deck)
@@ -3120,11 +3410,15 @@ function _build_slides_project(nb::LiveNotebook; theme::AbstractString = "dark",
             (t === nothing || (t.cell == fm.titlecell && t.depth == 1)) && continue
             md = _md_for_typst(bycell[t.cell], t.text; citekeys = citekeys, figrefs = figidx.labels, interpbase = t.interpbase)
             write(joinpath(dir, "s$(si)title.md"),
-                  _stage_typst_md_media(md, dir, "s$(si)title", _proj_root(nb); sizes = mediasz))
+                  _stage_typst_md_media(md, dir, "s$(si)title", _proj_root(nb); sizes = mediasz, warnings, cell = t.cell))
             titles[si] = "title: heading(level: $(t.depth), $(_md_render("s$(si)title.md")))"
+            get!(plan.texts, (si, "title"), _exporter_markdown(md))   # the text that the PDF draws, `{{ }}` resolved
         end
         for (si, sl) in enumerate(deck)
             frags = [(cell = bycell[b.cell], src = b.src, interpbase = b.interpbase) for b in sl.frags]
+            parts = Any[(f.cell, f.src, f.interpbase) for f in frags]
+            sl.title === nothing || pushfirst!(parts, (bycell[sl.title.cell], sl.title.text, sl.title.interpbase))
+            _error_warnings!(warnings, si, parts)
             (isempty(frags) && isempty(titles[si])) && continue
             args = filter(!isempty, [sl.layout === nothing ? "" : "layout: \"$(_typ_str(sl.layout))\"", titles[si]])
             print(io, isempty(args) ? "#slide[\n" : "#slide($(join(args, ", ")))[\n")
@@ -3165,13 +3459,17 @@ function _build_slides_project(nb::LiveNotebook; theme::AbstractString = "dark",
             for (si, sl) in enumerate(deck)
                 isempty(sl.notes) && continue
                 ntext = join((_md_for_typst(bycell[id]; citekeys = citekeys, figrefs = figidx.labels) for id in sl.notes), "\n\n")
-                ntext = _stage_typst_md_media(ntext, dir, "notes$(si)", _proj_root(nb); sizes = mediasz)   # embedded images → staged files
+                ntext = _stage_typst_md_media(ntext, dir, "notes$(si)", _proj_root(nb); sizes = mediasz, warnings,
+                                              cell = join(sl.notes, ", "))   # embedded images → staged files
                 isempty(strip(ntext)) && continue
                 write(joinpath(dir, "notes$(si).md"), ntext)
                 print(io, "#slide(", join(filter(!isempty, ["layout: \"notes\"", titles[si], "n: $(si)"]), ", "), ")[\n",
                       "#", _md_render("notes$(si).md"), "\n]\n\n")
             end
         end
+        # The slide of the title page has the layout of that page (`"title"`) in the plan, unless its tag
+        # sets one. After the pages: a body page of that slide keeps the layout of its tag.
+        fm.has && tsi > 0 && plan.deck[tsi].layout === nothing && (plan.deck[tsi] = merge(plan.deck[tsi], (; layout = "title")))
         write(joinpath(dir, "media.json"), JSON.json(mediasz))   # always present: the preamble reads it
         write(joinpath(dir, "doc.typ"), String(take!(io)))
         return dir

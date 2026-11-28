@@ -12,7 +12,7 @@ _mknb(src) = NS.LiveNotebook("deck", "/tmp/slidetest.jl", RE.parse_report(src),
     ReentrantLock(), "", false, Dict{String,String}())
 
 # Types whose values have a figure hook (SlateExtensionsBase `slate_export_figure`), for the tests of
-# the figure hook and the layout source. A decline or a throw takes the next path.
+# the figure hook, the layout source and the exporter hook. A decline or a throw takes the next path.
 module FigHook
 import SlateExtensionsBase as SEB
 struct Svg end
@@ -33,6 +33,12 @@ const STATIC = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"300\" height=\
 Base.show(io::IO, ::MIME"image/svg+xml", ::Union{Decline,Boom}) = print(io, STATIC)
 SEB.slate_export_figure(::IO, ::MIME"image/svg+xml", ::Decline, _) = false
 SEB.slate_export_figure(::IO, ::MIME"image/svg+xml", ::Boom, _) = error("boom\nsecond line")
+struct Counted end                                 # counts the calls of its hook
+const CALLS = Ref(0)
+Base.show(io::IO, ::MIME"text/html", ::Counted) = print(io, "<div>counted</div>")
+SEB.slate_export_figure(io::IO, ::MIME"image/svg+xml", ::Counted, ctx) =
+    (CALLS[] += 1; print(io, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"/>"); true)
+SEB.slate_export_figure(io::IO, ::MIME"image/png", ::Counted, ctx) = (CALLS[] += 1; write(io, PNG); true)
 end
 
 # A notebook whose cells ran in this process, so that the figure values are kept here.

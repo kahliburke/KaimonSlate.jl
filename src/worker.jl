@@ -2979,6 +2979,7 @@ function tools()
         KaimonGate.GateTool("__slate_rerender_fig", __slate_rerender_fig),
         KaimonGate.GateTool("__slate_figure_vector", __slate_figure_vector),
         KaimonGate.GateTool("__slate_export_figure", __slate_export_figure),
+        KaimonGate.GateTool("__slate_export", __slate_export),
         KaimonGate.GateTool("__slate_running", __slate_running),
         KaimonGate.GateTool("__slate_run_chunks", __slate_run_chunks),
         KaimonGate.GateTool("__slate_chunk_status", __slate_chunk_status),

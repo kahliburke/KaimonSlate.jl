@@ -35,6 +35,11 @@ were written when they went out. They are marked.
   The live deck has `data-deck-region` and `<slate-*>` elements for the subtitle, byline, and abstract. A compile with `--input slate-marks=1`
   writes the box and size of each block and region under `<slate>`: read them with `typst query doc.typ "<slate>"`.
   The export dialog warns of a region out of its area or over another. `center-body(body)` sizes the body of a centre slide.
+- `register_exporter!(f, name; label, ext, mime, figure_mimes)` adds an export format of the slide deck. The dialog lists it, and the
+  route `/api/<notebook>/export/<name>` and the tool `export(notebook; format, path)` give the file. `f(deck)` runs on the worker and
+  can return `(bytes, warnings)`. The hub checks the name, extension, and MIME types, and refuses a file over 256 MiB.
+  A markdown video or audio file reaches `f` as a figure block when `figure_mimes` lists its type. The deck value has the merged deck
+  settings, and the marks of the layout source gain the line height `lh` of each block and region.
 
 ### Changed
 
@@ -50,6 +55,7 @@ were written when they went out. They are marked.
 ### Visible changes
 
 - The PDF deck draws `center` and `section` slides and `:::: columns` with widths as the live deck does. A title above a figure in a second column spans both.
+- On the live deck, a markdown video takes the width of its column at its own aspect ratio, up to the figure cap. It had `max-width: 100%`.
 - Smallest text scale: 0.62 (was 0.5 in the PDF). A tall slide shares the shrink: at text scale `s` a figure keeps `(1 + s) / 2`. Live charts shrink with it.
 - One figure cap, 0.7 of the slide height, for pictures and charts on both decks. A chart that fits is about 15 % smaller.
 - On the live deck, a capped image keeps its aspect. The fit scales an SVG or canvas output (a Plotly plot) as a figure.
@@ -76,11 +82,14 @@ were written when they went out. They are marked.
 - An output with no picture in the PDF export prints a note, in documents too. A figure-hook picture has its live size.
 - The PDF title slide has the live sizes: title 0.94 em (was 2.4), dim subtitle at its heading size, byline at body size. The live deck centres them.
 - The PDF deck draws every line of a `title` cell on the title slide. A `center` slide body is as wide as its widest content.
+- A markdown video or audio file alone in a paragraph has the live box in the PDF deck, with a placeholder. Audio is 300 × 54 u.
 
 ### Fixed
 
 - A `[@fig:label]` on a slide is `Figure N` in the PDF deck. It was a citation, and the reference printed as `(fig:label?)`.
 - A picture narrower than its column has its own box in the layout.
+- A missing image no longer stops the PDF export: the alt text shows, with an export warning. A cell error on a slide gives a warning.
+- An audio file from image syntax shows its controls.
 
 ## [2.4.0] - 2026-11-25
 

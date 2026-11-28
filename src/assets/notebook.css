@@ -1532,9 +1532,11 @@ slate-subtitle, slate-byline, slate-abstract { display:contents; }
 .md .disp.img img { max-width:min(100%, var(--fig-max, 980px)); height:auto; border-radius:4px; }       /* {{ plot }} */
 /* An image (or dropped clip) alone in its paragraph is a figure — centred, like a `{{ plot }}`. One
    sitting in a run of prose stays inline where the author put it. An `{align=…}`/`{width=…}` block
-   writes an inline style, which outranks this. */
+   writes an inline style, which outranks this. An audio element keeps the height of the browser's
+   controls: with `height:auto` it is 0 high and the controls do not show. */
 .md p > img:only-child, .md p > video:only-child, .md p > audio:only-child {
-  display:block; margin-inline:auto; max-width:100%; height:auto; }
+  display:block; margin-inline:auto; max-width:100%; }
+.md p > img:only-child, .md p > video:only-child { height:auto; }
 .md .ichart { height:300px; margin:8px 0; }                                 /* {{ echart(…) }} */
 .md .itable { margin:8px 0; display:block; }                                /* {{ slate_table(…) }} */
 .srcedit { padding:4px 6px; }
@@ -3328,6 +3330,14 @@ html.deck-print-mode, html.deck-print-mode body { background: var(--deck-print-u
    output and leave its height. */
 .deck-slide .disp.html[style*="--fitk"] { transform: scale(var(--fitk)); transform-origin: top center;
   height: calc(var(--fith) * var(--fitk)); }
+/* A video fills the width of its column at its own aspect, up to the figure cap: its natural size in
+   px means nothing on a slide (a 64 px clip cannot be played, a 1080p clip is wider than the slide).
+   `--clip-ar` is its aspect, which core.js sets once the metadata loads; 2 is the aspect of the
+   300 × 150 box of a video with no known size. The slides PDF sizes the clip the same way (`drawfig`). */
+.deck-slide .md video { width: min(100%, calc(var(--figcap) * var(--clip-ar, 2))); }
+/* An audio clip has the size of the browser's audio controls at `--u` 1 (300 × 54 CSS pixels in
+   Chrome), in `u`, so the slides PDF can give it the same box. */
+.deck-slide .md audio { width: calc(var(--u) * 300); height: calc(var(--u) * 54); }
 
 /* Typography: one scale, in `em` of the body size, so `--shrink` scales all of it together. A markdown
    output (`.markdown`) is prose and takes the same rhythm as a markdown cell. The body's `gap` is the

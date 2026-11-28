@@ -1825,6 +1825,34 @@ function export_figure(::Kernel, cellid::AbstractString, slot::Integer, mimes, c
             type = get(r, :type, ""))
 end
 
+"""
+    run_exporter(kernel, name, deck; maxbytes) -> NamedTuple
+
+The file that the exporter `name` (`SlateExtensionsBase.register_exporter!`) of the kernel's packages
+makes of the deck value `deck`, through the worker tool `__slate_export`, as `(; bytes, warnings)`:
+`warnings` are the export warnings of the exporter, a `Vector{String}`. Throws an `ErrorException`
+with the reason when the exporter throws, when it gives more than `maxbytes` bytes, or when the round
+trip fails. The round trip has the timeout of an evaluation (`_eval_timeout`).
+"""
+function run_exporter(k::GateKernel, name::AbstractString, deck; maxbytes::Integer)
+    res = _tool(k, "__slate_export", _export_args(name, deck, maxbytes); timeout = _eval_timeout())
+    return _gate_export(res, maxbytes)
+end
+# The arguments of the worker tool `__slate_export` (widgets.jl) for `run_exporter`.
+_export_args(name, deck, maxbytes) = Dict{String,Any}("name" => String(name), "deck" => deck, "maxbytes" => Int(maxbytes))
+run_exporter(::Kernel, name::AbstractString, deck; maxbytes::Integer) = _gate_export(exporter_wire(name, deck, maxbytes), maxbytes)
+
+# The file and the export warnings of an answer of `__slate_export` (`exporter_wire`). The hub checks
+# the size again: it does not trust the worker for it.
+function _gate_export(res, maxbytes::Integer)
+    field(k) = res isa AbstractDict ? get(res, String(k), nothing) : hasproperty(res, k) ? getproperty(res, k) : nothing
+    field(:ok) === true || error("the exporter failed: ", something(field(:error), "no answer from the worker"))
+    bytes = field(:bytes)
+    bytes isa AbstractVector{UInt8} || error("the exporter gave no bytes")
+    length(bytes) > maxbytes && error("the exporter gave $(length(bytes)) bytes, more than the limit of $maxbytes bytes")
+    return (; bytes = Vector{UInt8}(bytes), warnings = String[String(w) for w in something(field(:warnings), String[])])
+end
+
 # Fetch a byte asset an extension registered on the WORKER via `provide_served_asset!` (keyed by content
 # hash), so the hub can serve it at a stable URL. Returns `(mime, bytes)` or `nothing`. The hub caches by
 # hash after the first fetch (content-addressed → immutable), so this round-trips at most once per asset.

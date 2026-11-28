@@ -81,6 +81,7 @@ module SlidesParity; include("test_slides_parity.jl"); end
 module SlidesBlocks; include("test_slides_blocks.jl"); end
 module SlidesFigureHook; include("test_slides_figure_hook.jl"); end
 module SlidesLayout; include("test_slides_layout.jl"); end
+module SlidesExporter; include("test_slides_exporter.jl"); end
 module Recording; include("test_recording.jl"); end
 module Frontmatter; include("test_frontmatter.jl"); end
 module Export;    include("test_export.jl");    end
@@ -114,7 +115,7 @@ const _TESTMODS = (Defname, Prepare, Demux, Termcook, SharedInc, Parsched, Memos
                    Engine, Eval, Deps, Edits, Envprep, ForkRebuild, Gateauth, PeerOwnerT, SshTransportT, Tools, Registry, Toolcell, Web,
                    Bind, ReactiveState, Render, LiveOutput, Tables, Trace, Complete, RunRecord, History, SlateApi,
                    Agentops, Repro, Slides, SlidesModel, SlidesTemplate, SlidesFit, SlidesSettings, SlidesParity,
-                   SlidesBlocks, SlidesFigureHook, SlidesLayout,
+                   SlidesBlocks, SlidesFigureHook, SlidesLayout, SlidesExporter,
                    Recording, Debugger, Profiler, Specialist, Findings, ToolDocs, AppRender,
                    Frontmatter, Export, DocBundle, Bootfail, Publishing, App, AppMode, Workbook, Extensions, CatalogT, AssetsSyntax, Files, Config, WscallBinary, FramePoolT, EmitChannelT, WsOrder, BindObs, RecordDisplay, MatrixDisplay, Confine)
 

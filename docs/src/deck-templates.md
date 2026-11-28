@@ -245,6 +245,8 @@ typst query doc.typ "<slate>" --input slate-marks=1 --field value
 
 The record of a block or a region has its `page` and its text size `size`. It has its box too: `x`, `y`, `w`, and `h`. All lengths are in `u`, from the top left corner of the page.
 
+The record also has `lh`, the line height of its text: the distance between two lines.
+
 ### Regions
 
 `region(name, body)` draws `body` as the region `name` of the slide. The names are `title`, `subtitle`, `byline`, and `abstract`. A template that draws such a part from notebook content must put it in `region`. Else an exporter gets no region and no region text. This fragment draws the regions of a title slide:
@@ -264,3 +266,55 @@ On the live deck, `.slide-title` has `data-deck-region="title"`. The subtitle an
 ### Centre slides
 
 `center-body(body)` gives the body of a `layout=center` slide the width of its content, as the live deck does. The base `slide` uses it. A template that draws its own centre slide calls `fit(center-body(body))`.
+
+## Exporters
+
+An exporter adds a file format of the slide deck. Call [`register_exporter!`](@ref) from `__init__`. This example writes a Markdown outline:
+
+```julia
+using SlateExtensionsBase
+
+register_exporter!("outline"; label = "Markdown outline", ext = "md", mime = "text/markdown") do deck
+    io = IOBuffer()
+    println(io, "# ", deck["title"])
+    for (i, s) in enumerate(deck["slides"])
+        t = s["title"]
+        println(io, "\n## ", i, ". ", t === nothing ? "(no title)" : t["text"])
+        for b in s["blocks"]
+            b["markdown"] === nothing || println(io, "\n", strip(b["markdown"]))
+        end
+    end
+    take!(io)
+end
+```
+
+The export dialog shows `label` next to the built-in formats. The route `GET /api/<notebook>/export/<name>` gives the file, and so does the tool `export(notebook; format, path)`. On an export, Slate builds the deck value on the hub and calls `f(deck)` on the worker of the notebook. `f` returns the bytes of the file, as a `Vector{UInt8}` or a `String`.
+
+The route reads only the query keys `theme` and `charttheme`, which choose the Slate palette. Nothing of the query reaches `f`. Read other options from the state of your package.
+
+### Names and limits
+
+The hub checks each value and drops an exporter that fails, with a warning in its log. `name` has 1 to 32 lowercase letters, digits, and `-`. `ext` has 1 to 8 lowercase letters or digits. `mime` and each entry of `figure_mimes` are `type/subtype` MIME types. A later call with the same `name` replaces the exporter. The hub refuses a file of more than 256 MiB.
+
+### Warnings
+
+`f` can return the tuple `(bytes, warnings)`, where `warnings` is a `Vector{String}` with one line for each problem. The export warnings of the slides PDF come first, then those of the exporter. The export dialog shows them, the route sends them in the header `X-Slate-Warnings`, and the tool lists them in its answer. The file is written all the same.
+
+Slate adds warnings from the deck build. A markdown image that is not in the project does not stop the export. The PDF deck shows its alt text, and the export warns. A cell that stopped with an error, and a `{{ }}` value that threw, give a warning too.
+
+### The deck value
+
+`deck` is a `Dict{String,Any}` with string keys and plain Base values. A length is in `u`. A box is a `Dict` with the keys `"x"`, `"y"`, `"w"`, and `"h"`, from the top left corner of the slide. The boxes come from the slides PDF. A later Slate can add keys, so ignore a key that you do not know.
+
+| Key | Value |
+|:----|:------|
+| `"title"` | The deck title, or `""`. |
+| `"size"`, `"ratio"` | The slide size `(w, h)` in `u`, and `"16:9"`, `"16:10"`, or `"4:3"`. |
+| `"settings"` | The merged deck settings, one `Dict` for each group, with colours as hex. |
+| `"slides"` | One `Dict` for each slide, in order. |
+
+A slide has `"layout"`, `"title"`, `"notes"`, `"transition"`, `"auto"`, `"regions"`, and `"blocks"`. A block has `"kind"`, `"cell"`, `"markdown"`, `"box"`, `"size"`, and `"lineheight"`. A figure also has `"forms"`: pairs of a MIME type and bytes, in the order of `figure_mimes`.
+
+A video or audio type in `figure_mimes` asks for the video and audio files of markdown. A clip such as `![a clip](clip.mp4)` is then a figure block with one form, the bytes of the file.
+
+The docstring of [`register_exporter!`](@ref) has the full schema.

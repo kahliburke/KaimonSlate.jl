@@ -151,6 +151,8 @@ include("slides_helpers.jl")
                    "#%% code id=chart\n1 + 1\n\n#%% md id=cap caption label=growth\nTracked objects.\n\n" *
                    "#%% md id=b\n## Later\n\nAs [@fig:growth] showed.\n")
         @test length(NS.export_pdf(nb; layout = "slides")) > 1000   # a throw here IS the regression
+        md = [b["markdown"] for sl in NS.exporter_deck(nb)["slides"] for b in sl["blocks"] if b["markdown"] !== nothing]
+        @test "Figure 1 shows the objects." in md && "As Figure 1 showed." in md
     end
 
     @testset "a slide taller than the page starts below the top margin" begin

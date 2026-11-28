@@ -400,6 +400,7 @@ typeset landscape deck **server-side via Typst** — one slide per page at the d
 - A `layout=section` or `layout=center` slide looks as on the live deck, and a slide title sits above all columns.
 - A reference such as `[@fig:label]` on a slide prints as the figure number.
 - The body of a `layout=center` slide is as wide as its widest content and centred, as on the live deck.
+- A missing markdown image, or a cell that stopped with an error, gives a warning in the export dialog. The export goes on.
 - **Speaker notes** — tick **Append speaker-notes pages to the deck** to follow the deck with a
   notes appendix (one page per slide that has `notes` cells).
 
@@ -407,6 +408,8 @@ The route is `GET /api/<id>/export.pdf?layout=slides`. `?theme=` sets the deck p
 or dark, as in the dialog), `?notes=1` appends the speaker-notes pages, `?code=` sizes or hides
 listings, and `?columns=` is ignored for decks. See [Export](export.md) for the shared PDF options
 and the editable Typst project (`export.typ`).
+
+A package can add more export formats of a deck to the export dialog. See [Deck templates](deck-templates.md).
 
 ### Print the live deck
 

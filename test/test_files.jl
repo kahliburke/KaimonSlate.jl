@@ -325,8 +325,10 @@ const NS = KaimonSlate.NotebookServer
         @test out == "![a](c1_media1.png)"                          # block consumed, never printed
         @test sizes["c1_media1.png"]["width"] == Any[225.0, "pt"]    # 300 CSS px at 96dpi
 
-        # A block on an image we don't stage is still dropped rather than printed as prose.
-        @test NS._stage_typst_md_media("![b](local.png){width=50%}", dir, "c2", root) == "![b](local.png)"
+        # An image we don't stage shows its alt text and warns; its block is dropped, never printed as prose.
+        w = String[]
+        @test NS._stage_typst_md_media("![b](local.png){width=50%}", dir, "c2", root; warnings = w, cell = "c2") == "b"
+        @test w == ["Cell c2: the file of the image `local.png` is not in the project, so the export shows its alt text in its place."]
 
         # Alone on its line ⇒ a centred figure; inside a run of prose ⇒ left inline.
         s2 = Dict{String,Any}()
