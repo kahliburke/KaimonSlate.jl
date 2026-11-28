@@ -1,8 +1,8 @@
 # The hub in the room (see collab.jl). Besides the browsers, the hubs of the people writing a notebook
 # meet in its room, on the `<room>#hubs` topic, and connect to each other directly with WebRTC
 # (lib/DataChannels), the knowledge base relaying only their handshake. A channel between two hubs is
-# what running a cell on another participant's machine, and moving values between their kernels, will
-# travel over; for now it carries hellos, round trips and probes of how fast it is.
+# what running a cell on another participant's machine travels over (collab_peer.jl), and moving values
+# between their kernels will; it also carries hellos, round trips and probes of how fast it is.
 #
 # On a channel, a text message is a JSON control message (`t` its kind), a binary one a chunk of the
 # payload the last control message announced.
@@ -42,9 +42,8 @@ mutable struct HubLink
     const sending::ReentrantLock             # the room's socket, apart: a stalled send holds up no one else
     const key::String                        # this hub's CURVE public key
     authority::Any                           # who vouches for the others' keys (collab_keys.jl)
-    const received::Dict{String,NamedTuple}  # cells other hubs granted this one: cell id → where to ask (collab_peer.jl)
-    const asks::Dict{Tuple{String,String},NamedTuple}  # others asking to run a cell's text here: (peer id, cell) → the ask
-    const asked::Dict{String,NamedTuple}     # this hub's asks of others: cell id → (; hash, to, name, state)
+    const asks::Dict{Tuple{String,String},NamedTuple}  # others asking to run code here: (peer id, cell) → the ask (collab_peer.jl)
+    const nb::Any                            # the notebook
     ws::Any
     closed::Bool
 end
@@ -80,8 +79,7 @@ function collab_hub_join!(nb, t)
         end
         old === nothing || _hub_leave!(old)
         l = HubLink(nb.id, t.room, t.ws, bytes2hex(rand(UInt8, 6)), t.name, Dict{String,HubPeer}(), ReentrantLock(), ReentrantLock(),
-                    t.hub_key, authority, Dict{String,NamedTuple}(), Dict{Tuple{String,String},NamedTuple}(),
-                    Dict{String,NamedTuple}(), nothing, false)
+                    t.hub_key, authority, Dict{Tuple{String,String},NamedTuple}(), nb, nothing, false)
         HUB_LINKS[nb.id] = l
         errormonitor(Threads.@spawn _hub_run(l))
         errormonitor(Threads.@spawn _hub_keys_watch(l))
@@ -147,6 +145,8 @@ function _hub_keys_watch(l::HubLink)
             p.vouched = key_owner(l.authority, p.key)
             p.key in gone && _hub_forget!(l, p)
         end
+        # What the knowledge base no longer vouches for may run nothing here.
+        isempty(gone) || (lock(() -> foreach(k -> delete!(_ALLOWED, k), gone), _ALLOWED_LOCK); _push_policy_everywhere!())
     end
 end
 
@@ -287,36 +287,9 @@ function _hub_control!(l::HubLink, p::HubPeer, m)
         p.vouched = _vouch(l, p.key)
     elseif t == "ping"
         _hub_send(p, Dict("t" => "pong", "id" => m["id"]))
-    elseif t == "grant"
-        # A cell its owner's hub lets this one run on its worker (collab_peer.jl): where, and as which hash.
-        cell = string(get(m, "cell", ""))
-        isempty(cell) && return
-        g = (; from = p.id, name = p.name, hash = string(get(m, "hash", "")), server_key = string(get(m, "server_key", "")),
-               endpoint = string(get(m, "endpoint", "")))
-        lock(l.lock) do
-            l.received[cell] = g
-            a = get(l.asked, cell, nothing)
-            a !== nothing && a.to == p.id && delete!(l.asked, cell)
-        end
-    elseif t == "ask"
-        # Another hub asks to run a cell's text, as it has it, on this one's worker: for its owner to answer.
-        # Asked only of a hub whose key the knowledge base vouches for, and kept to the last ask per cell.
-        cell, hash = string(get(m, "cell", "")), string(get(m, "hash", ""))
-        (isempty(cell) || length(hash) != 64 || p.vouched === nothing) && return
-        lock(() -> (l.asks[(p.id, cell)] = (; peer = p.id, name = p.name, cell, hash, at = time())), l.lock)
-    elseif t == "declined"
-        cell = string(get(m, "cell", ""))
-        lock(l.lock) do
-            a = get(l.asked, cell, nothing)
-            a !== nothing && a.to == p.id && (l.asked[cell] = (; a..., state = "declined"))
-        end
-    elseif t == "revoke"
-        cell = string(get(m, "cell", ""))
-        lock(l.lock) do
-            for (c, g) in collect(l.received)
-                g.from == p.id && (isempty(cell) || c == cell) && delete!(l.received, c)
-            end
-        end
+    elseif t == "run_ask"
+        # Another hub asks to run code on this one's worker (collab_peer.jl): answered apart, as its owner may take a while.
+        errormonitor(Threads.@spawn _run_asked!(l, p, m))
     elseif t == "probe"
         p.incoming = (; id = string(m["id"]), bytes = Int(m["bytes"]), sha = string(m["sha"]), buf = IOBuffer(), t0 = time())
         Int(m["bytes"]) == 0 && _hub_probe_done!(p)
@@ -389,7 +362,7 @@ end
 
 The hubs notebook `nb`'s hub has met in its room, `peers`: `(; id, name, state, local, remote, rtt_ms,
 key, vouched)`, `local` and `remote` the selected candidates' types (`host`, `srflx`, `prflx`, `relay`).
-With them the cells granted each way (`collab_grants`).
+With them the asks to run code here and what others are allowed (`collab_allowances`).
 """
 function collab_hubs(nb)
     l = lock(() -> get(HUB_LINKS, nb.id, nothing), HUB_LINKS_LOCK)
@@ -399,7 +372,7 @@ function collab_hubs(nb)
         (; id = p.id, name = p.name, state = String(p.state), var"local" = p.pair[1], remote = p.pair[2], rtt_ms = p.rtt_ms,
            key = p.key, vouched = p.vouched === nothing ? "" : p.vouched.name)
     end
-    g = collab_grants(nb, l)
+    g = collab_allowances(nb, l)
     return (; room = l.room, connected = l.ws !== nothing, peers, key = l.key, vouched_keys = length(l.authority.keys), g...)
 end
 

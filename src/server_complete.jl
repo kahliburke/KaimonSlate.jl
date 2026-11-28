@@ -2878,27 +2878,26 @@ function _make_router(h::Hub)
         end
         _json(r)
     end))
-    # Granting a cell to another hub in the room, taking it back, and running a cell granted to this one
-    # (collab_peer.jl), and asking for and declining a cell's changed text. Bodies {cell, peer[, source]}, {cell[, hash]}.
+    # Running a cell on another participant's worker, answering their asks to run on this one's, taking
+    # back what someone was allowed, and where this hub's person runs each cell (collab_peer.jl).
+    # Bodies {cell, peer, source}, {peer, cell, answer}, {key}, {cell, key, name}.
     _collab_json(f) = try _json(f()) catch e
         HTTP.Response(400, ["Content-Type" => "application/json"], JSON.json(Dict("error" => sprint(showerror, e))))
     end
-    HTTP.register!(router, "POST", "/api/{id}/collab/grant", req -> _withnb(h, req, nb -> begin
+    HTTP.register!(router, "POST", "/api/{id}/collab/run-on", req -> _withnb(h, req, nb -> begin
         b = _body(req)
-        src = get(b, "source", nothing)
-        _collab_json(() -> collab_grant!(nb, String(get(b, "cell", "")), String(get(b, "peer", "")); source = src isa AbstractString ? src : nothing))
+        _collab_json(() -> collab_run_on(nb, String(get(b, "cell", "")), String(get(b, "peer", "")), String(get(b, "source", ""))))
     end))
-    HTTP.register!(router, "POST", "/api/{id}/collab/ask", req -> _withnb(h, req, nb -> begin
-        b = _body(req); _collab_json(() -> collab_ask!(nb, String(get(b, "cell", "")), String(get(b, "hash", ""))))
+    HTTP.register!(router, "POST", "/api/{id}/collab/answer", req -> _withnb(h, req, nb -> begin
+        b = _body(req)
+        _collab_json(() -> collab_answer!(nb, String(get(b, "peer", "")), String(get(b, "cell", "")), String(get(b, "answer", ""))))
     end))
-    HTTP.register!(router, "POST", "/api/{id}/collab/decline", req -> _withnb(h, req, nb -> begin
-        b = _body(req); _collab_json(() -> collab_decline!(nb, String(get(b, "cell", "")), String(get(b, "peer", ""))))
-    end))
-    HTTP.register!(router, "POST", "/api/{id}/collab/revoke", req -> _withnb(h, req, nb -> begin
-        b = _body(req); _collab_json(() -> collab_revoke!(nb, String(get(b, "cell", "")), String(get(b, "peer", ""))))
-    end))
-    HTTP.register!(router, "POST", "/api/{id}/collab/run-granted", req -> _withnb(h, req, nb -> begin
-        b = _body(req); _collab_json(() -> collab_run_granted(nb, String(get(b, "cell", ""))))
+    HTTP.register!(router, "POST", "/api/{id}/collab/disallow", req -> _withnb(h, req, nb ->
+        _collab_json(() -> collab_disallow!(String(get(_body(req), "key", ""))))))
+    HTTP.register!(router, "GET", "/api/{id}/collab/runs-on", req -> _withnb(h, req, nb -> _json(runs_on(nb))))
+    HTTP.register!(router, "POST", "/api/{id}/collab/runs-on", req -> _withnb(h, req, nb -> begin
+        b = _body(req)
+        _collab_json(() -> runs_on!(nb, String(get(b, "cell", "")), String(get(b, "key", "")), String(get(b, "name", ""))))
     end))
     HTTP.register!(router, "POST", "/api/{id}/collab/leave", req -> _withnb(h, req, nb -> (collab_hub_leave!(nb); _json(Dict("ok" => true)))))
     # A hosted hub's knowledge base, saying whose access to its project ended (collab.jl).

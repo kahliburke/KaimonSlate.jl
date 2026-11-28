@@ -71,6 +71,7 @@ module AppRender; include("test_app_render.jl");end
 module History;   include("test_history.jl");   end
 module SlateApi;  include("test_slate_api.jl"); end
 module Agentops;  include("test_agentops.jl");  end
+module CollabRuns; include("test_collab_runs.jl"); end
 module Repro;     include("test_repro.jl");     end
 module Slides;    include("test_slides.jl");    end
 module Recording; include("test_recording.jl"); end
@@ -105,7 +106,7 @@ const _TESTMODS = (Defname, Prepare, Demux, Termcook, SharedInc, Parsched, Memos
                    Blobchannel, RemotePool, Regions, Machines, SlateDiagT, Parallel, Animation, Echarts, SlateLook,
                    Engine, Eval, Deps, Edits, Envprep, ForkRebuild, Gateauth, PeerOwnerT, SshTransportT, Tools, Registry, Toolcell, Web,
                    Bind, ReactiveState, Render, LiveOutput, Tables, Trace, Complete, RunRecord, History, SlateApi,
-                   Agentops, Repro, Slides, Recording, Debugger, Profiler, Specialist, Findings, ToolDocs, AppRender,
+                   Agentops, CollabRuns, Repro, Slides, Recording, Debugger, Profiler, Specialist, Findings, ToolDocs, AppRender,
                    Frontmatter, Export, DocBundle, Bootfail, Publishing, App, AppMode, Workbook, Extensions, CatalogT, AssetsSyntax, Files, Config, WscallBinary, FramePoolT, EmitChannelT, WsOrder, BindObs, RecordDisplay, MatrixDisplay, Confine)
 
 # ARGS carries the optional ReTest pattern (forwarded by run_tests / Pkg.test); empty → run all.

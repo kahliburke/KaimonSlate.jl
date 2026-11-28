@@ -1,9 +1,10 @@
 # Running a cell on another participant's worker (see collab_hub.jl and the worker's `_peer_run`).
 # Each hub has a CURVE key pair of its own, which the knowledge base vouches for (collab_keys.jl) and
-# which it presents when it asks another's worker to run a cell. A cell's owner grants it to another
-# hub: the owner's hub gives its worker the cell's source and hash for that hub's key (gate protocol
-# v3: the worker admits the key as a peer and runs only what is granted), and tells the other hub
-# where to ask. The other hub then asks by cell id and hash; it never sends code.
+# which it presents to another's worker. A participant runs a cell where they choose: the hub sends
+# the cell's text and its SHA-256 to the worker owner's hub, which answers from what its owner allows
+# that key (anything, this code, or this run once) or asks its owner. Once allowed, the owner's hub
+# pushes the policy to its worker (gate protocol v3), which checks every run against it, and the
+# asking hub sends the code to the worker itself.
 
 "Where a hub keeps its CURVE key pair: Slate's config folder, readable by its owner alone."
 hub_key_path() = joinpath(SlateHome.config_home(), "collab", "hub.key")
@@ -89,168 +90,198 @@ function peer_ask(endpoint::AbstractString, server_key::AbstractString, text::Ab
     end
 end
 
-# ── Granting, on the cell's owner's hub ─────────────────────────────────────────────────────────
 
-"What this hub has granted, per notebook: peer key → cell id → `(; hash, source)`."
-const _GRANTS = Dict{String,Dict{String,Dict{String,NamedTuple}}}()
-const _GRANTS_LOCK = ReentrantLock()
+# ── What this hub's workers run for others, on the owner's hub ───────────────────────────────────
 
-"The notebook's worker, when it is one other hubs can be granted cells on (a gated worker serving CURVE)."
-function _grantable_worker(nb)
+"""
+What another hub may run on this hub's workers, by its key: anything (`always`), code by its SHA-256
+(`hashes`), or code one time each (`once`, `(; id, hash, at)`, used up by the worker).
+"""
+mutable struct RunAllowance
+    name::String
+    always::Bool
+    const hashes::Set{String}
+    const once::Vector{NamedTuple}
+end
+RunAllowance(name) = RunAllowance(name, false, Set{String}(), NamedTuple[])
+
+const _ALLOWED = Dict{String,RunAllowance}()            # by the other hub's key
+"The text each hub last ran of each cell here, `(key, cell) → source`: what a new ask is compared with."
+const _LAST_RUN = Dict{Tuple{String,String},String}()
+const _ALLOWED_LOCK = ReentrantLock()
+"How long a one-time allowance waits to be used."
+const RUN_ONCE_SECONDS = 600
+"How long a hub waits for the owner of a worker to answer an ask to run on it."
+const RUN_ASK_SECONDS = 300.0
+
+"""
+The notebook's worker, when it is one others can run code on (a gated worker serving CURVE):
+`(; endpoint, server_key, policy!)`, `policy!(toml)` giving it the policy.
+"""
+function _shared_worker(nb)
     k = nb.kernel
-    k isa ReportEngine.GateKernel || error("This notebook's worker is not a gated one: cells cannot be run on it for others")
+    k isa ReportEngine.GateKernel || error("This notebook's worker is not a gated one: it runs nothing for others")
     keys = ReportEngine._local_curve_keys()
-    keys === nothing && error("This notebook's worker serves without CURVE, so it cannot tell who asks: nothing can be granted on it")
-    return (; kernel = k, server_key = keys.server, endpoint = "tcp://127.0.0.1:$(k.port)")
+    keys === nothing && error("This notebook's worker serves without CURVE, so it cannot tell who asks: it runs nothing for others")
+    return (; server_key = keys.server, endpoint = "tcp://127.0.0.1:$(k.port)",
+              policy! = toml -> ReportEngine._tool(k, "__slate_peer_policy", Dict("policy" => toml)))
 end
+"How a notebook's worker is reached: `_shared_worker`, or a stand-in."
+const _WORKER_OF = Ref{Any}(_shared_worker)
 
-# The whole policy, as the worker takes it: who's who among the granted hubs, and their cells.
-function _policy_toml(nb_id::String)
-    g = lock(() -> deepcopy(get(_GRANTS, nb_id, Dict{String,Dict{String,NamedTuple}}())), _GRANTS_LOCK)
-    keys = Dict{String,String}()
-    grants = Dict{String,Any}()
-    for (i, (key, cells)) in enumerate(sort!(collect(g); by = first))
-        isempty(cells) && continue
-        id = "p$i"
-        keys[key] = id
-        grants[id] = Dict(c => Dict("hash" => v.hash, "source" => v.source) for (c, v) in cells)
+# The whole policy, as the worker takes it (see the worker's `__slate_peer_policy`).
+function _policy_toml()
+    keys, allow = Dict{String,String}(), Dict{String,Any}()
+    lock(_ALLOWED_LOCK) do
+        for (i, (key, a)) in enumerate(sort!(collect(_ALLOWED); by = first))
+            filter!(o -> time() - o.at < RUN_ONCE_SECONDS, a.once)
+            id = "p$i"
+            keys[key] = id
+            allow[id] = Dict("always" => a.always, "hashes" => sort!(collect(a.hashes)),
+                             "once" => [Dict("id" => o.id, "hash" => o.hash) for o in a.once])
+        end
     end
-    return sprint(TOML.print, Dict("keys" => keys, "grants" => grants))
+    return sprint(TOML.print, Dict("keys" => keys, "allow" => allow))
 end
 
-_push_policy!(nb, w) = ReportEngine._tool(w.kernel, "__slate_peer_policy", Dict("policy" => _policy_toml(nb.id)))
+_push_policy!(w) = w.policy!(_policy_toml())
+
+# Every worker of a notebook in a room takes the policy again: after an allowance is taken back.
+function _push_policy_everywhere!()
+    for l in lock(() -> collect(values(HUB_LINKS)), HUB_LINKS_LOCK)
+        try _push_policy!(_WORKER_OF[](l.nb)) catch end
+    end
+end
+
+_allowed(key, hash) = lock(_ALLOWED_LOCK) do
+    a = get(_ALLOWED, key, nothing)
+    a !== nothing && (a.always || hash in a.hashes)
+end
+
+# An ask from hub `p` to run code here (a `run_ask` on the channel), answered when its owner has
+# allowed the code already, else kept for its owner to answer (`collab_answer!`).
+function _run_asked!(l::HubLink, p::HubPeer, m)
+    id, cell = string(get(m, "id", "")), string(get(m, "cell", ""))
+    hash, source = string(get(m, "hash", "")), string(get(m, "source", ""))
+    no(why) = _hub_send(p, Dict("t" => "run_answer", "id" => id, "ok" => false, "why" => why))
+    p.vouched === nothing && return no("The knowledge base does not vouch for your hub's key")
+    bytes2hex(SHA.sha256(source)) == hash || return no("The code is not the code its hash names")
+    w = try _WORKER_OF[](l.nb) catch e; return no(sprint(showerror, e)) end
+    if _allowed(p.key, hash)
+        lock(() -> (_LAST_RUN[(p.key, cell)] = source), _ALLOWED_LOCK)
+        return _run_go!(p, id, w)
+    end
+    was = lock(() -> get(_LAST_RUN, (p.key, cell), ""), _ALLOWED_LOCK)
+    lock(() -> (l.asks[(p.id, cell)] = (; peer = p.id, name = p.name, key = p.key, cell, hash, source, was, id, at = time())), l.lock)
+end
+
+function _run_go!(p::HubPeer, id, w)
+    _push_policy!(w)
+    _hub_send(p, Dict("t" => "run_answer", "id" => id, "ok" => true, "endpoint" => w.endpoint, "server_key" => w.server_key))
+end
 
 """
-    collab_grant!(nb, cell, peer) -> NamedTuple
+    collab_answer!(nb, peer, cell, answer) -> NamedTuple
 
-Grant cell `cell` of notebook `nb` to hub `peer` (an id from `collab_hubs`): its worker may run that
-cell's present source for that hub's key, or `source`, the cell's text as its owner saw and approved it
-(an answer to an ask). The grant is sent to the hub. A changed cell needs granting
-again. Returns `(; cell, hash, to)`.
+Answer hub `peer`'s ask to run cell `cell`'s text on this notebook's worker: `"once"` this run,
+`"code"` this text whenever they run it, `"always"` anything they send until taken back, `"deny"`.
 """
-function collab_grant!(nb, cell::AbstractString, peer::AbstractString; source::Union{Nothing,AbstractString} = nothing)
+function collab_answer!(nb, peer::AbstractString, cell::AbstractString, answer::AbstractString)
+    answer in ("once", "code", "always", "deny") || error("An answer is once, code, always or deny")
+    l = lock(() -> get(HUB_LINKS, nb.id, nothing), HUB_LINKS_LOCK)
+    l === nothing && error("This notebook is in no room")
+    a, p = lock(l.lock) do
+        pop!(l.asks, (String(peer), String(cell)), nothing), get(l.peers, String(peer), nothing)
+    end
+    a === nothing && error("No such ask")
+    (p === nothing || p.state != :open) && error("$(a.name)'s hub has left the room")
+    if answer == "deny"
+        _hub_send(p, Dict("t" => "run_answer", "id" => a.id, "ok" => false, "why" => "$(l.name) declined to run it"))
+        return (; cell = a.cell, answer)
+    end
+    w = _WORKER_OF[](nb)
+    lock(_ALLOWED_LOCK) do
+        x = get!(() -> RunAllowance(a.name), _ALLOWED, a.key)
+        x.name = a.name
+        answer == "always" ? (x.always = true) :
+        answer == "code" ? push!(x.hashes, a.hash) :
+        push!(x.once, (; id = bytes2hex(rand(UInt8, 8)), hash = a.hash, at = time()))
+        _LAST_RUN[(a.key, a.cell)] = a.source
+    end
+    _run_go!(p, a.id, w)
+    return (; cell = a.cell, answer)
+end
+
+"Take back what hub key `key` was allowed to run here."
+function collab_disallow!(key::AbstractString)
+    lock(() -> delete!(_ALLOWED, String(key)), _ALLOWED_LOCK)
+    _push_policy_everywhere!()
+    return (; key = String(key))
+end
+
+"""
+    collab_allowances(nb, l) -> NamedTuple
+
+What the page shows of running for others: `asks`, the others' asks waiting on this hub's owner
+(`(; peer, name, cell, hash, source, was)`, `was` the text they last ran of the cell here), and
+`allowed`, who may run what (`(; key, name, always, codes)`). `can_share` says whether this
+notebook's worker can run code for others, `why_not` why it cannot.
+"""
+function collab_allowances(nb, l)
+    here = Set(p.id for p in lock(() -> collect(values(l.peers)), l.lock) if p.state == :open)
+    asks = [(; a.peer, a.name, a.cell, a.hash, a.source, a.was)
+            for a in sort!(lock(() -> collect(values(l.asks)), l.lock); by = a -> a.at) if a.peer in here]
+    allowed = lock(_ALLOWED_LOCK) do
+        [(; key, a.name, a.always, codes = length(a.hashes)) for (key, a) in _ALLOWED if a.always || !isempty(a.hashes)]
+    end
+    why_not = try _WORKER_OF[](nb); "" catch e; sprint(showerror, e) end
+    return (; asks, allowed, can_share = isempty(why_not), why_not)
+end
+
+# ── Running elsewhere, on the asking hub ─────────────────────────────────────────────────────────
+
+"""
+    collab_run_on(nb, cell, peer, source) -> Dict
+
+Run `source`, cell `cell`'s text as this page has it, on the worker of hub `peer` in the room:
+asked of its owner's hub, which answers at once when its owner has allowed it, else when they have
+answered. The run's `stdout`, `stderr`, `value`, `displays`, `exception` and `duration_ms`, with
+`ran_on`, whose worker it was, or `error`.
+"""
+function collab_run_on(nb, cell::AbstractString, peer::AbstractString, source::AbstractString)
     l = lock(() -> get(HUB_LINKS, nb.id, nothing), HUB_LINKS_LOCK)
     l === nothing && error("This notebook is in no room")
     p = lock(() -> get(l.peers, String(peer), nothing), l.lock)
-    (p === nothing || p.state != :open) && error("No hub $peer in the room")
-    isempty(p.key) && error("That hub has no key to grant to")
-    p.vouched === nothing && (p.vouched = _vouch(l, p.key))
-    p.vouched === nothing && error("That hub's key is not one the knowledge base vouches for")
-    c = findfirst(x -> x.id == cell, nb.report.cells)
-    c === nothing && error("No cell $cell")
-    source = source === nothing ? nb.report.cells[c].source : String(source)
+    (p === nothing || p.state != :open) && error("That hub is not in the room")
     hash = bytes2hex(SHA.sha256(source))
-    w = _grantable_worker(nb)
-    lock(_GRANTS_LOCK) do
-        get!(Dict{String,Dict{String,NamedTuple}}, _GRANTS, nb.id)
-        get!(Dict{String,NamedTuple}, _GRANTS[nb.id], p.key)[String(cell)] = (; hash, source)
+    r = try
+        _hub_ask(p, Dict("t" => "run_ask", "cell" => String(cell), "hash" => hash, "source" => String(source)); timeout = RUN_ASK_SECONDS)
+    catch e
+        return Dict{String,Any}("error" => "$(p.name) did not answer: " * sprint(showerror, e), "ran_on" => p.name)
     end
-    _push_policy!(nb, w)
-    lock(() -> delete!(l.asks, (p.id, String(cell))), l.lock)
-    _hub_send(p, Dict("t" => "grant", "cell" => String(cell), "hash" => hash, "server_key" => w.server_key,
-                      "endpoint" => w.endpoint))
-    return (; cell = String(cell), hash, to = p.name)
+    get(r, "ok", false) === true || return Dict{String,Any}("error" => string(get(r, "why", "Not allowed")), "ran_on" => p.name)
+    answer = peer_ask(string(r["endpoint"]), string(r["server_key"]),
+                      sprint(TOML.print, Dict("verb" => "run", "source" => String(source), "hash" => hash, "label" => String(cell))))
+    out = TOML.parse(answer)
+    out["ran_on"] = p.name
+    return out
 end
 
-"Take back cell `cell`'s grant to hub `peer` (all its cells when `cell` is empty)."
-function collab_revoke!(nb, cell::AbstractString, peer::AbstractString)
-    l = lock(() -> get(HUB_LINKS, nb.id, nothing), HUB_LINKS_LOCK)
-    p = l === nothing ? nothing : lock(() -> get(l.peers, String(peer), nothing), l.lock)
-    key = p === nothing ? String(peer) : p.key
-    lock(_GRANTS_LOCK) do
-        cells = get(get(_GRANTS, nb.id, Dict()), key, nothing)
-        cells === nothing && return
-        isempty(cell) ? empty!(cells) : delete!(cells, String(cell))
-    end
-    try _push_policy!(nb, _grantable_worker(nb)) catch end
-    p === nothing || p.state != :open || _hub_send(p, Dict("t" => "revoke", "cell" => String(cell)))
-    return (; cell = String(cell))
-end
-
-_cell_hash(nb, cell) = (i = findfirst(x -> x.id == cell, nb.report.cells); i === nothing ? "" : bytes2hex(SHA.sha256(nb.report.cells[i].source)))
+# ── Where each cell runs, as this hub's person prefers ───────────────────────────────────────────
 
 """
-    collab_grants(nb, link) -> NamedTuple
+    runs_on(nb) -> Dict{String,Any}
 
-What the page shows of grants: `granted`, the cells this hub lets others run (`(; cell, hash, to, current)`,
-`to` the hubs as `(; peer, name, here)`), and `received`, the cells others let it run (`(; cell, from,
-hash, current)`), `asks`, others' asks to run a cell's text here (`(; peer, name, cell, hash, was)`,
-`was` the source granted them before), and `asked`, this hub's own (`(; cell, hash, name, state)`).
-`current` is false once the cell's source here differs from the source granted.
-`can_grant` says whether this notebook's worker can run cells for others, `why_not` why it cannot.
+Where this hub's person runs each of notebook `nb`'s cells, when not here: cell id → `{key, name}`,
+the hub (by its key) and its person. Kept in the notebook's sidecar, so it is theirs alone and
+survives the room.
 """
-function collab_grants(nb, l)
-    peers = lock(() -> collect(values(l.peers)), l.lock)
-    byid = Dict{String,Vector{NamedTuple}}()
-    for (key, cells) in lock(() -> deepcopy(get(_GRANTS, nb.id, Dict{String,Dict{String,NamedTuple}}())), _GRANTS_LOCK)
-        i = findfirst(p -> p.key == key, peers)
-        to = i === nothing ? (; peer = key, name = "a hub that left", here = false) : (; peer = peers[i].id, name = peers[i].name, here = true)
-        for (c, v) in cells
-            push!(get!(Vector{NamedTuple}, byid, c), (; to..., hash = v.hash))
-        end
-    end
-    granted = [(; cell = c, hash = first(ts).hash, to = [(; peer = t.peer, name = t.name, here = t.here) for t in ts],
-                current = all(t -> t.hash == _cell_hash(nb, c), ts)) for (c, ts) in byid]
-    received = lock(() -> [(; cell = c, from = g.name, hash = g.hash) for (c, g) in l.received], l.lock)
-    received = [(; r..., current = r.hash == _cell_hash(nb, r.cell)) for r in received]
-    why_not = try _grantable_worker(nb); "" catch e; sprint(showerror, e) end
-    # Asks, with the source the asker was last granted, so the owner sees what changed.
-    sources = lock(() -> deepcopy(get(_GRANTS, nb.id, Dict{String,Dict{String,NamedTuple}}())), _GRANTS_LOCK)
-    keyof = Dict(p.id => p.key for p in peers)
-    asks = filter(a -> haskey(keyof, a.peer), lock(() -> collect(values(l.asks)), l.lock))   # of hubs still in the room
-    asks = [(; a.peer, a.name, a.cell, a.hash, was = (v = get(get(sources, get(keyof, a.peer, ""), Dict()), a.cell, nothing);
-                                                    v === nothing ? "" : v.source)) for a in asks]
-    asked = lock(() -> [(; cell = c, a.hash, a.name, a.state) for (c, a) in l.asked], l.lock)
-    return (; granted, received, asks, asked, can_grant = isempty(why_not), why_not)
-end
+runs_on(nb) = something(SlateHistory.read_side(nbdoc(nb), "runs_on"), Dict{String,Any}())
 
-"Turn down hub `peer`'s ask to run cell `cell`: the ask is dropped, and the hub told."
-function collab_decline!(nb, cell::AbstractString, peer::AbstractString)
-    l = lock(() -> get(HUB_LINKS, nb.id, nothing), HUB_LINKS_LOCK)
-    l === nothing && error("This notebook is in no room")
-    p = lock(l.lock) do
-        delete!(l.asks, (String(peer), String(cell)))
-        get(l.peers, String(peer), nothing)
-    end
-    p === nothing || p.state != :open || _hub_send(p, Dict("t" => "declined", "cell" => String(cell)))
-    return (; cell = String(cell))
-end
-
-"""
-    collab_ask!(nb, cell, hash) -> NamedTuple
-
-Ask the hub that granted cell `cell` to this one to let it run the cell's text as it is here (`hash`,
-its SHA-256): its owner sees the ask and answers it by granting that text, or not.
-"""
-function collab_ask!(nb, cell::AbstractString, hash::AbstractString)
-    l = lock(() -> get(HUB_LINKS, nb.id, nothing), HUB_LINKS_LOCK)
-    l === nothing && error("This notebook is in no room")
-    occursin(r"^[0-9a-f]{64}$", hash) || error("A hash is 64 hex digits")
-    g = lock(() -> get(l.received, String(cell), nothing), l.lock)
-    g === nothing && error("Cell $cell is granted to this hub by no one: there is no one to ask")
-    p = lock(() -> get(l.peers, g.from, nothing), l.lock)
-    (p === nothing || p.state != :open) && error("$(g.name)'s hub is not in the room")
-    _hub_send(p, Dict("t" => "ask", "cell" => String(cell), "hash" => String(hash)))
-    lock(() -> (l.asked[String(cell)] = (; hash = String(hash), to = p.id, name = p.name, state = "waiting")), l.lock)
-    return (; cell = String(cell), to = p.name)
-end
-
-# ── Running, on the grantee's hub ────────────────────────────────────────────────────────────────
-
-"""
-    collab_run_granted(nb, cell) -> Dict
-
-Run cell `cell`, granted to this hub by another, on that other's worker: its answer, the run's
-`stdout`, `stderr`, `value`, `displays`, `exception` and `duration_ms`, with `ran_on`, whose worker it
-was.
-"""
-function collab_run_granted(nb, cell::AbstractString)
-    l = lock(() -> get(HUB_LINKS, nb.id, nothing), HUB_LINKS_LOCK)
-    l === nothing && error("This notebook is in no room")
-    g = lock(() -> get(l.received, String(cell), nothing), l.lock)
-    g === nothing && error("Cell $cell is granted to this hub by no one")
-    answer = peer_ask(g.endpoint, g.server_key, sprint(TOML.print, Dict("verb" => "run", "cell" => String(cell), "hash" => g.hash)))
-    r = TOML.parse(answer)
-    r["ran_on"] = g.name
+"Set where cell `cell` runs for this hub's person: on hub `key` (`name` its person's), or here when `key` is empty."
+function runs_on!(nb, cell::AbstractString, key::AbstractString, name::AbstractString)
+    r = runs_on(nb)
+    isempty(key) ? delete!(r, String(cell)) : (r[String(cell)] = Dict("key" => String(key), "name" => String(name)))
+    SlateHistory.write_side!(nbdoc(nb), "runs_on", r)
     return r
 end
