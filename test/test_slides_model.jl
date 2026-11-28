@@ -155,30 +155,14 @@ include("slides_helpers.jl")
             # The `width` of a column: a bare number is a percentage, as in the live deck. A column with
             # no `width` takes its share of the rest.
             @test NS._column_width_typst("min-width=50%") == "none" && NS._column_width_typst(".column width=30") == "30%"
-            # The columns start where the widths say (a 16:9 page is 254 mm wide with 16 mm margins;
-            # the gutter is 1.2 em of 19 pt text, in a row of cells too). Typst needs its packages, so
-            # it may be unavailable.
-            plain = try
-                NS.export_pdf(_mknb("#%% md id=s\n## One\n\nplain\n"); layout = "slides")
-            catch
-                nothing
-            end
-            if plain === nothing
-                @info "column position check skipped (typst unavailable)"
-            else
-                function xs(label)
-                    out = IOBuffer()
-                    query(exe) = run(pipeline(`$exe query --root $dir $(joinpath(dir, "doc.typ")) $label --field value`;
-                                              stdin = devnull, stdout = out, stderr = devnull))
-                    sys = Sys.which("typst")
-                    sys === nothing ? NS.Typst_jll.typst(query) : query(sys)
-                    return [p["x"] for p in JSON.parse(String(take!(out)))]
-                end
-                left, row, gap = 16 * 72 / 25.4, 222 * 72 / 25.4, 1.2 * 19
-                @test xs("<colx>") ≈ [left, left + 0.4row + gap] atol = 1       # `width="40%"` and the rest
-                @test xs("<eqx>") ≈ [left, left + (row - gap) / 2 + gap] atol = 1   # equal columns
-                @test xs("<rowx>") ≈ [left, left + (row - gap) / 2 + gap] atol = 1   # the `column=2` row
-            end
+            # The columns start where the widths say: on a 16:9 page 1 u is 720 pt / 1920, the margins
+            # are 121 u and the gutter is 56 u, in a row of cells too.
+            xs(label) = [p["x"] for p in NS._typst_query(joinpath(dir, "doc.typ"), label)]
+            u = 720 / 1920
+            left, row, gap = 121u, 720 - 242u, 56u
+            @test xs("<colx>") ≈ [left, left + 0.4row + gap] atol = 1       # `width="40%"` and the rest
+            @test xs("<eqx>") ≈ [left, left + (row - gap) / 2 + gap] atol = 1   # equal columns
+            @test xs("<rowx>") ≈ [left, left + (row - gap) / 2 + gap] atol = 1   # the `column=2` row
         finally
             rm(dir; recursive = true, force = true)
         end

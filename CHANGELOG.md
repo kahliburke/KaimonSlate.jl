@@ -26,10 +26,19 @@ were written when they went out. They are marked.
   It also defines `slidecols(widths, ..cols)` and `slide(body, layout: none, title: none, n: none)`. A template can redefine them.
   The title, references, and notes pages pass their name as `layout`.
   On the live deck the first heading of a slide is in `.slide-title`, and a slide with a `title` cell has `data-role="title"`.
+- One fit for text and figures on both decks. The preamble defines `u` and `SLIDE_H` and records each fit as `(kind: "fit", …)`
+  under `<slate>`. A slide below the floor gives a warning in the export dialog, `X-Slate-Warnings`, the `export_pdf` answer, and deck print.
 
 ### Visible changes
 
 - The PDF deck draws `center` and `section` slides and `:::: columns` with widths as the live deck does. A title above a figure in a second column spans both.
+- Smallest text scale: 0.62 (was 0.5 in the PDF). A tall slide shares the shrink: at text scale `s` a figure keeps `(1 + s) / 2`. Live charts shrink with it.
+- One figure cap, 0.7 of the slide height, for pictures and charts on both decks. A chart that fits is about 15 % smaller.
+- On the live deck, a capped image keeps its aspect. The fit scales an SVG or canvas output (a Plotly plot) as a figure.
+- PDF `u` is 1/1920 of the page width at 16:9 and 16:10, and 1/1440 at 4:3, as live. The PDF text size stays 50.67 u, which is 19 pt at 16:9.
+- The PDF column gap is 56 u and code is 0.62 em (was 8.5 pt). Wide display math shrinks to 0.4.
+- On the live deck, a cell that held only the slide heading is not drawn. A markdown output of a code cell is at body size (was 0.7 em).
+- A slide that does not fit at the smallest text size gives a warning in the export dialog and the deck print.
 
 ### Fixed
 

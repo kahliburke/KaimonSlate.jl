@@ -127,6 +127,12 @@ The PDF deck draws a `:::: columns` group side by side too. A column with a `wid
 
 ![A slide with an equation and a list in the left column and a chart from a `column=2` cell on the right](./assets/present-columns.png)
 
+### Tall slides
+
+A slide that is taller than its page gets smaller, on the live deck and in the PDF deck. The text and the figures share the shrink. The text goes down to 0.62 of its size. At text scale `s`, a figure keeps at least `(1 + s) / 2` of its full size. Every figure, charts included, is at most 0.7 of the slide height.
+
+A slide that does not fit at 0.62 runs past the bottom of the page. The export dialog shows a warning for each such slide, and the PDF is written all the same.
+
 ### Builds
 
 A slide can bring its content in a piece at a time. `→` walks the steps, then moves to the next
@@ -381,6 +387,8 @@ your own slide styles. Text and SVG stay vector. A chart is the snapshot that th
 shows, so it is a raster image. Theme picks the palette, and the Typst options do not apply. The page
 size follows the notebook's **Slide aspect ratio**: 1920 × 1080 px at 16:9, 1920 × 1200 px at 16:10,
 1440 × 1080 px at 4:3.
+
+The print warns about each slide that does not fit at the smallest text size, as the PDF deck does.
 It needs a Chrome-family browser on the hub's machine: Chrome, Chromium, Edge or Brave, found in
 the usual install places or on the `PATH`, or the one `KAIMONSLATE_CHROME` names. The same browser
 renders a deck video and the slide views an agent asks for. Without one, the layout is listed but

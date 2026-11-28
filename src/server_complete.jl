@@ -814,6 +814,19 @@ end
 # plus the given extension (which INCLUDES the leading dot, e.g. ".html", ".typ.tar.gz").
 _download_name(nb, ext) = replace(splitext(basename(nb.path))[1], r"[^A-Za-z0-9_.-]" => "_") * ext
 
+# The export warnings as the value of the `X-Slate-Warnings` header: a JSON list of at most 20 lines of
+# at most 300 characters, all ASCII (`\uXXXX` escapes), so that a proxy with a small header buffer
+# passes it and the page parses it.
+function _warnings_header(warns)
+    list = [length(w) > 300 ? first(w, 299) * "…" : w for w in first(warns, 20)]
+    length(warns) > 20 && push!(list, "And $(length(warns) - 20) more warnings.")
+    return sprint() do io
+        for c in JSON.json(list)
+            isascii(c) ? print(io, c) : foreach(u -> print(io, "\\u", string(u; base = 16, pad = 4)), transcode(UInt16, string(c)))
+        end
+    end
+end
+
 # Read an MB-valued query param (`key`) and convert to a byte budget: absent or unparseable ⇒ `default`.
 _mb_budget(qp, key, default) = begin
     s = get(qp, key, "")
@@ -2860,18 +2873,20 @@ function _make_router(h::Hub)
     end))
     HTTP.register!(router, "GET", "/api/{id}/export.pdf", req -> _withnb(h, req, nb -> begin
         qp = HTTP.queryparams(HTTP.URI(req.target))
-        pdf = try
+        pdf, warns = try
             # `layout=present`: the live deck printed in headless Chrome (server_deckshot.jl), not
             # Typst, in Slate palette `slatetheme` (the headless browser has no saved one).
             get(qp, "layout", "") == "present" ?
-                deck_pdf(deck_print_url(_hub_url(h), nb.id; theme = get(qp, "slatetheme", ""), steps = get(qp, "steps", ""))) :
-            export_pdf(nb; _pdf_export_opts(qp, nb)...)
+                deck_print_report(nb, _hub_url(h); theme = get(qp, "slatetheme", ""), steps = get(qp, "steps", "")) :
+            _export_pdf_report(nb; _pdf_export_opts(qp, nb)...)
         catch e
             return HTTP.Response(500, "PDF export failed: " * sprint(showerror, e))
         end
         fn = _download_name(nb, ".pdf")
-        HTTP.Response(200, ["Content-Type" => "application/pdf",
-                            "Content-Disposition" => "attachment; filename=\"$fn\""], pdf)
+        headers = ["Content-Type" => "application/pdf", "Content-Disposition" => "attachment; filename=\"$fn\""]
+        # The export warnings (a JSON list of strings) for the export dialog; the body is the PDF.
+        isempty(warns) || push!(headers, "X-Slate-Warnings" => _warnings_header(warns))
+        HTTP.Response(200, headers, pdf)
     end))
     # The editable Typst PROJECT (doc.typ + assets) as a .tar.gz, so the layout can be tweaked and
     # recompiled (`typst compile doc.typ`). Same options as export.pdf.

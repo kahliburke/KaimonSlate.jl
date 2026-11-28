@@ -56,3 +56,7 @@ This fragment draws every page on a dark fill. It passes the body through `fit`,
 ```
 
 The base deck draws each `:::: columns` group with `slidecols`. A template can redefine it.
+
+The preamble also defines `SLIDE_H` and the slide unit `u`. One `u` is 1/1920 of the page width at 16:9 and 16:10, and 1/1440 at 4:3. This is the unit of the live canvas, so `120 * u` takes the same share of the slide as 120 CSS px on the live deck.
+
+`fit` records its result for each slide as metadata under the label `<slate>`: `(kind: "fit", slide, s, f, at_floor, size)`. `s` is the text scale and `f` is the figure scale. `at_floor` is true when the slide does not fit at the smallest text scale. The export dialog warns about each such slide. A slide that skips `fit` gives no record.
