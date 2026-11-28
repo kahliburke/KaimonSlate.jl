@@ -44,6 +44,8 @@ were written when they went out. They are marked.
   each `::: cell` takes `fill`, `align`, `valign`, and `size`. Grids nest. The settings group `[grid]` has `gap` and `pad`.
   A bad value shows an outline with a tooltip and an export warning. The notebook page and HTML export show the columns with no
   fill. The exporter deck value gets `"cells"` and a block `"path"`.
+- A `{{ echart(…) }}` value goes into the PDF deck and an exporter: the open tab draws the SVG at the width of its column,
+  also in a grid cell. With no open tab, the export gives a warning that names the cells.
 
 ### Changed
 
@@ -88,6 +90,7 @@ were written when they went out. They are marked.
 - The PDF deck draws every line of a `title` cell on the title slide. A `center` slide body is as wide as its widest content.
 - A markdown video or audio file alone in a paragraph has the live box in the PDF deck, with a placeholder. Audio is 300 × 54 u.
 - Both decks find `:::: columns` and `:::: grid` in one CommonMark parse. A fence that does not close reads the same, and `width=33.3` is 33.3 %.
+- A code-cell chart on a slide has its live size in the PDF deck. A markdown picture with a size of its own is that many `u` wide live.
 
 ### Fixed
 
@@ -95,6 +98,7 @@ were written when they went out. They are marked.
 - A picture narrower than its column has its own box in the layout.
 - A missing image no longer stops the PDF export: the alt text shows, with an export warning. A cell error on a slide gives a warning.
 - An audio file from image syntax shows its controls.
+- A `{{ echart(…) }}` chart draws on the notebook page and the live deck at page load, not only after a theme change.
 
 ## [2.4.0] - 2026-11-25
 

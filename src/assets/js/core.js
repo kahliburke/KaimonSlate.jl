@@ -150,6 +150,25 @@ window._renderChartSvg = function (cellId, themeName) {
   const inst = (window.charts && window.charts[cellId] && window.charts[cellId][0]) || null;
   const w = (inst && inst.getWidth()) || (spec.__size && spec.__size.width) || 640;
   const h = (inst && inst.getHeight()) || (spec.__size && spec.__size.height) || 400;
+  return _chartSvg(spec, themeName, w, h, null);
+};
+// The chart `index` (from 0) of the `{{ }}` values of the markdown cell `cellId`, as SVG at `width` ×
+// `height` px: the column of the chart in the export. A height that the chart sets (`height=`) stays.
+// With `present`, the chart has the slide styling of the live deck at `--u` 1 (slides.js
+// `_deckChartOpts`). The export checks that this function exists, so a tab that loaded an older page
+// is told apart from a tab with no chart.
+window._renderInterpChartSvg = function (cellId, themeName, index, width, height, present) {
+  const cells = ((window.__slateState || window.nbState || {}).cells) || [];
+  const cell = cells.find(c => c.id === cellId);
+  const spec = cell && cell.echarts && cell.echarts[index];
+  if (!spec) return '';
+  const sz = spec.__size || {};
+  const extra = present && window._deckChartOpts ? window._deckChartOpts(spec) : null;
+  return _chartSvg(spec, themeName, width, (typeof sz.height === 'number' && sz.height) || height, extra);
+};
+// Draw `spec` offscreen as SVG at `w` × `h` px in the palette `themeName`, with the option `extra`
+// merged over it. '' on an error.
+function _chartSvg(spec, themeName, w, h, extra) {
   const pub = _pubSpec(spec);
   const vars = _themeVarsFor(themeName);
   const bg = vars['--bg'] || '#ffffff';                          // the target palette's page colour
@@ -161,10 +180,11 @@ window._renderChartSvg = function (cellId, themeName) {
     echarts.registerTheme('__export', _slateEchartsThemeFrom((n, d) => vars[n] || d));
     off = echarts.init(div, '__export', { renderer: 'svg', width: w, height: h });
     off.setOption(Object.assign({ backgroundColor: bg }, pub));
+    if (extra) off.setOption(extra);
     return off.renderToSVGString();
   } catch (_) { return ''; }
   finally { if (off) { try { off.dispose(); } catch (_) {} } if (div) div.remove(); }
-};
+}
 
 // Geo maps: a spec may carry `registerMap` — {name, url} (or a list) declaring GeoJSON the chart
 // needs (Slate serves a vendored world at /assets/maps/world.json). Each map is fetched + passed to
@@ -931,7 +951,7 @@ window._reinitCharts = () => {
     // directly. A code cell's charts are owned by the Preact host (`chartRuntime.onGen` below), which
     // re-creates them by bumping a generation the component's effect depends on — disposing them from
     // underneath it would leave the component holding a dead instance.
-    document.querySelectorAll('.ichart').forEach(e => { if (e._inst) { try { e._inst.dispose(); } catch (_) {} e._inst = null; } });
+    document.querySelectorAll('.ichart').forEach(e => { if (e.__inst) { try { e.__inst.dispose(); } catch (_) {} e.__inst = null; } });
     window.chartRuntime.gen++;
     if (window.chartRuntime.onGen) window.chartRuntime.onGen();
     ((window.__slateState || {}).cells || []).forEach(c => { try { renderCharts(c); } catch (_) {} });
@@ -1048,7 +1068,7 @@ function _chartsUnchanged(c) {
   // markdown around it may have just been re-rendered from under us — leaving a fresh, empty div. A
   // cell is only skippable once every placeholder it has is backed by a live instance.
   const inline = document.querySelectorAll('#cell-' + c.id + ' .ichart');
-  for (let i = 0; i < inline.length; i++) if (!inline[i]._inst) return false;
+  for (let i = 0; i < inline.length; i++) if (!inline[i].__inst) return false;
   return true;
 }
 

@@ -300,6 +300,10 @@ In the PDF deck, a picture with no width of its own has its natural size, as on 
 
 A package can draw its own figures for the PDF deck. See [Deck templates](deck-templates.md). An SVG with no absolute `width` or `height` fills its column.
 
+On the live deck, a markdown picture with a size of its own is as many slide units wide as it has CSS pixels. Its share of the slide does not change with the window.
+
+In the PDF deck, a chart of a code cell fills its column at the aspect of its notebook size. It is at most 0.7 of the slide height high. A chart in a `{{ }}` value of a markdown cell shows too. The open browser tab draws both charts. With no open tab, a code-cell chart keeps its notebook size. The export leaves out an inline chart and gives a warning. Open the notebook, or reload its tab, and export again.
+
 ### Makie figures that build
 
 A CairoMakie figure can build on a slide too. Draw it as usual, keep the plots you want to bring in,
