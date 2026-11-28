@@ -1907,10 +1907,10 @@ end
 # are INVARIANT, so a literal whose `src` is a concrete `String` (or `Nothing`) is not a subtype of
 # `SlideFrag`'s `Union{String,Nothing}` field, and a `::SlideFrag` annotation would reject every caller
 # that builds one inline rather than pushing it through a `Vector{SlideFrag}`.
-function _emit_slide_frag!(io::IO, dir, base, nb, frag::NamedTuple; theme, charttheme = "", override = false, show_source, include_params, citekeys = Set{String}(), outputs::AbstractString = "all", sizes = nothing, compfigs::_CompFigs = _NO_COMPFIGS)
+function _emit_slide_frag!(io::IO, dir, base, nb, frag::NamedTuple; theme, charttheme = "", override = false, show_source, include_params, citekeys = Set{String}(), figrefs = Dict{String,Tuple{Int,String}}(), outputs::AbstractString = "all", sizes = nothing, compfigs::_CompFigs = _NO_COMPFIGS)
     c, srcoverride = frag.cell, frag.src     # `frag.src` is a per-frag SOURCE override (String/nothing), NOT the themed-render Bool `override`
     if is_prose(c.kind)
-        md = _md_for_typst(c, srcoverride === nothing ? c.source : srcoverride; citekeys = citekeys,
+        md = _md_for_typst(c, srcoverride === nothing ? c.source : srcoverride; citekeys = citekeys, figrefs = figrefs,
                            compfig = _compfig_stager(c, dir, base, compfigs, sizes),
                            interpbase = frag.interpbase)
         md = _stage_typst_md_media(md, dir, base, _proj_root(nb); sizes = sizes)   # author-embedded images → staged files
@@ -1955,6 +1955,7 @@ function _build_slides_project(nb::LiveNotebook; theme::AbstractString = "dark",
         # are dropped from the body slides.
         fm = report_frontmatter(nb.report)
         citekeys = Set(e.key for e in bibliography_index(nb.report, dirname(abspath(nb.path))))
+        figidx = figure_index(nb.report)
         arg(s) = isempty(strip(s)) ? "none" : "\"" * _typ_str(s) * "\""
         if fm.has
             print(io, "#slide(metablock(", arg(fm.title), ", ", arg(fm.subtitle), ", ",
@@ -1989,7 +1990,7 @@ function _build_slides_project(nb::LiveNotebook; theme::AbstractString = "dark",
                     multi && print(io, "[")
                     _emit_slide_frag!(io, dir, "s$(si)f$(fi)", nb, f; theme = theme, charttheme = ct, override = override,
                                       show_source = show_source, include_params = include_params, citekeys = citekeys,
-                                      outputs = outputs, sizes = mediasz, compfigs = compfigs)
+                                      figrefs = figidx.labels, outputs = outputs, sizes = mediasz, compfigs = compfigs)
                     multi && print(io, "],\n")
                 end
                 multi && print(io, ")\n\n")
@@ -2003,7 +2004,7 @@ function _build_slides_project(nb::LiveNotebook; theme::AbstractString = "dark",
         if notes
             for (si, seg) in enumerate(segs)
                 isempty(seg.notes) && continue
-                ntext = join((_md_for_typst(n; citekeys = citekeys) for n in seg.notes), "\n\n")
+                ntext = join((_md_for_typst(n; citekeys = citekeys, figrefs = figidx.labels) for n in seg.notes), "\n\n")
                 ntext = _stage_typst_md_media(ntext, dir, "notes$(si)", _proj_root(nb); sizes = mediasz)   # embedded images → staged files
                 isempty(strip(ntext)) && continue
                 write(joinpath(dir, "notes$(si).md"), ntext)
