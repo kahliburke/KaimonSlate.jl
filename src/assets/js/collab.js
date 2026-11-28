@@ -422,6 +422,7 @@
     if (!S) return;
     const was = carrier();
     S.carrier = m.page; S.hubPages = m.pages;
+    S.awareness.setLocalStateField('carries', carrier());
     if (!was && carrier() && S.base) reconcileSoon();
   };
   document.addEventListener('slate:socket-open', () => { if (S) inRoom(true); });   // again, after a reconnect
@@ -934,10 +935,23 @@
       S.awareness.getStates().forEach((st, c) => { if (c !== S.awareness.clientID && st && st.user) others++; });
       return S.hubPages > 1 && others === S.hubPages - 1;
     };
+    // Several hubs reaching an empty room together: the carrier there first starts it, by when it
+    // joined (then its client id), and the others take it from there.
+    const firstCarrier = () => {
+      if (!carrier()) return false;
+      const me = S.awareness.getLocalState(), mine = [me.user.since, S.awareness.clientID];
+      let first = true;
+      S.awareness.getStates().forEach((st, c) => {
+        if (c === S.awareness.clientID || !st || !st.carries || !st.user) return;
+        const theirs = [st.user.since, c];
+        if (theirs[0] < mine[0] || (theirs[0] === mine[0] && theirs[1] < mine[1])) first = false;
+      });
+      return first;
+    };
     const check = () => {
       if (!S) return;
       const waited = Date.now() - t0, peers = S.provider.peers.size;
-      if (S.order.length > 0 || (peers === 0 && waited > 2000) || (waited > 1500 && ownHubOnly()) || waited > 9000) done();
+      if (S.order.length > 0 || (peers === 0 && waited > 2000) || (waited > 1500 && (ownHubOnly() || firstCarrier())) || waited > 9000) done();
       else setTimeout(check, 200);
     };
     check();
