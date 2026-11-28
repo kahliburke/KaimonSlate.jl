@@ -101,7 +101,7 @@ end
 "A hosted hub takes part in notebook `nb`'s room once a page of it is there, and stays while the hub serves it."
 function collab_hosted_join!(nb)
     l = lock(() -> get(HUB_LINKS, nb.id, nothing), HUB_LINKS_LOCK)
-    l === nothing || l.closed || return
+    l === nothing || l.closed || l.nb !== nb || return     # in it already, for this notebook as it is open now
     errormonitor(Threads.@spawn try
         t = collab_hosted_ticket(nb)
         t.ok ? collab_hub_join!(nb, t) : @warn "slate collab: the hosted hub could not join the room" error = t.error

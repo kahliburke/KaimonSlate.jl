@@ -4865,6 +4865,7 @@ function close_notebook!(h::Hub, id::AbstractString)
     _stop_live_rerender!(nb)               # end this notebook's live-re-render debouncer task
     _stop_watchers!(nb)                    # end its file/@asset watchers, heartbeat and history net
     _close_agent!(nb)
+    try; collab_hub_leave!(nb); catch; end   # its hub leaves the notebook's room (collab_hub.jl)
     _unwire_callbacks!(nb)
     # Signal any in-flight runner to stop — its `Threads.@spawn` task isn't otherwise interruptible, and a
     # reopen of this same path reuses this exact id, so an orphaned runner would block the reopened notebook.

@@ -302,3 +302,21 @@ end
         NS.stop_hub(hub)
     end
 end
+
+@testset "a notebook's hub leaves its room when the notebook closes" begin
+    hub = NS.start_hub(; port = freeport())
+    try
+        nbp = tempname() * ".jl"
+        write(nbp, "#%% code id=a\nx = 1\n")
+        id = NS.open_notebook!(hub, nbp; autorun = false)
+        nb = hub.notebooks[id]
+        l = NS.HubLink(id, "WT/doc", "ws://kb.invalid", "me", "Ada", Dict{String,NS.HubPeer}(), ReentrantLock(), ReentrantLock(),
+                       "A"^40, nothing, Dict{Tuple{String,String},NamedTuple}(), nb, nothing, false)
+        lock(() -> (NS.HUB_LINKS[id] = l), NS.HUB_LINKS_LOCK)
+        @test NS.close_notebook!(hub, id)
+        @test l.closed
+        @test !haskey(NS.HUB_LINKS, id)
+    finally
+        NS.stop_hub(hub)
+    end
+end
