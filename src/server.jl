@@ -68,6 +68,15 @@ struct SseClient
 end
 SseClient(n::Integer) = SseClient(Channel{String}(n), n, Threads.Atomic{Float64}(time()), Threads.Atomic{Bool}(false))
 
+# A deck template held by a notebook: the hash the worker reported, the `.typ` source, the partial
+# deck-settings TOML text (`""` when none), the other files (relative POSIX name → bytes) and the width
+# of its body in slide units (`nothing`: the base body width).
+const DeckTemplate = @NamedTuple{hash::String, source::String, settings::String, files::Dict{String,Vector{UInt8}},
+                                 body_width::Union{Nothing,Float64}}
+
+# An exporter that the notebook's packages registered (`register_exporter!`), as the hub checked it.
+const Exporter = @NamedTuple{name::String, label::String, ext::String, mime::String, figure_mimes::Vector{String}}
+
 mutable struct LiveNotebook
     id::String                           # hub id (unique; used in /n/<id> + /api/<id>/…)
     path::String
@@ -100,6 +109,11 @@ mutable struct LiveNotebook
                                          # from the same manifest. Tracked only to notice a CHANGE: a markdown cell
                                          # caches its interpolation results, so cells holding a now-claimed (or
                                          # now-unclaimed) fence must be restaled. See `_refresh_fences!`.
+    deck_template::Union{Nothing,DeckTemplate}   # the Typst deck template the packages declare, with its hash; its
+                                         # bytes come from the worker only when the manifest's hash changes. See
+                                         # `_refresh_deck_template!` and `notebook_deck_template`.
+    exporters::Vector{Exporter}          # the exporters the packages declare, from the same manifest, each checked
+                                         # by `_merge_exporters!`. The functions stay on the worker.
     # Set the moment the notebook starts closing. Work started for it in the background (a prepare, a
     # placement, a connect) checks it before creating anything for the notebook or running its cells.
     closed::Bool
@@ -117,7 +131,7 @@ mutable struct LiveNotebook
     LiveNotebook(id, path, report, kernel, version, undo, redo, lock, listeners, llock, agent_id, agent_busy, agents) =
         new(id, path, report, kernel, version, undo, redo, lock, listeners, llock, agent_id, agent_busy, agents,
             Cell[], @NamedTuple{id::String, js::String, esm::Bool, kind::String}[], Dict{String,String}(),
-            Dict{String,String}(), Set{String}(), false, false, 0, Dict{String,UInt}())
+            Dict{String,String}(), Set{String}(), nothing, Exporter[], false, false, 0, Dict{String,UInt}())
 end
 
 # ── Notebook-lock protocol (`nb.lock`) ─────────────────────────────────────────────────────────────
@@ -140,7 +154,8 @@ end
 # Kernel round-trip / blocking-boundary calls that must NEVER run while `nb.lock` is held.
 const _KERNEL_BOUNDARY = Set{Symbol}((:prepare!, :eval_cell!, :eval_stale!, :_eval!, :_eval_one!,
     :_run_code_batch!, :refine_usings!, :refine_macros!, :resolve_usings!, :resolve_macros!,
-    :_module_exports, :_dep_versions, :cancel_eval, :shutdown!, :_refresh_extensions!, :_pull_ext_assets!))
+    :_module_exports, :_dep_versions, :cancel_eval, :shutdown!, :_refresh_extensions!, :_pull_ext_assets!,
+    :get_deck_template))
 
 # Scan an expression for a synchronous call to a boundary symbol (`f(…)` or `Mod.f(…)`). Skips
 # `@async`/`@spawn` and `quote` subtrees — work scheduled there runs LATER, not under the held lock —
@@ -2171,36 +2186,127 @@ function _refresh_extensions!(nb::LiveNotebook)
     lock(_manifest_pull_lock(nb)) do
         manifest = _fetch_manifest(nb)
         manifest === nothing && return false
-        changed = false
-        fe = _manifest_field(manifest, :frontend)
-        if fe !== nothing
-            for e in fe
-                js = _manifest_field(e, :js); js === nothing && continue
-                esm = _manifest_field(e, :esm); esm = esm === true || esm == "true"
-                kind = _manifest_field(e, :kind); kind = kind === nothing ? "" : String(kind)
-                lock(nb.lock) do
-                    _register_frontend!(nb, _manifest_field(e, :id), String(js), esm, kind)
-                end && (changed = true)
-            end
-        end
-        _merge_assets!(nb, manifest) && (changed = true)
-        im = _manifest_field(manifest, :imports)
-        if im !== nothing
-            for e in im
-                spec = _manifest_field(e, :spec); url = _manifest_field(e, :url)
-                (spec === nothing || url === nothing) && continue
-                lock(nb.lock) do
-                    _register_import!(nb, String(spec), String(url))
-                end && (changed = true)
-            end
-        end
-        fl = _manifest_field(manifest, :fences)
-        fl === nothing || (lock(nb.lock) do
-            _refresh_fences!(nb, Set{String}(String(f) for f in fl))
-        end && (changed = true))
-        return changed
+        return _merge_manifest!(nb, manifest)
     end
 end
+
+# Merge one manifest into the notebook's registries. Returns true if anything changed. The caller holds the
+# pull lock. A field that the manifest lacks (an older SlateExtensionsBase) changes nothing, except the
+# deck template, which a manifest without `deck_template_hash` clears.
+function _merge_manifest!(nb::LiveNotebook, manifest)
+    changed = false
+    fe = _manifest_field(manifest, :frontend)
+    if fe !== nothing
+        for e in fe
+            js = _manifest_field(e, :js); js === nothing && continue
+            esm = _manifest_field(e, :esm); esm = esm === true || esm == "true"
+            kind = _manifest_field(e, :kind); kind = kind === nothing ? "" : String(kind)
+            lock(nb.lock) do
+                _register_frontend!(nb, _manifest_field(e, :id), String(js), esm, kind)
+            end && (changed = true)
+        end
+    end
+    _merge_assets!(nb, manifest) && (changed = true)
+    im = _manifest_field(manifest, :imports)
+    if im !== nothing
+        for e in im
+            spec = _manifest_field(e, :spec); url = _manifest_field(e, :url)
+            (spec === nothing || url === nothing) && continue
+            lock(nb.lock) do
+                _register_import!(nb, String(spec), String(url))
+            end && (changed = true)
+        end
+    end
+    fl = _manifest_field(manifest, :fences)
+    fl === nothing || (lock(nb.lock) do
+        _refresh_fences!(nb, Set{String}(String(f) for f in fl))
+    end && (changed = true))
+    _refresh_deck_template!(nb, manifest) && (changed = true)
+    _merge_exporters!(nb, manifest) && (changed = true)
+    return changed
+end
+
+# The deck template that the notebook's loaded packages declare (`provide_deck_template!`), as
+# `(; hash, source, settings, files)` with `files` a name → bytes dict, or `nothing`. Only its deck
+# settings reach the page state (`deck_settings_css`).
+notebook_deck_template(nb::LiveNotebook) = lock(() -> nb.deck_template, nb.lock)
+
+# Keep the notebook's deck template in step with the manifest's `deck_template_hash`. The bytes are 1 to
+# 3 MB, so the kernel is asked for them only when the hash differs from the one held. A failed pull keeps
+# the template held, and the next drain tries again. Off `nb.lock`: the pull is a kernel round trip.
+# Returns true when the template changed, so that the page gets the new deck settings.
+function _refresh_deck_template!(nb::LiveNotebook, manifest)
+    h = _manifest_field(manifest, :deck_template_hash)
+    held = notebook_deck_template(nb)
+    if h === nothing
+        held === nothing && return false
+        lock(() -> (nb.deck_template = nothing), nb.lock)
+        return true
+    elseif held === nothing || held.hash != String(h)
+        t = try
+            ReportEngine.get_deck_template(nb.kernel, nb.report)
+        catch e
+            ReportEngine._rlog("slate: deck template pull failed: $(first(sprint(showerror, e), 120))")
+            nothing
+        end
+        t === nothing && return false
+        lock(() -> (nb.deck_template = t), nb.lock)
+        return true
+    end
+    return false
+end
+
+# The checks of an exporter (`register_exporter!`). Its name goes into a URL path, its file extension
+# and MIME type into HTTP headers, so each must match a strict pattern. A MIME type is `type/subtype`
+# with the characters of RFC 6838. The patterns end in `\z`, not `$`, which also matches before a last
+# line feed.
+const _EXPORTER_NAME_RE = r"\A[a-z0-9][a-z0-9-]{0,31}\z"
+const _EXPORTER_EXT_RE = r"\A[a-z0-9]{1,8}\z"
+const _MIME_RE = r"\A[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}\z"
+const _EXPORTER_WARNED = Set{String}()   # each reason is logged once in a hub session: a manifest comes with each drain
+const _EXPORTER_WARNED_LOCK = ReentrantLock()
+
+# Keep the notebook's exporters in step with the manifest. An exporter that fails a check is dropped, with
+# a warning in the hub log. A manifest without `exporters` (an older SlateExtensionsBase) has none.
+# Returns true when the list changed.
+function _merge_exporters!(nb::LiveNotebook, manifest)
+    list = Exporter[]
+    for e in something(_manifest_field(manifest, :exporters), ())
+        x = _check_exporter(e)
+        x isa Exporter && (push!(list, x); continue)
+        fresh = lock(_EXPORTER_WARNED_LOCK) do
+            x in _EXPORTER_WARNED ? false : (push!(_EXPORTER_WARNED, x); true)
+        end
+        fresh && @warn "slate: an exporter of the notebook's packages is dropped: $x" notebook = nb.id
+    end
+    return lock(nb.lock) do
+        list == nb.exporters && return false
+        nb.exporters = list
+        return true
+    end
+end
+
+# The exporter `e` of a manifest as an `Exporter`, or the reason why it fails a check, as a `String`.
+function _check_exporter(e)
+    str(k) = (v = _manifest_field(e, k); v isa AbstractString ? String(v) : nothing)
+    name, label, ext, mime = str(:name), str(:label), str(:ext), str(:mime)
+    (name !== nothing && occursin(_EXPORTER_NAME_RE, name)) ||
+        return "the name $(repr(name)) is not 1 to 32 lowercase letters, digits and `-`"
+    (label !== nothing && !isempty(strip(label))) || return "exporter `$name` has no label"
+    (ext !== nothing && occursin(_EXPORTER_EXT_RE, ext)) ||
+        return "exporter `$name`: the file extension $(repr(ext)) is not 1 to 8 lowercase letters and digits"
+    (mime !== nothing && occursin(_MIME_RE, mime)) || return "exporter `$name`: $(repr(mime)) is not a type/subtype MIME type"
+    figs = String[]
+    for m in something(_manifest_field(e, :figure_mimes), ())
+        (m isa AbstractString && occursin(_MIME_RE, m)) ||
+            return "exporter `$name`: the figure MIME type $(repr(m)) is not a type/subtype MIME type"
+        push!(figs, String(m))
+    end
+    return (; name, label, ext, mime, figure_mimes = figs)
+end
+
+# The exporters that the notebook's packages declare (`register_exporter!`), checked.
+notebook_exporters(nb::LiveNotebook) = lock(() -> copy(nb.exporters), nb.lock)
 
 # Pull the manifest before serving a page its full state, so a page load sees the front-end as the worker
 # has it now. A file-backed script (`@pkg_asset`) is re-read by the worker when its file changes, so an
@@ -5398,7 +5504,7 @@ function _eval_one_run!(nb::LiveNotebook, cid::AbstractString, run::ReportEngine
         # code-cell branch below). The lock is taken again only to settle the cell.
         exprs = ReportEngine._md_interp_exprs(cell.source)
         interp = isempty(exprs) ? ReportEngine.CellOutput[] :
-                 ReportEngine.with_run_id(() -> ReportEngine.interpolate(kernel, nb.report, exprs), run.id)
+                 ReportEngine.with_run_id(() -> ReportEngine.interpolate(kernel, nb.report, exprs; cell = cid), run.id)
         _settle!(nb, cid, run) do c
             c.src_hash == run.src_hash || return nothing   # edited meanwhile: stays STALE for the new text
             c.interp = interp

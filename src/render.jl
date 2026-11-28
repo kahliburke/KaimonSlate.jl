@@ -18,6 +18,7 @@ using ..ReportEngine
 import Base64
 
 include(joinpath(@__DIR__, "expanduser_fix.jl"))   # `~` in a backtrace path (`_linkify_trace`)
+include(joinpath(@__DIR__, "block_kinds.jl"))      # the block kinds of markdown (`_md_blocks`)
 
 export render_html, render_report_file, output_html, markdown_html
 
@@ -112,10 +113,11 @@ end
 Markdown source → HTML (live notebook + md cells). `interps` are the captured
 outputs of the cell's `{{ expr }}` blocks, spliced in document order. `prose` is applied to each
 markdown value spliced in, as the caller already applied it to the source (the live view's citation
-links, say), so spliced prose gets the same treatment as written prose.
+links, say), so spliced prose gets the same treatment as written prose. `caption` is the figure number
+of a cell with the `caption` tag: each of its blocks is then a caption (`_md_blocks`).
 """
-markdown_html(src::AbstractString; prose = identity) = _md_html(src, CellOutput[]; prose)
-markdown_html(src::AbstractString, interps; prose = identity) = _md_html(src, interps; prose)
+markdown_html(src::AbstractString; kw...) = _md_html(src, CellOutput[]; kw...)
+markdown_html(src::AbstractString, interps; kw...) = _md_html(src, interps; kw...)
 
 """
     output_html(cell) -> String
@@ -444,6 +446,19 @@ function _markdown_output(o)
     return ch.mime == "text/markdown" ? String(copy(ch.data)) : nothing
 end
 
+# True when the output `o` draws a figure: a picture, an HTML display, a component, or a chart. The
+# MIME types of its chunks decide, as `_render_chunks` draws them. A `Markdown.MD` value (its HTML,
+# then its markdown form) is prose, and so is math.
+function _is_figure_value(o)
+    o.exception === nothing || return false
+    isempty(o.display) && return !isempty(o.echarts)
+    return any(pairs(o.display)) do (i, ch)
+        startswith(ch.mime, "image/") || ch.mime in _FIGURE_CHUNK_MIMES ||
+            (ch.mime == "text/html" && !_is_md_value_html(o.display, i))
+    end
+end
+const _FIGURE_CHUNK_MIMES = ("application/vnd.kaimonslate.component+json", "application/vnd.kaimonslate.html+html")
+
 # The markdown template with each markdown-valued `{{ expr }}` capture's text in place (passed through
 # `prose`); the other interpolations stay as tokens. Returns `(template, exprs)`.
 function _md_spliced(src::AbstractString, interps = CellOutput[]; prose = identity)
@@ -460,7 +475,7 @@ end
 # Other self-contained outputs (image / HTML / LaTeX / scalar) embed directly; echarts & interactive
 # tables emit a host placeholder (`.ichart`/`.itable` keyed by index) that the SPA hydrates from the
 # cell's collected `echarts`/`tables` — same order as here.
-function _md_html(src::AbstractString, interps = CellOutput[]; prose = identity)
+function _md_html(src::AbstractString, interps = CellOutput[]; prose = identity, caption = nothing)
     tmpl, exprs = _md_spliced(src, interps; prose)
     frags = String[]; ec = 0; tc = 0
     for i in 1:length(exprs)
@@ -508,21 +523,14 @@ function _md_html(src::AbstractString, interps = CellOutput[]; prose = identity)
             print(b, t)
         end
     end
-    s = String(take!(b))
-    p = CommonMark.Parser()
-    # Tables (GFM) and `!!! category "Title"` callouts — the latter is the syntax Julia authors
-    # already write in docstrings and Documenter, and the category is free-form, so a notebook can
-    # coin its own (`!!! answer`) and style it. Emits `.admonition.<category>` + `.admonition-title`.
-    enable!(p, CommonMark.TableRule())
-    enable!(p, CommonMark.AdmonitionRule())
-    # Pandoc `:::` fenced divs → `<div class=…>`. Slides lay out and build with them (`::: columns`,
-    # `::: {.column width="40%"}`, `::: step`, `::: incremental`); outside a deck they are plain divs.
-    enable!(p, CommonMark.FencedDivRule())
-    # GitHub's `~~struck~~` and `- [x]` task items, and `[^1]` footnotes.
-    enable!(p, CommonMark.StrikethroughRule())
-    enable!(p, CommonMark.TaskListRule())
-    enable!(p, CommonMark.FootnoteRule())
-    html = CommonMark.html(p(s))
+    # Each block of a kind gets its `<slate-…>` element (block_kinds.jl). The markdown values are in
+    # the source already, so this one call covers them. A `{{ }}` value alone in its paragraph is a
+    # figure when it draws a picture, a chart or a component (`_is_figure_value`).
+    isfig(i) = i <= length(interps) && _is_figure_value(interps[i])
+    s = _md_kinds(_quote_fence_values(String(take!(b))); caption, figure = isfig)
+    ast = _md_parser()(s)
+    _style_groups!(ast)
+    html = CommonMark.html(ast)
     for (i, m) in enumerate(math)
         tex = m
         for j in 1:length(exprs)                                    # interpolations inside math → raw TeX
@@ -548,21 +556,240 @@ function _md_html(src::AbstractString, interps = CellOutput[]; prose = identity)
         html = replace(html, tok => f)                              # remaining (text) interps → HTML fragment
     end
     html = replace(html, "<p>. . .</p>" => "<div class=\"pause\"></div>")
-    html = _column_widths(html)
     html = _media_from_img(html)
     # Last, so an image produced by a `{{ }}` interpolation can be sized like a literal one.
     return _apply_md_attrs(html)
 end
 
-# `::: {.column width="40%"}` arrives as a bare `width` attribute, which a `<div>` ignores; make it the
-# column's flex basis so the column is that wide wherever it renders.
-function _column_widths(html::AbstractString)
-    occursin("width=\"", html) || return String(html)
-    return replace(html, r"<div class=\"([^\"]*\bcolumn\b[^\"]*)\"([^>]*?)\swidth=\"([0-9.]+(?:%|px|em|rem)?)\"" => function (tag)
-        m = match(r"<div class=\"([^\"]*)\"([^>]*?)\swidth=\"([^\"]*)\"", tag)
-        w = occursin(r"^[0-9.]+$", m[3]) ? m[3] * "%" : m[3]
-        string("<div class=\"", m[1], "\"", m[2], " style=\"flex:0 1 ", w, ";max-width:", w, "\"")
-    end)
+# ── Groups: `:::: columns` and `:::: grid` ────────────────────────────────────────────────────────────
+# A group puts content side by side inside one markdown cell. `:::: columns` holds `::: column` divs;
+# `:::: grid` holds `::: cell` divs (grid cells) on one list of tracks, in rows that wrap. The live
+# render reads the attributes from the CommonMark tree (`_style_groups!`); the Typst export splits the
+# source at the groups of the same tree (`_md_groups`). So both targets see the same groups and values.
+
+# CommonMark ends an unquoted attribute value at `.` or `%`: `size=3.6` is `size="3"` plus a class `6`,
+# and `width=40%` is no div at all. Put quotes around each unquoted value of a `::: {…}` line first.
+# The line count does not change.
+function _quote_fence_values(src::AbstractString)
+    occursin(":::", src) || return String(src)
+    lines = split(String(src), '\n'; keepempty = true)
+    infence = false
+    for (i, ln) in enumerate(lines)
+        occursin(r"^\s*(```|~~~)", ln) && (infence = !infence; continue)
+        infence && continue
+        m = match(r"^(\s*:{3,}\s*\{)(.*)(\}\s*)$", ln)
+        m === nothing && continue
+        lines[i] = string(m[1], replace(m[2], r"(^|\s)([A-Za-z_][\w-]*)=([^\s\"'{}]+)" => s"\1\2=\"\3\""), m[3])
+    end
+    return join(lines, "\n")
+end
+
+_div_classes(n) = (c = CommonMark.getmeta(n, "class", String[]); c isa AbstractString ? split(c) : c)
+_is_div(n, cls) = n.t isa CommonMark.FencedDiv && cls in _div_classes(n)
+_group_kind(n) = _is_div(n, "grid") ? :grid : _is_div(n, "columns") ? :columns : nothing
+
+# The colour roles of the deck settings (`deck_settings.jl` `_DECK_ROLES`): a `fill` word is a palette
+# name, else one of these.
+const _FILL_ROLES = ("fg", "strong", "dim", "accent", "accent2", "surface", "ink")
+const _FILL_RE = r"^[A-Za-z][A-Za-z0-9_-]{0,47}$"
+
+# A length attribute: a bare number or a number with `unit`, in `lo`..`hi`. `nothing` when absent;
+# a warning in `warns` and `nothing` when not valid.
+function _attr_num(d, k, unit, lo, hi, warns)
+    v = get(d, k, nothing)
+    v === nothing && return nothing
+    m = match(Regex("^([0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)(?:$unit)?\$"), strip(String(v)))
+    x = m === nothing ? nothing : parse(Float64, m[1])
+    x !== nothing && lo <= x <= hi && return x
+    push!(warns, "`$k=\"$v\"` must be a number from $(_fmtnum(lo)) to $(_fmtnum(hi))$(unit == "" ? "" : " (in $unit)")")
+    return nothing
+end
+_fmtnum(x) = isinteger(x) ? string(Int(x)) : string(x)
+
+function _attr_pick(d, k, ok, warns)
+    v = get(d, k, nothing)
+    v === nothing && return nothing
+    v in ok && return String(v)
+    push!(warns, "`$k=\"$v\"` must be one of " * join(ok, ", "))
+    return nothing
+end
+
+const _GRID_ATTRS = ("columns", "gap")
+const _CELL_ATTRS = ("fill", "align", "valign", "size")
+
+function _unknown_attrs!(d, ok, what, warns)
+    for k in sort!(collect(keys(d)))
+        k in ("class", "id") || k in ok || push!(warns, "`$k` is not an attribute of $what")
+    end
+end
+
+# The checked values of a grid fence: `tracks` as `(:fr | :u, value)`, `gap` in `u` or `nothing` (the
+# deck setting `grid.gap`), and the cell attributes on the fence, which are the defaults of its cells.
+# `columns` is a count from 1 to 12, or a list of `Nfr` and `Nu` tracks. A bad list gives one track.
+function _grid_spec(d, warns = String[])
+    _unknown_attrs!(d, (_GRID_ATTRS..., _CELL_ATTRS...), "a grid", warns)
+    cols = strip(String(get(d, "columns", "1")))
+    tracks = Tuple{Symbol,Float64}[]
+    if occursin(r"^[0-9]+$", cols)
+        n = parse(Int, cols)
+        1 <= n <= 12 ? append!(tracks, fill((:fr, 1.0), n)) : push!(warns, "`columns=\"$cols\"` must be a count from 1 to 12")
+    else
+        for t in split(cols)
+            m = match(r"^([0-9]+(?:\.[0-9]+)?|\.[0-9]+)(fr|u)$", t)
+            x = m === nothing ? 0.0 : parse(Float64, m[1])
+            if m === nothing || x > 10000 || (m[2] == "fr" && x == 0)
+                push!(warns, "`columns=\"$cols\"` must be a count, or tracks such as \"1fr 2fr\" or \"400u 1fr\"")
+                empty!(tracks)
+                break
+            end
+            push!(tracks, (Symbol(m[2]), x))
+        end
+    end
+    isempty(tracks) && push!(tracks, (:fr, 1.0))
+    gap = _attr_num(d, "gap", "u", 0, 10000, warns)
+    cell = Dict{String,Any}(k => d[k] for k in _CELL_ATTRS if haskey(d, k))
+    return (; tracks, gap, cell)
+end
+
+# The checked values of a grid cell: the attributes of its fence over those of the grid fence.
+function _cell_spec(d, defaults = Dict{String,Any}(), warns = String[])
+    _unknown_attrs!(d, _CELL_ATTRS, "a grid cell", warns)
+    a = merge(defaults, Dict{String,Any}(k => d[k] for k in _CELL_ATTRS if haskey(d, k)))
+    f = get(a, "fill", nothing)
+    f !== nothing && match(_FILL_RE, String(f)) === nothing && (push!(warns, "`fill=\"$f\"` must be a palette name or a colour role"); f = nothing)
+    return (; fill = f === nothing ? nothing : String(f),
+            align = something(_attr_pick(a, "align", ("left", "center", "right"), warns), "left"),
+            valign = something(_attr_pick(a, "valign", ("top", "middle", "bottom"), warns), "top"),
+            size = _attr_num(a, "size", "em", 0.5, 8, warns))
+end
+
+# The CSS colour of a `fill` word: the palette colour, and for a role name the role when the palette
+# has no such name. Outside a deck the properties do not exist, so a grid cell has no paint there.
+_fill_css(f) = f in _FILL_ROLES ? "var(--deck-palette-$f, var(--deck-$f))" : "var(--deck-palette-$f)"
+_css_u(x) = string("calc(", _fmtnum(x), " * var(--u, 1px))")
+
+# The child nodes of `n`.
+_md_children(n) = (out = CommonMark.Node[]; c = n.first_child; while !CommonMark.isnull(c); push!(out, c); c = c.nxt; end; out)
+
+function _set_warn!(n, warns)
+    isempty(warns) && return
+    msg = join(warns, "; ")
+    n.meta["data-warn"] = msg
+    n.meta["title"] = msg
+end
+
+# Give each group of the tree its live form. A grid becomes `deck-grid` with its tracks and gap as
+# inline style, each grid cell `deck-grid-cell` with its paint and alignment; the notebook rule `.cell`
+# must not reach a grid cell. A column with `width` gets that width as its flex basis. Content of a
+# grid that is in no grid cell (notebook.css hides it) and a grid cell outside a grid give a warning.
+# The pad, the gap and the paint of a grid cell apply on the deck only (notebook.css). A group with a
+# warning has it in `data-warn`, which the notebook page shows.
+function _style_groups!(n)
+    for c in _md_children(n)
+        c.t isa CommonMark.FencedDiv || continue
+        cls = String.(_div_classes(c))
+        warns = String[]
+        if "grid" in cls
+            g = _grid_spec(c.meta, warns)
+            style = ["grid-template-columns:" * join((k === :fr ? _fmtnum(v) * "fr" : _css_u(v) for (k, v) in g.tracks), " ")]
+            g.gap === nothing || push!(style, "gap:" * _css_u(g.gap))
+            for k in _md_children(c)
+                if _is_div(k, "cell")
+                    _style_cell!(k, g.cell)
+                elseif !("content outside a grid cell is not shown" in warns)
+                    push!(warns, "content outside a grid cell is not shown")
+                end
+            end
+            _set_div!(c, replace(cls, "grid" => "deck-grid"), style, warns)
+        elseif "cell" in cls
+            push!(warns, "a grid cell outside a grid has no effect")
+            _set_div!(c, filter(!=("cell"), cls), String[], warns)
+        elseif "column" in cls && haskey(c.meta, "width")
+            w = strip(String(c.meta["width"]))
+            if occursin(r"^[0-9.]+(%|px|em|rem)?$", w)
+                w = occursin(r"^[0-9.]+$", w) ? w * "%" : w
+                c.meta["style"] = "flex:0 1 $w;max-width:$w"
+            end
+        end
+        _style_groups!(c)
+    end
+end
+
+function _style_cell!(k, defaults)
+    warns = String[]
+    cs = _cell_spec(k.meta, defaults, warns)
+    style = ["text-align:" * cs.align]
+    cs.fill === nothing || push!(style, "background:" * _fill_css(cs.fill))
+    cs.valign == "top" || push!(style, "align-content:" * (cs.valign == "middle" ? "center" : "end"))
+    cs.size === nothing || push!(style, "font-size:$(_fmtnum(cs.size))em")
+    cls = replace(String.(_div_classes(k)), "cell" => "deck-grid-cell")
+    cs.fill === nothing || push!(cls, "filled")
+    _set_div!(k, cls, style, warns)
+end
+
+# Keep the id and the classes of a group div, put `style` on it, and drop its other attributes.
+function _set_div!(n, cls, style, warns)
+    meta = Dict{String,Any}("class" => cls)
+    haskey(n.meta, "id") && (meta["id"] = n.meta["id"])
+    isempty(style) || (meta["style"] = join(style, ";"))
+    n.meta = meta
+    _set_warn!(n, warns)
+end
+
+# The groups of the markdown `src` for the Typst export, found in the same CommonMark tree as the live
+# render finds them. The result holds the text between groups as strings and each group as
+# `(kind, grid, metas, cells, cols, warns)`: `kind` is `:columns` or `:grid`, `grid` the `_grid_spec`
+# of a grid, then for each container (a column or a grid cell) the attributes of its fence, the
+# `_cell_spec` of a grid cell, and its markdown source. `warns` holds the warnings of the group. A
+# group inside a container stays in the source of that container, where the next pass finds it; a
+# group inside another div (`::: step`) is found, and the fences of that div stay in the text. Other
+# content between the containers is not in the result. A grid cell outside a grid gives a warning in
+# `warns`.
+function _md_groups(src::AbstractString; warns::Vector{String} = String[])
+    occursin(r"columns|grid|cell", src) || return Any[String(src)]
+    src = _quote_fence_values(src)
+    lines = split(src, '\n'; keepempty = true)
+    pieces = Any[]
+    done = 0                                         # the last line in `pieces`
+    function visit(n)
+        for c in _md_children(n)
+            c.t isa CommonMark.FencedDiv || continue
+            kind = _group_kind(c)
+            if kind === nothing
+                _is_div(c, "cell") && push!(warns, "a grid cell outside a grid has no effect")
+                visit(c)
+                continue
+            end
+            a, b = c.sourcepos[1][1], c.sourcepos[2][1]
+            a > done + 1 && push!(pieces, join(lines[done+1:a-1], "\n"))
+            push!(pieces, _group_piece(c, kind, lines))
+            done = b
+        end
+    end
+    visit(_md_parser()(_mask_math(src)))
+    isempty(pieces) && return Any[src]
+    done < length(lines) && push!(pieces, join(lines[done+1:end], "\n"))
+    return pieces
+end
+
+function _group_piece(c, kind, lines)
+    warns = String[]
+    grid = kind === :grid ? _grid_spec(c.meta, warns) : nothing
+    metas, cells, cols = Dict{String,Any}[], Any[], String[]
+    for k in _md_children(c)
+        if _is_div(k, kind === :grid ? "cell" : "column")
+            a, b = k.sourcepos[1][1], k.sourcepos[2][1]
+            # The last line is the closing fence when the div has one: a fence line after its content.
+            inner = CommonMark.isnull(k.last_child) ? a : k.last_child.sourcepos[2][1]
+            b > inner && occursin(r"^\s*:{3,}\s*$", lines[b]) && (b -= 1)
+            push!(metas, something(k.meta, Dict{String,Any}()))
+            push!(cells, kind === :grid ? _cell_spec(k.meta, grid.cell, warns) : nothing)
+            push!(cols, join(lines[a+1:b], "\n"))
+        elseif kind === :grid && !("content outside a grid cell is not shown" in warns)
+            push!(warns, "content outside a grid cell is not shown")
+        end
+    end
+    return (; kind, grid, metas, cells, cols, warns)
 end
 
 # `![flags](clip.mp4)` → a `<video>` (or `<audio>` for a sound file): image syntax is what an author
@@ -709,16 +936,32 @@ _gallery_cols(n) = n == 2 || n == 4 ? 2 : n <= 9 ? 3 : 4
 const _RESTATED_MIMES = ("text/html", "text/latex", "application/vnd.kaimonslate.component+json",
                          "application/vnd.kaimonslate.html+html")
 
+# Julia's HTML of a `Markdown.MD` value starts with this tag.
+const _MD_VALUE_HTML = codeunits("<div class=\"markdown\">")
+
+# True when chunk `i` is the HTML of a `Markdown.MD` value and its markdown form comes next.
+function _is_md_value_html(chunks, i)
+    d = chunks[i].data
+    return chunks[i].mime == "text/html" && i < lastindex(chunks) && chunks[i + 1].mime == "text/markdown" &&
+           length(d) >= length(_MD_VALUE_HTML) && view(d, 1:length(_MD_VALUE_HTML)) == _MD_VALUE_HTML
+end
+
 function _render_chunks(chunks)
     io = IOBuffer()
     grid = 0                                   # images still to place in an open gallery grid
     prev = ""
-    for ch in chunks
+    for (i, ch) in pairs(chunks)
         # Markdown right after a value's HTML, LaTeX or Slate display is that value's other form, kept
         # for export (capture.jl `_capture_export_markdown!`); markdown on its own is the value's display.
         alt = ch.mime == "text/markdown" && prev in _RESTATED_MIMES
         prev = ch.mime
         alt && continue
+        # A `Markdown.MD` value shows its markdown form, not Julia's HTML: the markdown renders as a
+        # markdown cell does, so its blocks get their kinds (`<slate-key-message>` and the others).
+        if _is_md_value_html(chunks, i)
+            prev = ""
+            continue
+        end
         if ch.mime == "application/vnd.kaimonslate.gallery"
             n = something(tryparse(Int, String(copy(ch.data))), 0)
             n > 0 || continue
@@ -758,8 +1001,11 @@ function _render_chunks(chunks)
             # A self-contained HTML fragment (the `slate_render` escape hatch) — trusted, injected as-is.
             print(io, "<div class=\"disp html\">", String(copy(ch.data)), "</div>")
         elseif ch.mime == "text/markdown"
-            # Prose, rendered as a markdown cell's would be.
-            print(io, "<div class=\"disp md\">", _md_html(String(copy(ch.data))), "</div>")
+            # Prose, rendered as a markdown cell's would be. A `[name](@ref)` link of a docstring becomes
+            # the inert docs link that an HTML output gets (capture.jl `_fix_at_refs`).
+            html = _md_html(String(copy(ch.data)))
+            occursin("\"@ref", html) && (html = replace(html, ReportEngine._ATREF_RE => ReportEngine._atref_span))
+            print(io, "<div class=\"disp md\">", html, "</div>")
         end
     end
     grid > 0 && print(io, "</div>")

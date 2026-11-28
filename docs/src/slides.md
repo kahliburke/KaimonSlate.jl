@@ -123,8 +123,79 @@ Right takes the rest
 ```
 
 Cells tagged `column=2` still sit beside the cell before them, on a slide as in the notebook.
+The PDF deck draws a `:::: columns` group side by side too. A column with a `width` keeps it, and the other columns share the rest equally.
 
 ![A slide with an equation and a list in the left column and a chart from a `column=2` cell on the right](./assets/present-columns.png)
+
+### Grids
+
+A grid puts boxes of text in rows that use the same column widths. Each grid cell can have a fill
+colour, an alignment and a text size. The live deck draws the grid as a CSS grid, and the slides PDF
+draws it as a Typst `grid`, from the same markdown. This example has a row of two boxes on a wide and
+a narrow column:
+
+```markdown
+:::: {.grid columns="3fr 1fr" gap=24 fill=tint-blue align=center}
+::: cell
+**Frame N**
+:::
+::: {.cell fill=tint-teal}
+**Frame N+1**
+:::
+::::
+```
+
+The grid takes these attributes:
+
+- `columns`: the number of equal columns, from 1 to 12, or a list of column widths in `fr` (a share
+  of the free width) and `u` (slide units), for example `"400u 1fr"`.
+- `gap`: the space between the columns and between the rows, in `u`. The default is the deck setting
+  `grid.gap`.
+
+A grid cell takes these attributes. Put one on the grid line to give it to each grid cell:
+
+- `fill`: a palette name or a colour role of the deck settings. A filled grid cell has the pad
+  `grid.pad` inside it.
+- `align`: `left`, `center` or `right`.
+- `valign`: `top`, `middle` or `bottom`.
+- `size`: the text size as a factor of the body text, from 0.5 to 8, for example `size=3.6`.
+
+More grid cells than columns go on to the next row. A grid cell can hold any markdown, `{{ }}`
+values and another grid. For rows with different column widths, put one grid for each row in a
+grid with `columns=1`. A bad value, an unknown attribute, or text outside a grid cell gives an
+outline on the notebook page and a warning in the export dialog. On the notebook page and in the
+HTML export, a grid has its columns and its text attributes, but no fill.
+
+### Tall slides
+
+A slide that is taller than its page gets smaller, on the live deck and in the PDF deck. The text and the figures share the shrink. The text goes down to 0.62 of its size. At text scale `s`, a figure keeps at least `(1 + s) / 2` of its full size. Every figure, charts included, is at most 0.7 of the slide height.
+
+A slide that does not fit at 0.62 runs past the bottom of the page. The export dialog shows a warning for each such slide, and the PDF is written all the same.
+
+### Deck settings
+
+The notebook setting **Deck settings (TOML)** holds a partial TOML file. Find it in **☰ → ⚙ Settings → This notebook**, with the key `decksettings`. It changes the text size, the colours, the paint of blocks, and the spacing of the deck. A key that you leave out keeps its value from the deck template, or else from the base file `deck-settings.toml`. This example makes the body text smaller and the accent colour red:
+
+```toml
+[text]
+size = "30u"
+
+[roles]
+accent = "#e4002b"
+```
+
+A length has the unit `u` (1/1920 of the slide width) or `em` (a multiple of the body text size). A key or value that fails a check shows a warning under the setting and in the export dialog, and Slate does not use it. `fit.text-floor` and `fit.figure-cap` set the text floor and the figure cap of the section above.
+
+### Block kinds
+
+Each kind of markdown block takes its look from the deck settings, on the live deck and in the PDF deck:
+
+- A block quote is a key message: a band with a bar on its left.
+- A paragraph that is all emphasis is a caption: smaller text in the dim colour.
+- `!!! note "Title"` is an admonition: a box with a bar on its left and a bold title.
+- A table has a bold header row and a rule under each row.
+
+A deck template can draw each kind in its own way. See [Deck templates](deck-templates.md).
 
 ### Builds
 
@@ -224,6 +295,14 @@ slide's step counter with its other builds.
 Tag a chart cell `ghost` and, while it is presented, changing a control leaves a faint copy of the
 figure as it was before the change. A drag compares against where it started, so a question answered
 live ("what if the damping doubles?") shows both curves at once.
+
+In the PDF deck, a picture with no width of its own has its natural size, as on the live deck. One pixel is one slide unit, up to the width of its column. The text of an output is 0.7 of the body text size.
+
+A package can draw its own figures for the PDF deck. See [Deck templates](deck-templates.md). An SVG with no absolute `width` or `height` fills its column.
+
+On the live deck, a markdown picture with a size of its own is as many slide units wide as it has CSS pixels. Its share of the slide does not change with the window.
+
+In the PDF deck, a chart of a code cell fills its column at the aspect of its notebook size. It is at most 0.7 of the slide height high. A chart in a `{{ }}` value of a markdown cell shows too. The open browser tab draws both charts. With no open tab, a code-cell chart keeps its notebook size. The export leaves out an inline chart and gives a warning. Open the notebook, or reload its tab, and export again.
 
 ### Makie figures that build
 
@@ -326,6 +405,8 @@ Segmentation follows a small set of boundary rules:
 5. Cells before the first boundary form the leading **title slide**.
 6. `collapsed` cells are omitted (matching the article/report export).
 
+The live deck shows the heading that starts a slide in its own title element, above the slide body. The body does not repeat the heading.
+
 ```julia
 #%% md id=title
 # Reactive Notebooks
@@ -359,6 +440,13 @@ typeset landscape deck **server-side via Typst** — one slide per page at the d
   source. Choosing any non-hidden **Code listings** size brings them back.
 - **Vector figures** — CairoMakie embeds as PDF, ECharts as SVG (light+dark captured), so a
   slide stays crisp on a projector.
+- A `:::: columns` group prints side by side, and a column with a `width` keeps
+  it. The other columns share the rest equally. A `:::: grid` prints with its column widths, gaps,
+  fills and alignment. Cells tagged `column=2` print side by side with equal widths.
+- A `layout=section` or `layout=center` slide looks as on the live deck, and a slide title sits above all columns.
+- A reference such as `[@fig:label]` on a slide prints as the figure number.
+- The body of a `layout=center` slide is as wide as its widest content and centred, as on the live deck.
+- A missing markdown image, or a cell that stopped with an error, gives a warning in the export dialog. The export goes on.
 - **Speaker notes** — tick **Append speaker-notes pages to the deck** to follow the deck with a
   notes appendix (one page per slide that has `notes` cells).
 
@@ -366,6 +454,8 @@ The route is `GET /api/<id>/export.pdf?layout=slides`. `?theme=` sets the deck p
 or dark, as in the dialog), `?notes=1` appends the speaker-notes pages, `?code=` sizes or hides
 listings, and `?columns=` is ignored for decks. See [Export](export.md) for the shared PDF options
 and the editable Typst project (`export.typ`).
+
+A package can add more export formats of a deck to the export dialog. See [Deck templates](deck-templates.md).
 
 ### Print the live deck
 
@@ -376,6 +466,8 @@ your own slide styles. Text and SVG stay vector. A chart is the snapshot that th
 shows, so it is a raster image. Theme picks the palette, and the Typst options do not apply. The page
 size follows the notebook's **Slide aspect ratio**: 1920 × 1080 px at 16:9, 1920 × 1200 px at 16:10,
 1440 × 1080 px at 4:3.
+
+The print warns about each slide that does not fit at the smallest text size, as the PDF deck does.
 It needs a Chrome-family browser on the hub's machine: Chrome, Chromium, Edge or Brave, found in
 the usual install places or on the `PATH`, or the one `KAIMONSLATE_CHROME` names. The same browser
 renders a deck video and the slide views an agent asks for. Without one, the layout is listed but

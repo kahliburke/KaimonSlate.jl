@@ -1429,9 +1429,21 @@ body.wrap-output .output pre { white-space:pre-wrap; word-break:break-word; }
 .kindbtn.foreign { cursor:default; color:var(--dim); }
 /* Collapse the first/last block's OWN margin into the padding: a markdown cell that opens with a
    heading/paragraph otherwise stacks that element's default margin on top of the padding, doubling the
-   space above (and below) the block — reads as too much air, worst in a reading pass. */
-.md > :first-child { margin-top:0; }
-.md > :last-child { margin-bottom:0; }
+   space above (and below) the block — reads as too much air, worst in a reading pass. On a slide a
+   markdown output (`.disp.md`) keeps these margins: in the slides PDF the blocks of an output are in
+   the flow of the slide, with their space above and below. */
+.md:where(:not(.deck-slide .disp)) > :first-child { margin-top:0; }
+.md:where(:not(.deck-slide .disp)) > :last-child { margin-bottom:0; }
+/* The elements of the block kinds (`<slate-key-message>`, `<slate-caption>`, `<slate-admonition>`,
+   `<slate-figure>`, `<slate-table>`, written by block_kinds.jl around a block) make a box only on a
+   slide. Here a block looks the same with and without its element. The two rules above reach the
+   block through its element; `:where` keeps their specificity. The elements of the regions of a title
+   slide (`<slate-subtitle>`, `<slate-byline>`, `<slate-abstract>`, written by `_title_cell`) do the
+   same. */
+slate-key-message, slate-caption, slate-admonition, slate-figure, slate-table,
+slate-subtitle, slate-byline, slate-abstract { display:contents; }
+.md:where(:not(.deck-slide .disp)) > :where(:is(slate-key-message, slate-caption, slate-admonition, slate-figure, slate-table, slate-subtitle, slate-byline, slate-abstract):first-child) > :first-child { margin-top:0; }
+.md:where(:not(.deck-slide .disp)) > :where(:is(slate-key-message, slate-caption, slate-admonition, slate-figure, slate-table, slate-subtitle, slate-byline, slate-abstract):last-child) > :last-child { margin-bottom:0; }
 .md h1 { font-size:1.7rem; border-bottom:1px solid var(--border); padding-bottom:.2em; }
 .md table { border-collapse:collapse; } .md td,.md th { border:1px solid var(--border); padding:4px 10px; }
 /* A `---` in prose. Unstyled it falls back to the browser's `1px inset grey`, which is a different
@@ -1520,9 +1532,11 @@ body.wrap-output .output pre { white-space:pre-wrap; word-break:break-word; }
 .md .disp.img img { max-width:min(100%, var(--fig-max, 980px)); height:auto; border-radius:4px; }       /* {{ plot }} */
 /* An image (or dropped clip) alone in its paragraph is a figure — centred, like a `{{ plot }}`. One
    sitting in a run of prose stays inline where the author put it. An `{align=…}`/`{width=…}` block
-   writes an inline style, which outranks this. */
+   writes an inline style, which outranks this. An audio element keeps the height of the browser's
+   controls: with `height:auto` it is 0 high and the controls do not show. */
 .md p > img:only-child, .md p > video:only-child, .md p > audio:only-child {
-  display:block; margin-inline:auto; max-width:100%; height:auto; }
+  display:block; margin-inline:auto; max-width:100%; }
+.md p > img:only-child, .md p > video:only-child { height:auto; }
 .md .ichart { height:300px; margin:8px 0; }                                 /* {{ echart(…) }} */
 .md .itable { margin:8px 0; display:block; }                                /* {{ slate_table(…) }} */
 .srcedit { padding:4px 6px; }
@@ -2499,9 +2513,11 @@ body.dag-open.dag-bottom .page { padding-bottom:calc(var(--dagh, 42vh) + 40px); 
 .cfgbadge.global { color:var(--text); }
 .cfgbadge.default { color:var(--dim); }
 .cfgctl { display:flex; align-items:center; gap:6px; flex-shrink:0; }
-.cfgctl select, .cfgctl input.cfgtext, .cfgctl input.cfgnum { background:var(--bg3); color:var(--text); border:1px solid var(--border);
+.cfgctl select, .cfgctl input.cfgtext, .cfgctl input.cfgnum, .cfgctl textarea.cfgarea { background:var(--bg3); color:var(--text); border:1px solid var(--border);
   border-radius:6px; padding:3px 7px; font-size:.82rem; }
 .cfgctl input.cfgtext { width:170px; font-family:'Cascadia Code',monospace; }
+.cfgctl textarea.cfgarea { width:260px; font-family:'Cascadia Code',monospace; resize:vertical; }
+.cfgsub.cfgwarn { color:var(--gold); }
 .cfgctl input.cfgnum { width:56px; }
 .cfgctl select:focus, .cfgctl input:focus { outline:none; border-color:var(--accent); }
 .cfgclear { background:none; border:1px solid var(--bg3); color:var(--dim); border-radius:6px; padding:2px 7px; cursor:pointer; font-size:.78rem; }
@@ -3187,27 +3203,47 @@ body.presenting > .topbar, body.presenting > .page, body.presenting > .hydbanner
 body.presenting > .srcbanner, body.presenting > #selcount, body.presenting > #doclauncher { display: none !important; }
 body.presenting { overflow: hidden; }
 
+/* The base deck font, Inter 4.1 (OFL), shipped by Slate. The family name is "Slate Inter": the deck
+   settings write `"Inter", "Slate Inter"`, so a machine that has Inter uses its own, with all its
+   weights. The regular and the bold files cover the weight ranges below. */
+@font-face { font-family: "Slate Inter"; font-style: normal; font-weight: 100 500; font-display: swap;
+  src: url("/assets/fonts/inter/Inter-Regular.ttf") format("truetype"); }
+@font-face { font-family: "Slate Inter"; font-style: italic; font-weight: 100 500; font-display: swap;
+  src: url("/assets/fonts/inter/Inter-Italic.ttf") format("truetype"); }
+@font-face { font-family: "Slate Inter"; font-style: normal; font-weight: 600 900; font-display: swap;
+  src: url("/assets/fonts/inter/Inter-Bold.ttf") format("truetype"); }
+@font-face { font-family: "Slate Inter"; font-style: italic; font-weight: 600 900; font-display: swap;
+  src: url("/assets/fonts/inter/Inter-BoldItalic.ttf") format("truetype"); }
 .deck { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center;
   background: #000; }
-/* The deck palette, shared by the deck, the presenter's previews of it, the sheet and the print. */
-.deck, .pp-frame, .deck-sheet, .deck-print {
-  --deck-fg: var(--text); --deck-strong: var(--strong, var(--text)); --deck-dim: var(--dim);
-  --deck-accent: var(--accent); --deck-accent2: #b392f0; --deck-surface: var(--bg);
-  --deck-ink: #ff4d6d;
-  --deck-font: "Inter", "SF Pro Display", -apple-system, "Segoe UI", system-ui, sans-serif; }
 .deck-stage { position: relative; width: 100%; height: 100%; display: flex;
   align-items: center; justify-content: center; overflow: hidden; }
 
 .deck-slide { --u: 1px; --shrink: 1; position: relative; overflow: hidden; flex: none;
+  box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-start;
+  padding: calc(var(--u) * 84) calc(var(--u) * 120) calc(var(--u) * 72);
+  font-size: calc(var(--deck-text-size) * var(--shrink)); line-height: var(--deck-text-line-height);
   background: var(--deck-surface); color: var(--deck-fg); font-family: var(--deck-font);
   view-transition-name: deck-slide; transition: opacity .3s ease, transform .3s ease; }
 .slide-bg { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
 .slide-bg-media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .slide-bg-dim { position: absolute; inset: 0; background: #000; }
-.slide-body { position: absolute; inset: 0; z-index: 1; box-sizing: border-box;
-  padding: calc(var(--u) * 84) calc(var(--u) * 120) calc(var(--u) * 72);
-  display: flex; flex-direction: column; justify-content: flex-start; gap: calc(var(--u) * 18);
-  font-size: calc(var(--u) * 34 * var(--shrink)); line-height: 1.45; overflow: hidden; }
+/* The slide is a column: the title (`slides.js` moves the heading a slide starts with into it) above
+   the body. Both scale with `--shrink`, so a slide that shrinks keeps its proportions. */
+.slide-title, .slide-body { position: relative; z-index: 1; min-height: 0; }
+.slide-title { flex: none; }
+/* The heading and the block after it were one markdown cell: no padding between them, and the margins
+   below the heading and above the next block collapsed into one. A markdown cell of a slide keeps the
+   padding of a notebook cell, 12 by 16 at the 1920 canvas, in slide units; the slides PDF copies it. */
+.slide-title.md { padding: calc(var(--u) * 12) calc(var(--u) * 16) 0; }
+.deck-slide .slide-title.md.role-title { padding-bottom: 0; }
+.slide-title + .slide-body > .cell:first-child .md { padding-top: 0; }
+.slide-title + .slide-body > .cell:first-child .md:where(:not(.disp)) > :first-child,
+.slide-title + .slide-body > .cell:first-child .md:where(:not(.disp)) > :first-child > :first-child { margin-top: 0; }
+.slide-title.role-title + .slide-body > .cell:first-child .md > :is(h2, h3):first-child,
+.slide-title.role-title + .slide-body > .cell:first-child .md > slate-subtitle:first-child > :is(h2, h3) { margin-top: .08em; }
+.slide-body { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: flex-start;
+  gap: var(--deck-rhythm-cell-gap); overflow: hidden; }
 .slide-body.scroll { overflow-y: auto; }
 .slide-num { position: absolute; z-index: 2; right: calc(var(--u) * 44); bottom: calc(var(--u) * 30);
   font-size: calc(var(--u) * 20); color: var(--deck-dim); font-variant-numeric: tabular-nums; opacity: .7; }
@@ -3250,7 +3286,7 @@ html.deck-print-mode, html.deck-print-mode body { background: var(--deck-print-u
   box-shadow: none !important; max-width: none !important; width: auto !important; }
 .deck-slide .cellhead, .deck-slide .cellmove, .deck-slide .addcell, .deck-slide .cellfoot { display: none !important; }
 .deck-slide .cell.selected, .deck-slide .cell.multisel, .deck-slide .cell.dep-focus { outline: none !important; }
-.deck-slide .cell-row { display: flex; gap: calc(var(--u) * 48); align-items: flex-start; }
+.deck-slide .cell-row { display: flex; gap: var(--deck-columns-row-gap); align-items: flex-start; }
 .deck-slide .cell-row > .cell { flex: 1 1 0; min-width: 0; }
 /* Text beside a figure sits level with the figure's middle. */
 .deck-slide .cell-row:has(> .cell.md) { align-items: center; }
@@ -3260,7 +3296,7 @@ html.deck-print-mode, html.deck-print-mode body { background: var(--deck-print-u
 .deck-slide:not(.show-code) .cell.cell-blank, .deck-slide .cell.cell-blank.codehidden { display: none !important; }
 .deck-slide .controls, .deck-slide .binds { user-select: none; font-size: .6em; }
 .deck-slide.show-code .cm-editor, .deck-slide.show-code .cm-editor .cm-content,
-.deck-slide.show-code .srcedit { font-size: .62em; line-height: 1.5; }
+.deck-slide.show-code .srcedit { font-size: var(--deck-code-size); line-height: 1.5; }
 .deck-slide.show-code .cell.slide-split { display: grid; align-items: start;
   grid-template-columns: minmax(0, 44%) minmax(0, 1fr); grid-template-rows: repeat(20, auto); column-gap: calc(var(--u) * 32); }
 .deck-slide.show-code .cell.slide-split > .srchost,
@@ -3269,21 +3305,61 @@ html.deck-print-mode, html.deck-print-mode body { background: var(--deck-print-u
 .deck-slide.show-code .cell.slide-split > .output, .deck-slide.show-code .cell.slide-split > .tables,
 .deck-slide.show-code .cell.slide-split > .echarts, .deck-slide.show-code .cell.slide-split > .anim { grid-column: 2; min-width: 0; }
 .deck-slide .output { max-height: none !important; font-size: .7em; }
+/* A markdown output is prose: body size, as in the PDF deck. A `Markdown.MD` value renders as
+   `.disp.md`; `.markdown` is Julia's HTML of markdown inside another HTML output. A markdown output,
+   also a `{{ }}` value in a markdown cell, has no padding of its own. */
+.deck-slide .output:has(> .dispwrap > .disp.md, > .dispwrap > .disp > .markdown) { font-size: 1em; }
+.deck-slide .slide-body .disp.md { padding: 0; }
+/* A cell that held only the slide's heading is empty once the heading is in `.slide-title`. */
+.deck-slide .slide-body > .cell.md:not(:has(> .md > *)) { display: none; }
 .deck-slide .output > .out, .deck-slide .output > .val, .deck-slide .output > .dispwrap { border-top: none; }
+/* The gap between the cells of a slide is the body's `gap`: an output adds no space above or below. */
+.deck-slide .output > .dispwrap { padding-block: 0; }
 .deck-slide .cell > .output, .deck-slide .cell > .echarts, .deck-slide .cell > .tables,
 .deck-slide .cell > .controls, .deck-slide .cell > .anim { border: none !important; }
+/* `--figcap` is the figure cap (a share of the slide height, slides.js `FIT`); `--fitw` is the width
+   the fit pass (slides.js `_fitBody`) gives a picture so that the slide fits. Only a picture that has
+   `--fitw` takes `!important`, so an inline or package `max-width` applies to the others. */
 .deck-slide .output img, .deck-slide .md img, .deck-slide .md video {
-  max-width: 100%; max-height: calc(var(--u) * 760); height: auto; border-radius: calc(var(--u) * 10); }
+  max-height: var(--figcap); height: auto; border-radius: var(--deck-figures-radius); }
+.deck-slide :is(.output, .md, .snap) :is(img, video) { max-width: 100%; }
+.deck-slide :is(.output, .md, .snap) :is(img, video)[style*="--fitw"] { max-width: min(100%, var(--fitw)) !important; }
+/* `--natw` is the width in CSS px of a markdown picture with a size of its own (slides.js
+   `_markNatural`): it is that many slide units wide, as in the slides PDF. */
+.deck-slide .md img[style*="--natw"] { width: calc(var(--natw) * var(--u)); }
+/* `--fitk` is the scale the fit pass gives an HTML figure (a Plotly plot, a widget), `--fith` its
+   height at scale 1. The box takes the scaled height and the content overflows it before the
+   transform, so the layout holds the scaled figure. A negative margin would collapse through the
+   output and leave its height. */
+.deck-slide .disp.html[style*="--fitk"] { transform: scale(var(--fitk)); transform-origin: top center;
+  height: calc(var(--fith) * var(--fitk)); }
+/* A video fills the width of its column at its own aspect, up to the figure cap: its natural size in
+   px means nothing on a slide (a 64 px clip cannot be played, a 1080p clip is wider than the slide).
+   `--clip-ar` is its aspect, which core.js sets once the metadata loads; 2 is the aspect of the
+   300 × 150 box of a video with no known size. The slides PDF sizes the clip the same way (`drawfig`). */
+.deck-slide .md video { width: min(100%, calc(var(--figcap) * var(--clip-ar, 2))); }
+/* An audio clip has the size of the browser's audio controls at `--u` 1 (300 × 54 CSS pixels in
+   Chrome), in `u`, so the slides PDF can give it the same box. */
+.deck-slide .md audio { width: calc(var(--u) * 300); height: calc(var(--u) * 54); }
 
-/* Typography: one scale, in `em` of the body size, so `--shrink` scales all of it together. */
+/* Typography: one scale, in `em` of the body size, so `--shrink` scales all of it together. A markdown
+   output (`.markdown`) is prose and takes the same rhythm as a markdown cell. The body's `gap` is the
+   space between cells, so a markdown cell adds no padding above or below. */
 .deck-slide .md { font-size: 1em; color: var(--deck-fg); max-width: none; }
-.deck-slide .md p, .deck-slide .md li { font-size: 1em; }
-.deck-slide .md p { margin: 0 0 .55em; }
-.deck-slide .md ul, .deck-slide .md ol { margin: .2em 0 .6em; padding-left: 1.2em; }
-.deck-slide .md li { margin: .28em 0; }
-.deck-slide .md li::marker { color: var(--deck-accent); }
+.deck-slide .slide-body .md { padding: 0 calc(var(--u) * 16); }
+.deck-slide :is(.md, .markdown) :is(p, li) { font-size: 1em; }
+.deck-slide :is(.md, .markdown) p { margin: 0 0 var(--deck-text-paragraph-after); }
+.deck-slide :is(.md, .markdown) :is(ul, ol) { margin: .2em 0 .6em; padding-left: var(--deck-text-list-indent); }
+.deck-slide :is(.md, .markdown) li { margin: var(--deck-text-list-item-after) 0; }
+/* A nested list has the item spacing above and below it, as in the slides PDF. */
+.deck-slide :is(.md, .markdown) li > :is(ul, ol) { margin: 0; }
+/* A loose list puts each item in a paragraph: the item margin is the spacing, as in a tight list. */
+.deck-slide :is(.md, .markdown) li > p { margin: 0; }
+.deck-slide .md li::marker { color: var(--deck-text-list-marker); }
 .deck-slide .md h1, .deck-slide .md h2, .deck-slide .md h3 { font-family: var(--deck-font); color: var(--deck-strong);
-  letter-spacing: -.02em; line-height: 1.1; border: none; margin: 0 0 .45em; }
+  letter-spacing: -.02em; line-height: 1.1; border: none;
+  margin: var(--deck-rhythm-heading-above) 0 var(--deck-rhythm-heading-below); }
+.deck-slide .md :is(h1, h2, h3):first-child { margin-top: 0; }
 /* Headings are as wide as their text: a heading that morphs between slides is animated as a box, and
    a full-width box on one slide against a text-width one on the next stretches the text. */
 .deck-slide .md h1, .deck-slide .md h2, .deck-slide .md h3 { width: fit-content; max-width: 100%; }
@@ -3296,18 +3372,85 @@ html.deck-print-mode, html.deck-print-mode body { background: var(--deck-print-u
 /* `class=serif`: a book face for the slide's headings, for a title or a quieter section. */
 .deck-slide.serif .md :is(h1, h2, h3) { font-family: "Iowan Old Style", "Charter", "Source Serif 4", Georgia, serif;
   font-weight: 600; letter-spacing: -.01em; }
-.deck-slide .md h1 { font-size: 2.6em; font-weight: 800; }
-.deck-slide .md h2 { font-size: 1.85em; font-weight: 750; }
-.deck-slide .md h3 { font-size: 1.2em; font-weight: 650; color: var(--deck-accent); }
+.deck-slide .md h1 { font-size: var(--deck-heading-h1); font-weight: 800; }
+.deck-slide .md h2 { font-size: var(--deck-heading-h2); font-weight: 750; }
+.deck-slide .md h3 { font-size: var(--deck-heading-h3); font-weight: 650; color: var(--deck-accent); }
 .deck-slide .md h2::after { content: ""; display: block; width: 2.2em; height: calc(var(--u) * 6); margin-top: .32em;
-  border-radius: 99px; background: linear-gradient(90deg, var(--deck-accent), var(--deck-accent2)); }
+  border-radius: calc(var(--u) * 99); background: linear-gradient(90deg, var(--deck-accent), var(--deck-accent2)); }
 .deck-slide .md strong { color: var(--deck-strong); }
 .deck-slide .md code { font-size: .85em; }
-.deck-slide .md pre { font-size: .62em; }
-.deck-slide .md .columns { display: flex; gap: calc(var(--u) * 56); align-items: flex-start; }
+.deck-slide .md pre { font-size: var(--deck-code-size); }
+/* Code takes `code.font` and `code.fill` of the deck settings, as in the slides PDF: all code text is in
+   the code font, and the text blocks of an output (stdout, value, error) have the fill of the PDF
+   `outblock`, `valblock` and `errblock` and its text roles (dim, accent, ink). A code block and inline
+   code of a markdown cell have no fill in the PDF, so on a slide they lose the fill of the notebook
+   theme and take the deck text colour. */
+.deck-slide :is(.md pre, .output pre, .output .err) { font-family: var(--deck-code-font); }
+.deck-slide .output :is(.out, .val, .err) { background: var(--deck-code-fill); }
+.deck-slide .output .out { color: var(--deck-dim); }
+.deck-slide .output .val { color: var(--deck-accent); }
+.deck-slide .output .err { color: var(--deck-ink); }
+.deck-slide .md code { background: none; padding: 0; color: inherit; }
+/* A block quote has the gap between cells below it. `:where` keeps the rule below a deck template's
+   own. */
+.deck-slide :where(.md, .markdown) blockquote { margin: 0 0 var(--deck-rhythm-cell-gap); }
+.deck-slide :where(.md, .markdown) blockquote > :last-child { margin-bottom: 0; }
+/* Block kinds. On a slide the element of a block is a box, so that a build step or the spotlight can
+   show and hide the block. The block in it takes the paint of the deck settings. */
+.deck-slide :is(slate-key-message, slate-caption, slate-admonition, slate-figure, slate-table,
+  slate-subtitle, slate-byline, slate-abstract) { display: block; }
+/* Key message: a band with a bar on its left. */
+.deck-slide :where(slate-key-message) > blockquote { padding: var(--deck-key-message-pad-y) var(--deck-key-message-pad-x);
+  background: var(--deck-key-message-fill); border: none;
+  border-left: var(--deck-key-message-bar-width) solid var(--deck-key-message-bar-color); color: var(--deck-key-message-text-color); }
+/* Caption: smaller and dimmed. A figure caption (a cell with the `caption` tag) is a markdown cell of
+   captions on a slide. The hub puts its label ("Figure N.") at the start of its first paragraph. */
+.deck-slide :is(.md, .markdown) slate-caption > * { font-size: var(--deck-caption-size); color: var(--deck-caption-color); }
+.deck-slide .cell.role-caption .md { font-size: 1em; line-height: inherit; color: var(--deck-fg); margin: 0; }
+.deck-slide .cell.role-caption .md p { display: block; margin: 0 0 var(--deck-text-paragraph-after); }
+.deck-slide .cell.role-caption .md .figlabel { color: var(--deck-fg); }
+/* Admonition: a box with a bar on its left, the heading in bold above the body. The values of its
+   category replace the `--deck-admonition-*` values on its element (`deck_settings_css`). It has the
+   gap between cells below it, but not at the end of its cell, as a key message. */
+.deck-slide slate-admonition > .admonition { margin: 0 0 var(--deck-rhythm-cell-gap); border: none;
+  border-left: var(--deck-admonition-bar-width) solid var(--deck-admonition-accent); border-radius: var(--deck-admonition-radius);
+  background: var(--deck-admonition-fill); padding: var(--deck-admonition-pad-y) var(--deck-admonition-pad-x); }
+.deck-slide .md:where(:not(.disp)) > slate-admonition:last-child > .admonition { margin-bottom: 0; }
+.deck-slide slate-admonition > .admonition > .admonition-title { margin: 0 0 var(--deck-text-paragraph-after); padding: 0;
+  background: none; border: none; color: var(--deck-admonition-title-color); font-weight: 700; letter-spacing: 0; }
+.deck-slide slate-admonition > .admonition > .admonition-title:empty { display: none; }
+.deck-slide slate-admonition > .admonition > :not(.admonition-title) { margin-left: 0; margin-right: 0; }
+.deck-slide slate-admonition > .admonition > .admonition-title + * { margin-top: 0; }
+.deck-slide slate-admonition > .admonition > :last-child { margin-bottom: 0; }
+/* Base tables: the structure and paint keys of `[table]`. The table is as wide as its column when
+   `full-width` is on. */
+.deck-slide :is(.md, .markdown) table { font-size: var(--deck-table-text-size); line-height: var(--deck-table-line-height);
+  min-width: calc(var(--deck-table-full-width) * 100%); margin-bottom: var(--deck-rhythm-after-table); }
+.deck-slide :is(.md, .markdown) :is(th, td) { border: none; border-bottom: var(--deck-table-rule-width) solid var(--deck-table-rule-color);
+  padding: var(--deck-table-body-pad-y) var(--deck-table-pad-x); }
+.deck-slide :is(.md, .markdown) th { padding-block: var(--deck-table-header-pad-y); background: var(--deck-table-header-fill);
+  color: var(--deck-table-header-color); }
+.deck-slide :is(.md, .markdown) tbody tr:nth-child(even) td { background: var(--deck-table-stripe-fill); }
+.deck-slide .md .columns { display: flex; gap: var(--deck-columns-gap); align-items: flex-start; }
 .deck-slide .md .columns > .column { flex: 1 1 0; min-width: 0; }
 #nb .md .columns { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
 #nb .md .columns > .column { flex: 1 1 240px; min-width: 0; }
+/* `:::: grid` (render.jl `_style_groups!`): the tracks, the gap of one group, the paint, the alignment
+   and the text size of a grid cell are inline. On the deck the gap is `grid.gap` by default, a grid
+   cell with a fill has the pad `grid.pad`, and a grid has the space of a paragraph below it, as in the
+   slides PDF. Content of a grid that is in no grid cell does not show (the render warns). */
+.md .deck-grid { display: grid; gap: 24px; }
+.md .deck-grid > :not(.deck-grid-cell) { display: none; }
+.md .deck-grid-cell { min-width: 0; }
+.deck-slide .md .deck-grid { gap: var(--deck-grid-gap); margin-bottom: var(--deck-text-paragraph-after); }
+.md .deck-grid-cell > :first-child,
+.md .deck-grid-cell > :is(slate-key-message, slate-caption, slate-admonition, slate-figure, slate-table):first-child > :first-child { margin-top: 0; }
+.md .deck-grid-cell > :last-child,
+.md .deck-grid-cell > :is(slate-key-message, slate-caption, slate-admonition, slate-figure, slate-table):last-child > :last-child { margin-bottom: 0; }
+.deck-slide .md .deck-grid-cell.filled { padding: var(--deck-grid-pad); }
+/* A group with a warning of the render (`data-warn`, also its tooltip) has an outline on the notebook
+   page. */
+#nb .md [data-warn] { outline: 2px dashed var(--amber, #d6a340); outline-offset: 3px; }
 #nb .md .pause { border-top: 1px dashed var(--border); margin: 6px 0; opacity: .6; }
 /* Build blocks are invisible in prose; a faint edge shows the author where a slide's steps are. */
 #nb .md .step, #nb .md .incremental { box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent) 40%, transparent);
@@ -3316,18 +3459,29 @@ body.zen #nb .md .step, body.zen #nb .md .incremental { box-shadow: none; paddin
 .deck-slide .md .pause { display: none; }
 
 /* Layouts. */
-.deck-slide[data-layout="center"] .slide-body { justify-content: center; text-align: center; align-items: center; }
+.deck-slide:is([data-layout="center"], [data-layout="title"], [data-layout="section"], [data-layout="cover"]) .slide-body {
+  flex: 0 1 auto; }
+.deck-slide:is([data-layout="center"], [data-layout="title"], [data-layout="section"]) { justify-content: center; }
+.deck-slide[data-layout="center"] { text-align: center; }
+.deck-slide[data-layout="center"] .slide-body { align-items: center; }
 .deck-slide[data-layout="center"] .md h2::after { margin-left: auto; margin-right: auto; }
-.deck-slide[data-layout="title"] .slide-body { justify-content: center; align-items: center; text-align: center; }
+.deck-slide[data-layout="title"] { text-align: center; }
+/* Title and body share one column as wide as the wider of the two, centred on the slide, as the
+   heading and the text were one block before the title had an element of its own. */
+.deck-slide[data-layout="title"]:has(> .slide-title) { display: grid; grid-template-columns: minmax(0, max-content);
+  justify-content: center; align-content: center; }
+.deck-slide[data-layout="title"] .slide-body { align-items: center; }
 .deck-slide[data-layout="title"] .md h1 { font-size: 3.4em; margin-bottom: .25em;
   background: linear-gradient(100deg, var(--deck-strong) 20%, var(--deck-accent) 60%, var(--deck-accent2));
   -webkit-background-clip: text; background-clip: text; color: transparent; }
 .deck-slide[data-layout="title"] .md h2, .deck-slide[data-layout="title"] .md h3 { color: var(--deck-dim); font-weight: 500; }
 .deck-slide[data-layout="title"] .md h2::after { display: none; }
-.deck-slide[data-layout="section"] .slide-body { justify-content: center; padding-left: calc(var(--u) * 180); }
+.deck-slide[data-layout="section"] { padding-left: calc(var(--u) * 180); }
 .deck-slide[data-layout="section"] .md h2 { font-size: 3em; }
 .deck-slide[data-layout="section"] .md h3 { color: var(--deck-dim); font-weight: 500; }
-.deck-slide[data-layout="cover"] .slide-body { justify-content: flex-end; }
+.deck-slide[data-layout="cover"] { justify-content: flex-end; }
+/* Static, so a cover image fills the slide rather than the body; a flex item keeps its `z-index` anyway. */
+.deck-slide[data-layout="cover"] .slide-body { position: static; }
 .deck-slide[data-layout="cover"] .md img:first-of-type, .deck-slide[data-layout="cover"] .md video:first-of-type {
   position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; object-fit: cover; border-radius: 0; z-index: -1; }
 .deck-slide[data-layout="cover"] .cell, .deck-slide[data-layout="cover"] .md p { position: static; }
@@ -3348,7 +3502,7 @@ body.zen #nb .md .step, body.zen #nb .md .incremental { box-shadow: none; paddin
 .deck-slide.bg-media, .deck-slide.bg-preset:not(.bgp-paper) {
   --deck-fg: #e9ebf3; --deck-strong: #fff; --deck-dim: #aab0c6; --deck-accent: #8ab4ff; --deck-accent2: #d0a2ff; }
 .deck-slide.bgp-paper { --deck-fg: #2a2724; --deck-strong: #111; --deck-dim: #6d665c; --deck-accent: #b4532a; --deck-accent2: #d08a3a; }
-.deck-slide.bg-media .md { text-shadow: 0 1px calc(var(--u) * 14) #0009; }
+.deck-slide.bg-media .md { text-shadow: 0 var(--u) calc(var(--u) * 14) #0009; }
 
 /* Builds. A step keeps its space while hidden, so the slide does not reflow as it builds.
    An entering step starts from `--step-from` (each effect sets only that) and settles to its place.
@@ -3431,7 +3585,7 @@ body.zen #nb .md .step, body.zen #nb .md .incremental { box-shadow: none; paddin
 .deck-slide .slidefig > .sf-layer.step.on:has(~ .sf-layer.on) {
   opacity: 0; visibility: hidden; transition: opacity .2s ease .5s, visibility 0s linear .7s; }
 .deck-slide .slidefig > .sf-base { transition: opacity .2s ease; }
-.deck-slide .slidefig { max-width: min(100%, calc(var(--u) * 760 * var(--sf-ar))) !important; }
+.deck-slide .slidefig { max-width: min(100%, calc(var(--figcap) * var(--sf-ar)), var(--fitw, 100%)) !important; }
 .deck-slide .slidefig > .sf-layer.step { transition-duration: .55s; }
 /* `::: derive`: equations stacked in one place, one shown; stepping turns it into the next. */
 .deck-slide .derive { display: grid; justify-items: center; }
@@ -3549,7 +3703,7 @@ body.is-presenter > .page { position: absolute !important; left: -20000px; top: 
 .deck-preview, .deck-preview * { transition: none !important; animation: none !important; }
 .deck-preview { view-transition-name: none; }
 .deck-preview .snap { width: 100% !important; height: auto !important; }
-.deck-preview .snap img { display: block; width: 100%; height: auto; max-height: calc(var(--u) * 700); object-fit: contain; }
+.deck-preview .snap img { display: block; width: 100%; height: auto; max-height: var(--figcap); object-fit: contain; }
 .pp-left .pp-cur { width: 100%; aspect-ratio: 16 / 9; }
 .pp-side .pp-next { width: 100%; aspect-ratio: 16 / 9; flex: none; opacity: .9; }
 .pp-pace { font-size: .9rem; color: var(--dim); min-height: 1.2em; font-variant-numeric: tabular-nums; }
@@ -3583,7 +3737,12 @@ body.is-presenter > .page { position: absolute !important; left: -20000px; top: 
    exports produce. The `.md` body holds rendered markdown. Reuses theme vars. */
 .cell.role-title .md { text-align: center; padding: 6px 0 2px; }
 .cell.role-title .md h1 { font-size: 2rem; margin: 0; color: var(--strong); }
-.cell.role-title .md h2, .cell.role-title .md h3 { font-weight: 400; color: var(--dim); margin: 4px 0 0; }
+/* The subtitle and the deck title set only their vertical margins: the title layout centres a heading
+   with `margin-left/right: auto`. */
+.cell.role-title .md h2, .cell.role-title .md h3 { font-weight: 400; color: var(--dim); margin-top: 4px; margin-bottom: 0; }
+.deck-slide .slide-title.role-title { text-align: center; padding: .18em 0 .06em; }
+.deck-slide .slide-title.role-title h1 { font-size: .94em; margin-top: 0; margin-bottom: 0; color: var(--strong); }
+.deck-slide .slide-title.role-title :is(h2, h3) { font-weight: 400; color: var(--dim); margin-top: .12em; margin-bottom: 0; }
 .cell.role-abstract .md { position: relative; margin: 2px 0 2px 14px; padding: 8px 14px;
   border-left: 3px solid var(--accent); background: var(--ovl); border-radius: 0 8px 8px 0;
   font-size: .94em; font-style: italic; color: var(--text); }

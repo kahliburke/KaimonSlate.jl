@@ -123,10 +123,11 @@ function _snapCell(cellId, insts, spec) {
     // (export_typst.jl) already falls back cleanly to this PNG when no SVG snapshot exists, so
     // dropping the eager SVG render costs nothing but export-time vector crispness for ECharts
     // figures specifically (Makie figures already export true vector PDF separately).
-    // Match the live theme's page colour (not a hardcoded dark) so the PNG fallback reads correctly
-    // on a light export too; charts declare a transparent bg, so without an explicit fill they'd come
-    // through with none.
-    const _bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#0e1116';
+    // Match the page colour of the chart's palette (not a hardcoded dark) so the PNG fallback reads
+    // correctly on a light export too; charts declare a transparent bg, so without an explicit fill
+    // they'd come through with none. On a deck page the charts can take the deck's figure palette.
+    const _bg = (_chartPalette && _themeVarsFor(_chartPalette)['--bg']) ||
+                getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#0e1116';
     try { png = (inst.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: _bg }) || '').split(',')[1] || ''; } catch (_) {}
     if (png) fetch(_apipath('/api/snapshot'), { method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -149,6 +150,25 @@ window._renderChartSvg = function (cellId, themeName) {
   const inst = (window.charts && window.charts[cellId] && window.charts[cellId][0]) || null;
   const w = (inst && inst.getWidth()) || (spec.__size && spec.__size.width) || 640;
   const h = (inst && inst.getHeight()) || (spec.__size && spec.__size.height) || 400;
+  return _chartSvg(spec, themeName, w, h, null);
+};
+// The chart `index` (from 0) of the `{{ }}` values of the markdown cell `cellId`, as SVG at `width` ×
+// `height` px: the column of the chart in the export. A height that the chart sets (`height=`) stays.
+// With `present`, the chart has the slide styling of the live deck at `--u` 1 (slides.js
+// `_deckChartOpts`). The export checks that this function exists, so a tab that loaded an older page
+// is told apart from a tab with no chart.
+window._renderInterpChartSvg = function (cellId, themeName, index, width, height, present) {
+  const cells = ((window.__slateState || window.nbState || {}).cells) || [];
+  const cell = cells.find(c => c.id === cellId);
+  const spec = cell && cell.echarts && cell.echarts[index];
+  if (!spec) return '';
+  const sz = spec.__size || {};
+  const extra = present && window._deckChartOpts ? window._deckChartOpts(spec) : null;
+  return _chartSvg(spec, themeName, width, (typeof sz.height === 'number' && sz.height) || height, extra);
+};
+// Draw `spec` offscreen as SVG at `w` × `h` px in the palette `themeName`, with the option `extra`
+// merged over it. '' on an error.
+function _chartSvg(spec, themeName, w, h, extra) {
   const pub = _pubSpec(spec);
   const vars = _themeVarsFor(themeName);
   const bg = vars['--bg'] || '#ffffff';                          // the target palette's page colour
@@ -160,10 +180,11 @@ window._renderChartSvg = function (cellId, themeName) {
     echarts.registerTheme('__export', _slateEchartsThemeFrom((n, d) => vars[n] || d));
     off = echarts.init(div, '__export', { renderer: 'svg', width: w, height: h });
     off.setOption(Object.assign({ backgroundColor: bg }, pub));
+    if (extra) off.setOption(extra);
     return off.renderToSVGString();
   } catch (_) { return ''; }
   finally { if (off) { try { off.dispose(); } catch (_) {} } if (div) div.remove(); }
-};
+}
 
 // Geo maps: a spec may carry `registerMap` — {name, url} (or a list) declaring GeoJSON the chart
 // needs (Slate serves a vendored world at /assets/maps/world.json). Each map is fetched + passed to
@@ -369,6 +390,13 @@ function _assetMediaUrl(path) {
   if (a.url) return a.url;
   return a.data !== undefined ? 'data:' + (a.mime || 'application/octet-stream') + ';base64,' + a.data : null;
 }
+// The aspect of each video, for the slide rule that fills a column with it (notebook.css `--clip-ar`).
+// `loadedmetadata` does not bubble, so one capture listener sees every video, also the copies of the
+// deck sheet and print.
+document.addEventListener('loadedmetadata', e => {
+  const v = e.target;
+  if (v.tagName === 'VIDEO' && v.videoWidth && v.videoHeight) v.style.setProperty('--clip-ar', v.videoWidth / v.videoHeight);
+}, true);
 function _hydrateAssetMedia(root) {
   if (!root || !root.querySelectorAll) return;
   for (const el of root.querySelectorAll('[data-slate-src], [data-slate-poster]')) {
@@ -798,6 +826,7 @@ function _applySize(el, inst, s) {
 // FOLLOW the active Slate theme. Built once, lazily (echarts must be loaded); rebuilt on a theme
 // switch (window._onSlateThemeChange). Series colour cycle order mirrors slate_series_cycle() in Julia.
 let _slateThemeReady = false;
+let _chartPalette = '';   // see `_syncChartPalette`
 function _slateThemeVar(cs, name, dflt) { const v = cs.getPropertyValue(name).trim(); return v || dflt; }
 function _slateAxisTheme(line, label, name) {
   // Font sizes lifted off ECharts' small defaults (12px) toward the Makie Slate theme, so an ECharts
@@ -879,12 +908,14 @@ function _slateEchartsThemeFrom(V, fam) {
     ...(dark === null ? {} : { darkMode: dark }),
   };
 }
-// The live-theme ECharts theme (registered as 'slate') — reads the currently-applied CSS vars.
+// The live-theme ECharts theme (registered as 'slate') — reads the currently-applied CSS vars, or the
+// vars of `_chartPalette` when a deck page draws its charts in the deck's figure palette.
 function _slateEchartsTheme() {
   const cs = getComputedStyle(document.documentElement);
   // The document's real computed font stack — a valid canvas font-family that still matches the page.
   const fam = (getComputedStyle(document.body || document.documentElement).fontFamily || '').trim();
-  return _slateEchartsThemeFrom((n, d) => _slateThemeVar(cs, n, d), fam || undefined);
+  const vars = _chartPalette ? _themeVarsFor(_chartPalette) : null;
+  return _slateEchartsThemeFrom(vars ? (n, d) => vars[n] || d : (n, d) => _slateThemeVar(cs, n, d), fam || undefined);
 }
 // Read ONE Slate palette's CSS custom properties straight from its stylesheet rule (":root" for
 // midnight, `html[data-slate-theme="<name>"]` otherwise), merged over :root so a block that omits a
@@ -920,7 +951,7 @@ window._reinitCharts = () => {
     // directly. A code cell's charts are owned by the Preact host (`chartRuntime.onGen` below), which
     // re-creates them by bumping a generation the component's effect depends on — disposing them from
     // underneath it would leave the component holding a dead instance.
-    document.querySelectorAll('.ichart').forEach(e => { if (e._inst) { try { e._inst.dispose(); } catch (_) {} e._inst = null; } });
+    document.querySelectorAll('.ichart').forEach(e => { if (e.__inst) { try { e.__inst.dispose(); } catch (_) {} e.__inst = null; } });
     window.chartRuntime.gen++;
     if (window.chartRuntime.onGen) window.chartRuntime.onGen();
     ((window.__slateState || {}).cells || []).forEach(c => { try { renderCharts(c); } catch (_) {} });
@@ -930,6 +961,14 @@ window._reinitCharts = () => {
 window._onSlateThemeChange = () => {
   try { _slateThemeReady = false; _ensureSlateTheme(); } catch (_) {}
   window._reinitCharts();
+};
+// The Slate palette of the charts: on a deck page (`window._onDeck`, slides.js) the deck settings'
+// `figures.slate-palette` (`deckFigurePalette` of the state), else '' (the UI theme). A change
+// redraws every chart.
+window._syncChartPalette = () => {
+  const st = window.__slateState || {};
+  const p = (window._onDeck && window._onDeck() && st.deckFigurePalette) || '';
+  if (p !== _chartPalette) { _chartPalette = p; window._onSlateThemeChange(); }
 };
 
 // ── Chart renderer: canvas (default) or svg ──────────────────────────────────────────────────────
@@ -1029,7 +1068,7 @@ function _chartsUnchanged(c) {
   // markdown around it may have just been re-rendered from under us — leaving a fresh, empty div. A
   // cell is only skippable once every placeholder it has is backed by a live instance.
   const inline = document.querySelectorAll('#cell-' + c.id + ' .ichart');
-  for (let i = 0; i < inline.length; i++) if (!inline[i]._inst) return false;
+  for (let i = 0; i < inline.length; i++) if (!inline[i].__inst) return false;
   return true;
 }
 

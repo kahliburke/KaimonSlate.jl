@@ -1,15 +1,8 @@
 # Presentation / slideshow mode: slide segmentation, the `slide`/`notes` tags, the slide-deck
 # config footer round-trip, cell_json flag exposure, and a Typst slide-deck compile smoke test.
 # Loads the package (NotebookServer holds the segmentation + export), so it runs under Pkg.test.
-using ReTest
-import JSON
-using KaimonSlate
-const NS = KaimonSlate.NotebookServer
-const RE = KaimonSlate.ReportEngine
-
-_mknb(src) = NS.LiveNotebook("deck", "/tmp/slidetest.jl", RE.parse_report(src),
-    RE.InProcessKernel(), 1, String[], String[], ReentrantLock(), Channel{String}[],
-    ReentrantLock(), "", false, Dict{String,String}())
+# The features of the slide deck have their own test files, `test_slides_<feature>.jl`.
+include("slides_helpers.jl")
 
 @testset "slideshow mode" begin
 
@@ -139,79 +132,32 @@ _mknb(src) = NS.LiveNotebook("deck", "/tmp/slidetest.jl", RE.parse_report(src),
 
     @testset "slide-deck PDF compiles" begin
         nb = _mknb("#%% md id=t\n# Deck\nhi\n\n#%% md id=s\n## One\n\n- a\n- b\n")
-        # Typst fetches registry packages on first compile; guard on network/availability so the
-        # suite stays green offline — but assert real bytes whenever it does run.
-        pdf = try
-            NS.export_pdf(nb; layout = "slides", theme = "dark")
-        catch err
-            @info "slide PDF compile skipped" err
-            nothing
-        end
-        @test pdf === nothing || length(pdf) > 1000
+        @test length(NS.export_pdf(nb; layout = "slides", theme = "dark")) > 1000
     end
 
     @testset "slide-deck with CITATIONS compiles (measure-in-isolation regression)" begin
         # A cite() inside the slide fit-scaler's measure() used to abort the whole deck with
-        # "cannot format citation in isolation" — the measured copy must render citation
-        # sentinels as a stand-in, while the real slide keeps the true citation. Gate on a PLAIN
-        # deck compiling first (typst/packages/network available), so offline skips both but a
-        # citation-specific failure can never hide behind the skip.
-        plain = try
-            NS.export_pdf(_mknb("#%% md id=s\n## One\n\nplain\n"); layout = "slides")
-        catch
-            nothing
-        end
-        if plain === nothing
-            @info "cited slide PDF compile skipped (typst unavailable)"
-            @test true
-        else
-            nb = _mknb("#%% md id=s\n## Cited slide\n\nSee [@knuth1984, p. 3].\n\n" *
-                       "#%% md id=refs bibliography\n@book{knuth1984,\n  author = {Knuth, D.},\n" *
-                       "  title = {The TeXbook},\n  publisher = {Addison-Wesley},\n  year = {1984}\n}\n")
-            pdf = NS.export_pdf(nb; layout = "slides")   # a throw here IS the regression
-            @test length(pdf) > 1000
-        end
+        # "cannot format citation in isolation". The measured copy must render citation sentinels
+        # as a stand-in, while the real slide keeps the true citation.
+        nb = _mknb("#%% md id=s\n## Cited slide\n\nSee [@knuth1984, p. 3].\n\n" *
+                   "#%% md id=refs bibliography\n@book{knuth1984,\n  author = {Knuth, D.},\n" *
+                   "  title = {The TeXbook},\n  publisher = {Addison-Wesley},\n  year = {1984}\n}\n")
+        @test length(NS.export_pdf(nb; layout = "slides")) > 1000   # a throw here IS the regression
     end
 
-    @testset "a slide taller than the page shrinks without overlapping its items" begin
-        # The fit-scaler must draw the body in a box as tall as the body. In a box as tall as the
-        # page, a body taller than the page breaks inside the box, and its last items share one y.
-        # `typst query` reads the page position of a marker placed after each list item.
-        plain = try
-            NS.export_pdf(_mknb("#%% md id=s\n## One\n\nplain\n"); layout = "slides")
-        catch
-            nothing
-        end
-        if plain === nothing
-            @info "tall slide layout check skipped (typst unavailable)"
-            @test true
-        else
-            mark = "<!--raw-typst #context { let p = here().position(); " *
-                   "[#metadata((page: p.page, y: p.y.pt())) <slideitem>] }-->"
-            items = join(("- item $i $mark" for i in 1:15), "\n")
-            dir = NS._build_slides_project(_mknb("#%% md id=s\n## Tall\n\n$items\n"))
-            try
-                out = IOBuffer()
-                query(exe) = run(pipeline(`$exe query --root $dir $(joinpath(dir, "doc.typ")) "<slideitem>" --field value`;
-                                          stdin = devnull, stdout = out, stderr = devnull))
-                sys = Sys.which("typst")
-                sys === nothing ? NS.Typst_jll.typst(query) : query(sys)
-                pos = JSON.parse(String(take!(out)))
-                ys = [p["y"] for p in pos]
-                @test length(pos) == 15
-                @test all(p -> p["page"] == 1, pos)               # the slide stays on one page
-                @test all(diff(ys) .> 0)                          # no two items share a line
-                @test ys[end] < 142.875 * 72 / 25.4               # the last item is inside the 16:9 page
-            finally
-                rm(dir; recursive = true, force = true)
-            end
-        end
+    @testset "a [@fig:label] on a slide is the figure number, not a citation" begin
+        # A figure reference on a slide is the figure number, so a deck with no bibliography compiles.
+        nb = _mknb("#%% md id=a\n## A figure\n\n[@fig:growth] shows the objects.\n\n" *
+                   "#%% code id=chart\n1 + 1\n\n#%% md id=cap caption label=growth\nTracked objects.\n\n" *
+                   "#%% md id=b\n## Later\n\nAs [@fig:growth] showed.\n")
+        @test length(NS.export_pdf(nb; layout = "slides")) > 1000   # a throw here IS the regression
+        md = [b["markdown"] for sl in NS.exporter_deck(nb)["slides"] for b in sl["blocks"] if b["markdown"] !== nothing]
+        @test "Figure 1 shows the objects." in md && "As Figure 1 showed." in md
     end
 
     @testset "a slide taller than the page starts below the top margin" begin
-        # The fit-scaler shrinks a tall body. The shrunk body must be centred at its scaled
-        # height. Centred at its unscaled height, the title starts above the page. `typst query`
-        # reads the page position of a marker at the start of the title.
+        # The fit shrinks the text of a tall body. The title must not start above the page.
+        # `typst query` reads the page position of a marker at the start of the title.
         plain = try
             NS.export_pdf(_mknb("#%% md id=s\n## One\n\nplain\n"); layout = "slides")
         catch
@@ -234,44 +180,6 @@ _mknb(src) = NS.LiveNotebook("deck", "/tmp/slidetest.jl", RE.parse_report(src),
                 pos = JSON.parse(String(take!(out)))
                 @test length(pos) == 1
                 @test pos[1]["y"] >= 12 * 72 / 25.4 - 1       # the title is not above the 12 mm top margin
-            finally
-                rm(dir; recursive = true, force = true)
-            end
-        end
-    end
-
-    @testset "the figures of a slide share the page" begin
-        # Two figures under a title and text must both draw at a visible size, and the slide must
-        # stay inside the page. `typst query` reads the page position of a marker before, between
-        # and after the figures.
-        plain = try
-            NS.export_pdf(_mknb("#%% md id=s\n## One\n\nplain\n"); layout = "slides")
-        catch
-            nothing
-        end
-        if plain === nothing
-            @info "slide figure layout check skipped (typst unavailable)"
-            @test true
-        else
-            dir = mktempdir()
-            try
-                write(joinpath(dir, "media.json"), "{}")
-                write(joinpath(dir, "fig.svg"), """<svg xmlns="http://www.w3.org/2000/svg" width="900" height="450"><rect width="900" height="450" fill="#38c"/></svg>""")
-                mark = "#context { let p = here().position(); [#metadata((page: p.page, y: p.y.pt())) <slidefig>] }"
-                write(joinpath(dir, "doc.typ"), NS._typst_preamble_slides("T"; theme = "light") *
-                      "#slide[\n== Two figures\n\nSome text above the figures.\n\n$mark\n#figureimg(\"fig.svg\")\n$mark\n#figureimg(\"fig.svg\")\n$mark\n]\n")
-                out = IOBuffer()
-                query(exe) = run(pipeline(`$exe query --root $dir $(joinpath(dir, "doc.typ")) "<slidefig>" --field value`;
-                                          stdin = devnull, stdout = out, stderr = devnull))
-                sys = Sys.which("typst")
-                sys === nothing ? NS.Typst_jll.typst(query) : query(sys)
-                pos = JSON.parse(String(take!(out)))
-                ys = [p["y"] for p in pos]
-                pageh = 142.875 * 72 / 25.4
-                @test length(pos) == 3
-                @test all(p -> p["page"] == 1, pos)
-                @test all(diff(ys) .> 0.2 * pageh)      # each figure is at least a fifth of the page high
-                @test ys[1] > 0 && ys[end] < pageh       # the slide starts and ends inside the page
             finally
                 rm(dir; recursive = true, force = true)
             end

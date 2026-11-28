@@ -1,10 +1,11 @@
 name = "SlateExtensionsBase"
 uuid = "bc31d39e-4442-48fa-b9ae-1bd99fed63f7"
-version = "0.11.3"
+version = "0.11.4"
 authors = ["Kahli Burke <kahli@kahliburke.com>"]
 
 [deps]
 Base64 = "2a0f44e3-6c83-55bd-87e4-b1978d98bd5f"
+SHA = "ea8e919c-243c-51af-8825-aaa63cd721ce"
 
 # Weak dependency — SEB adds NO hard dependency and stays install-light. The extension loads only
 # when Makie is already present in the process, and resolves the `showable` ambiguity between SEB's
@@ -17,6 +18,7 @@ SlateExtensionsBaseMakieExt = "Makie"
 
 [compat]
 Base64 = "1.11.0"
+SHA = "0.7, 1"
 Makie = "0.20 - 0.24"
 julia = "1.12"
 

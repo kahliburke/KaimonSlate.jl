@@ -48,6 +48,64 @@ function inprocess_extension_manifest(ns::Union{Module,Nothing} = nothing)
     return SlateExtensionsBase.extension_manifest()
 end
 
+# `extension_manifest()` as the gate wire carries it. Each field after `frontend` and `assets` is read
+# only if present: a notebook project that pins an older SlateExtensionsBase gives a manifest without it,
+# and a missing field must not drop the fields that are there. The deck template travels as its hash;
+# the bytes come from `deck_template_wire`.
+function extension_manifest_wire(m)
+    out = Dict{String,Any}("frontend" => Dict{String,Any}[], "assets" => Dict{String,Any}[],
+                           "imports" => Dict{String,Any}[], "fences" => String[])
+    out["frontend"] = Dict{String,Any}[Dict{String,Any}(
+        "id" => String(e.id), "js" => String(e.js), "esm" => e.esm, "kind" => String(e.kind))
+        for e in m.frontend]
+    out["assets"] = Dict{String,Any}[Dict{String,Any}(
+        "pkg" => String(e.pkg), "dir" => String(e.dir)) for e in m.assets]
+    if hasproperty(m, :imports)
+        out["imports"] = Dict{String,Any}[Dict{String,Any}(
+            "spec" => String(e.spec), "url" => String(e.url)) for e in m.imports]
+    end
+    hasproperty(m, :fences) && (out["fences"] = String[String(f) for f in m.fences])
+    hasproperty(m, :deck_template_hash) && (out["deck_template_hash"] = String(m.deck_template_hash))
+    # Sent as the package gave them; the hub checks each value (`_merge_exporters!`).
+    hasproperty(m, :exporters) && (out["exporters"] = Dict{String,Any}[Dict{String,Any}(
+        "name" => string(e.name), "label" => string(e.label), "ext" => string(e.ext), "mime" => string(e.mime),
+        "figure_mimes" => String[string(x) for x in e.figure_mimes]) for e in m.exporters])
+    return out
+end
+
+# The deck template bytes as the gate wire carries them (base64, so the JSON stays valid): `{ok: false}`
+# when no package declares one.
+function deck_template_wire()
+    t = isdefined(SlateExtensionsBase, :deck_template) ? SlateExtensionsBase.deck_template() : nothing
+    t === nothing && return Dict{String,Any}("ok" => false)
+    # An older SlateExtensionsBase has no template settings and no body width: they go as "" and `nothing`.
+    return Dict{String,Any}("ok" => true, "hash" => t.hash, "source" => t.source,
+        "settings" => hasproperty(t, :settings) ? t.settings : "",
+        "body_width" => hasproperty(t, :body_width) ? t.body_width : nothing,
+        "files" => Dict{String,Any}[Dict{String,Any}("name" => n, "b64" => Base64.base64encode(b))
+                                    for (n, b) in sort!(collect(t.files); by = first)])
+end
+
+# The file that the exporter `name` (`register_exporter!`) makes of `deck`, as the gate wire carries it:
+# `(; ok = true, bytes, warnings)` with the export warnings of the exporter, or `(; ok = false, error)`
+# with the first line of the error. A file of more than `maxbytes` bytes is an error, so that it does
+# not cross the gate.
+function exporter_wire(name::AbstractString, deck, maxbytes::Integer)
+    out = try
+        SlateExtensionsBase.run_exporter(name, deck)
+    catch e
+        return (; ok = false, error = String(first(split(sprint(showerror, e), '\n'))))
+    end
+    length(out.bytes) > maxbytes &&
+        return (; ok = false, error = "the exporter gave $(length(out.bytes)) bytes, more than the limit of $maxbytes bytes")
+    return (; ok = true, out.bytes, out.warnings)
+end
+
+"""The file that the exporter `name` (`SlateExtensionsBase.register_exporter!`) makes of the deck value
+`deck` that the hub built: `(; ok, bytes, warnings)` with the export warnings of the exporter, or
+`(; ok = false, error)`. A file of more than `maxbytes` bytes is an error and does not cross the gate."""
+__slate_export(; name::String = "", deck = Dict{String,Any}(), maxbytes::Int = 0) = exporter_wire(name, deck, maxbytes)
+
 # slate_fingerprint + memo-store introspection — shared notebook helpers injected below
 # (one include here serves both namespaces, mirroring how this file itself is shared).
 include(joinpath(@__DIR__, "fingerprint.jl"))

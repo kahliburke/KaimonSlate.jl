@@ -326,6 +326,9 @@ const _CONFIG_UI = (
      choices = String[], global_default = nothing, restart = false),
     (key = "slideratio", group = "Slides", label = "Slide aspect ratio", type = :enum, default = "16:9",
      choices = ["16:9", "16:10", "4:3"], global_default = nothing, restart = false),
+    # TOML text merged on the deck template's settings (deck_settings.jl). Shown as a text area.
+    (key = "decksettings", group = "Slides", label = "Deck settings (TOML)", type = :text, default = "",
+     choices = String[], global_default = nothing, restart = false),
     (key = "bibstyle", group = "Export", label = "Citation style", type = :enum, default = "ieee",
      choices = collect(_CITATION_STYLES), global_default = nothing, restart = false),
     (key = "series", group = "Publishing", label = "Series", type = :string, default = "",
@@ -1104,6 +1107,10 @@ function cell_json(c::Cell, bindref::Dict{String,Tuple{Cell,BindSpec}} = Dict{St
     # asset route (`_local_media`).
     is_prose(c.kind) && report !== nothing &&
         (_mdsrc = _local_media(_mdsrc, nbid, String(get(report.meta, "assetbase", ""))))
+    # The regions of the title slide of a deck: the subtitle and the byline of the `title` cell and the
+    # text of an `abstract` cell are each in an element (`_title_cell`).
+    is_prose(c.kind) && :title in c.flags && (_mdsrc = _title_cell(_mdsrc).marked)
+    is_prose(c.kind) && :abstract in c.flags && (_mdsrc = string("<slate-abstract>\n\n", _mdsrc, "\n\n</slate-abstract>"))
     d = Dict{String,Any}(
         "id"      => c.id,
         # How recent this payload is. The same cell reaches the browser over two transports, and
@@ -1122,7 +1129,8 @@ function cell_json(c::Cell, bindref::Dict{String,Tuple{Cell,BindSpec}} = Dict{St
         "blocked" => c.blocked,
         "blockedHost" => c.blocked_host,
         "blockedAt" => c.blocked_at,
-        "output"  => _externalize_blobs(nbid, is_prose(c.kind) ? _asset_srcs(nbid, markdown_html(_mdsrc, c.interp; prose = cites ? _cite_rw : identity)) :
+        "output"  => _externalize_blobs(nbid, is_prose(c.kind) ? _asset_srcs(nbid, markdown_html(_mdsrc, c.interp; prose = cites ? _cite_rw : identity,
+                            caption = :caption in c.flags ? get(fignums, c.id, nothing) : nothing)) :
                         (live_placeholder && _is_live(c) ? _live_output_placeholder() : output_html(c))),
         # How the browser should treat this output's session-boundness (see `_live_output_placeholder`):
         # "render" = the real, live-for-THIS-session thing; "placeholder" = a stand-in awaiting the connect
@@ -1194,7 +1202,12 @@ function cell_json(c::Cell, bindref::Dict{String,Tuple{Cell,BindSpec}} = Dict{St
         d["roleCaption"] = true
         if haskey(fignums, c.id)
             d["figNum"] = fignums[c.id]
-            d["output"] = "<span class=\"figlabel\">Figure " * string(fignums[c.id]) * ".</span> " * d["output"]
+            # The label goes at the start of the first paragraph of the caption, so that it stays on
+            # that line where a paragraph is a block (on a slide).
+            label = "<span class=\"figlabel\">Figure " * string(fignums[c.id]) * ".</span> "
+            first_p = r"<slate-caption number=\"\d+\">\s*<p>"
+            d["output"] = occursin(first_p, d["output"]) ? replace(d["output"], first_p => s -> s * label; count = 1) :
+                          label * d["output"]
         end
     end
     c.kind === ReportEngine.FOREIGN && (d["header"] = c.header)   # its `#%%` line as a newer Slate wrote it
@@ -1815,7 +1828,18 @@ function state_json(nb::LiveNotebook)
     meta["slideTimings"] = get(nb.report.meta, "slidetimings", "")           # rehearsed seconds, `<slide>:<step>=<s>,…`
     meta["slideTheme"] = get(nb.report.meta, "slidetheme", "")               # "" = follow the editor theme
     meta["slideRatio"] = get(nb.report.meta, "slideratio", "16:9")           # PDF deck aspect ratio
+    # The merged deck settings as CSS custom properties, the warnings of their checks, whether the
+    # export picker can change the colours of the deck (the export dialog says when it cannot), and the
+    # Slate palette of the charts on the deck ("" = the UI theme).
+    let ds = notebook_deck_settings(nb)
+        meta["deckCss"] = deck_settings_css(ds.values)
+        meta["deckSettingsWarnings"] = ds.warnings
+        meta["deckFixesColours"] = deck_fixes_colours(ds.values)
+        meta["deckFigurePalette"] = ds.values["figures"]["slate-palette"]
+    end
     meta["deckBrowser"] = chrome_status_cached().problem                    # "" = the deck print, video and captures can run
+    # The export formats of the notebook's packages (`register_exporter!`), for the export dialog.
+    meta["exporters"] = [Dict("name" => e.name, "label" => e.label, "ext" => e.ext) for e in notebook_exporters(nb)]
     meta["bibStyle"] = get(nb.report.meta, "bibstyle", "ieee")               # CSL citation/reference style
     meta["agentModel"] = get(nb.report.meta, "agentmodel", "")               # per-notebook agent-model override ("" = browser global)
     meta["agentAvailable"] = _agent_available()   # false on a standalone hub (slate --own / serve_notebook) → the UI disables agent chat

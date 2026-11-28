@@ -80,6 +80,7 @@ makedocs(;
             "Listing an Extension" => "listing-an-extension.md",
             "Documents & Citations" => "documents.md",
             "Slides & Present" => "slides.md",
+            "Deck Templates" => "deck-templates.md",
             "The AI Agent" => "agent.md",
             "Timeline" => "history.md",
             "Export" => "export.md",

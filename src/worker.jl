@@ -1263,8 +1263,10 @@ resource it holds (a Bonito `Session`) is released rather than orphaned in the d
 __slate_reset() = (@info "slate: namespace reset (fresh rebuild)"; _run_all_cleanups!(_NS[]); _set_ns!(_new_ns()); true)
 
 "Run the given cells' `slate_on_cleanup` callbacks in the warm namespace — deleted-cell teardown, driven
-by the server (`run_cleanups!` → this) when `update_source!` detects removed cells. Unknown ids no-op."
+by the server (`run_cleanups!` → this) when `update_source!` detects removed cells, and drop the figures
+kept for them. Unknown ids no-op."
 function __slate_cleanup_cells(; ids::Vector = Any[])
+    foreach(id -> _figure_forget!(String(id)), ids)
     reg = isdefined(_NS[], :__slate_cleanups) ? getfield(_NS[], :__slate_cleanups) : nothing
     reg === nothing && return 0
     n = 0
@@ -1837,8 +1839,14 @@ end
 __slate_table_page(table_id::String, page::Int, page_size::Int, sort_col::Int, sort_desc::Bool, search::String) =
     _provider_page(table_id, PageRequest(page, page_size, sort_col, sort_desc, search))
 
-"Capture markdown `{{ }}` interpolation expressions (rich) — one wire-form each."
-__slate_interp(exprs::Vector{String}) = [run_capture(_NS[], e; capture = DemuxCapture()) for e in exprs]
+"""Capture markdown `{{ }}` interpolation expressions (rich): one wire-form each. `cell` is the id of the
+markdown cell: each value keeps its figure under `(cell, i)` for the export, after the figures of the
+cell's last run go."""
+function __slate_interp(exprs::Vector{String}; cell::String = "")
+    isempty(cell) || _figure_forget!(cell)
+    return [run_capture(_NS[], e; capture = DemuxCapture(), figure_key = isempty(cell) ? nothing : (cell, i))
+            for (i, e) in enumerate(exprs)]
+end
 
 # Re-render a native (server-side, e.g. Makie) figure cell under a specific Slate PALETTE, for a themed
 # PDF export that OVERRIDES the notebook's live theme. Makie bakes its theme when the figure is built,
@@ -2024,7 +2032,7 @@ const _CONTROL_TOOLS = Set([
 const _UI_TOOLS = Set([
     "__slate_interp", "__slate_rerender_live", "__slate_rerender_fig", "__slate_table_page",
     "__slate_matrix_render", "__slate_complete", "__slate_get_served_asset",
-    "__slate_extension_manifest", "__slate_module_help",
+    "__slate_extension_manifest", "__slate_deck_template", "__slate_module_help",
 ])
 
 # KaimonGate request router (`set_request_router!`): a spawner for requests that leave the default
@@ -2224,32 +2232,23 @@ function __slate_bundle_info()
 end
 
 "The worker's SlateExtensionsBase extension manifest — what its loaded packages registered for the
-page to mirror: `{frontend:[{id, js, esm, kind}]}` (widget renderers + editor extensions declared from
-`__init__`; `esm` ⇒ ES module; a non-empty `kind` ⇒ a component whose default export Slate wraps). The
-server pulls this at the end of each run drain and on an `/ext-assets/` miss, and injects the scripts
-into the page. Empty when no such package is loaded."
+page to mirror: `{frontend:[{id, js, esm, kind}], assets, imports, fences, deck_template_hash}` (widget
+renderers + editor extensions declared from `__init__`; `esm` ⇒ ES module; a non-empty `kind` ⇒ a
+component whose default export Slate wraps). The server pulls this at the end of each run drain and on an
+`/ext-assets/` miss, and injects the scripts into the page. Empty when no such package is loaded. The
+deck template travels as its hash only: the bytes come from `__slate_deck_template`."
 function __slate_extension_manifest()
-    out = Dict{String,Any}("frontend" => Dict{String,Any}[], "assets" => Dict{String,Any}[],
-                           "imports" => Dict{String,Any}[], "fences" => String[])
-    try
-        m = inprocess_extension_manifest(_NS[])
-        out["frontend"] = Dict{String,Any}[Dict{String,Any}(
-            "id" => String(e.id), "js" => String(e.js), "esm" => e.esm, "kind" => String(e.kind))
-            for e in m.frontend]
-        out["assets"] = Dict{String,Any}[Dict{String,Any}(
-            "pkg" => String(e.pkg), "dir" => String(e.dir)) for e in m.assets]
-        # Read separately (and only if present): a notebook project pinning an older SEB yields a
-        # manifest without this field, and reading it inside the block above would drop `frontend` and
-        # `assets` too — every extension's front-end silently vanishing over one missing seam.
-        if hasproperty(m, :imports)
-            out["imports"] = Dict{String,Any}[Dict{String,Any}(
-                "spec" => String(e.spec), "url" => String(e.url)) for e in m.imports]
-        end
-        hasproperty(m, :fences) && (out["fences"] = String[String(f) for f in m.fences])
+    return try
+        extension_manifest_wire(inprocess_extension_manifest(_NS[]))
     catch
+        extension_manifest_wire((; frontend = (), assets = ()))
     end
-    return out
 end
+
+"The bytes of the deck template the worker's packages declared (`provide_deck_template!`), base64 in a
+JSON-safe shape: `{ok, hash, source, files:[{name, b64}]}`. `{ok: false}` when none is declared. The
+server calls this only when the manifest's `deck_template_hash` differs from the one it holds."
+__slate_deck_template() = deck_template_wire()
 
 # `slate_pkg` / the package pane: `_pkg_apply` (pkg_ops.jl), shared with the in-process kernel.
 __slate_pkg(op, name) = (r = _pkg_apply(op, name); _after_env_change!(); r)
@@ -2979,6 +2978,8 @@ function tools()
         KaimonGate.GateTool("__slate_eval", __slate_eval),
         KaimonGate.GateTool("__slate_rerender_fig", __slate_rerender_fig),
         KaimonGate.GateTool("__slate_figure_vector", __slate_figure_vector),
+        KaimonGate.GateTool("__slate_export_figure", __slate_export_figure),
+        KaimonGate.GateTool("__slate_export", __slate_export),
         KaimonGate.GateTool("__slate_running", __slate_running),
         KaimonGate.GateTool("__slate_run_chunks", __slate_run_chunks),
         KaimonGate.GateTool("__slate_chunk_status", __slate_chunk_status),
@@ -3048,6 +3049,7 @@ function tools()
         KaimonGate.GateTool("__slate_reconstruct", __slate_reconstruct),
         KaimonGate.GateTool("__slate_bundle_info", __slate_bundle_info),
         KaimonGate.GateTool("__slate_extension_manifest", __slate_extension_manifest),
+        KaimonGate.GateTool("__slate_deck_template", __slate_deck_template),
         KaimonGate.GateTool("__slate_get_served_asset", __slate_get_served_asset),
         KaimonGate.GateTool("__slate_overflow_file", __slate_overflow_file),
         KaimonGate.GateTool("__slate_rerender_live", __slate_rerender_live),

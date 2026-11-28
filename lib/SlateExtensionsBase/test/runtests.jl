@@ -427,6 +427,126 @@ SlateExtensionsBase.to_palette_command(c::TaggedCmd) = auto_palette_command(c)
         empty!(SlateExtensionsBase._ASSETS)
     end
 
+    # A package declares a Typst deck template as bytes. The manifest carries only a hash of them; the hub
+    # pulls the bytes with a separate call when the hash changes.
+    @testset "provide_deck_template! (deck template bytes)" begin
+        SlateExtensionsBase._DECK_TEMPLATE[] = nothing            # isolate
+        @test deck_template() === nothing
+        @test !hasproperty(extension_manifest(), :deck_template_hash)   # absent when nothing is declared
+
+        files = Dict("layouts/title.typ" => Vector{UInt8}("#let t = 1"), "fonts/a.ttf" => UInt8[0, 1, 2, 255])
+        provide_deck_template!("#let slide(b) = b"; files)
+        t = deck_template()
+        @test t.source == "#let slide(b) = b"
+        @test t.files == files
+        @test t.hash isa String && length(t.hash) == 64 && all(in("0123456789abcdef"), t.hash)
+        @test extension_manifest().deck_template_hash == t.hash   # the hash only: no source, no bytes
+
+        # The hash covers the source and every (name, bytes) pair, whatever the dict order.
+        h = t.hash
+        provide_deck_template!("#let slide(b) = b"; files = Dict(reverse(collect(files))))
+        @test deck_template().hash == h
+        provide_deck_template!("#let slide(b) = [b]"; files)
+        @test deck_template().hash != h
+        provide_deck_template!("#let slide(b) = b"; files = merge(files, Dict("fonts/a.ttf" => UInt8[0, 1, 2, 254])))
+        @test deck_template().hash != h
+        provide_deck_template!("#let slide(b) = b"; files = Dict("layouts/title.typ" => Vector{UInt8}("#let t = 1")))
+        @test deck_template().hash != h
+        provide_deck_template!("#let slide(b) = b"; files = Dict("layouts/other.typ" => Vector{UInt8}("#let t = 1"),
+                                                                  "fonts/a.ttf" => UInt8[0, 1, 2, 255]))
+        @test deck_template().hash != h
+
+        # A later declaration replaces the earlier one, and the registry holds its own copy of the bytes.
+        bytes = UInt8[7, 8]
+        provide_deck_template!("s"; files = Dict("a.bin" => bytes))
+        bytes[1] = 0
+        @test deck_template().files["a.bin"] == UInt8[7, 8]
+        @test provide_deck_template!("s2") === nothing && isempty(deck_template().files)
+
+        # A file name is a relative POSIX path: the hub writes it into a directory.
+        for bad in ("/etc/passwd", "../x.typ", "a/../../x", "a/./b", "a//b", "a\\b", "C:/x", "", "a/", "a\0b")
+            @test_throws "relative POSIX path" provide_deck_template!("s"; files = Dict(bad => UInt8[1]))
+        end
+        @test deck_template().source == "s2"                       # a rejected call changes nothing
+
+        # The settings are part of the hash.
+        provide_deck_template!("s"; settings = "[text]\nsize = \"36u\"\n")
+        hs = deck_template().hash
+        @test deck_template().settings == "[text]\nsize = \"36u\"\n"
+        provide_deck_template!("s"; settings = Vector{UInt8}("[text]\nsize = \"38u\"\n"))
+        @test deck_template().hash != hs && deck_template().settings == "[text]\nsize = \"38u\"\n"
+        provide_deck_template!("s")
+        @test deck_template().settings == "" && deck_template().body_width === nothing
+
+        # The body width is part of the hash, and it must be a number of slide units in (0, 10000].
+        h0 = deck_template().hash
+        provide_deck_template!("s"; body_width = 1500)
+        @test deck_template().body_width === 1500.0 && deck_template().hash != h0
+        for bad in (0, -1, 1e5, Inf, true)
+            @test_throws ArgumentError provide_deck_template!("s"; body_width = bad)
+        end
+        @test deck_template().body_width === 1500.0                # a rejected call changes nothing
+        provide_deck_template!("s")
+        @test deck_template().hash == h0
+
+        # The figure export hook declines by default; a method of a package writes the picture. A
+        # package test makes the context from the first five fields: the later fields have defaults.
+        ctx = FigureContext(; width = 816.0, max_height = 756.0, scale = 2.0, slate_palette = "midnight", dark = true)
+        @test slate_export_figure(IOBuffer(), MIME("image/svg+xml"), 1, ctx) === false
+
+        # A file-backed source, settings file or file (`PkgAsset`) follows edits to its file.
+        mktempdir() do dir
+            f, sf, af = joinpath(dir, "deck.typ"), joinpath(dir, "deck.toml"), joinpath(dir, "a.bin")
+            write(f, "V1"); write(sf, "S1"); write(af, UInt8[1])
+            provide_deck_template!(PkgAsset(f); settings = PkgAsset(sf),
+                                   files = Dict("a.bin" => PkgAsset(af), "b.bin" => UInt8[2]))
+            @test deck_template().files == Dict("a.bin" => UInt8[1], "b.bin" => UInt8[2])
+            age!(key) = (e = SlateExtensionsBase._DECK_TEMPLATE_FILES[key];
+                         SlateExtensionsBase._DECK_TEMPLATE_FILES[key] = (path = e.path, mtime = e.mtime - 10))
+            for (key, path, edit, check) in (("source", f, "V2", t -> t.source == "V2"),
+                                             ("settings", sf, "S2", t -> t.settings == "S2"),
+                                             ("files/a.bin", af, UInt8[9], t -> t.files["a.bin"] == UInt8[9]))
+                h1 = extension_manifest().deck_template_hash
+                write(path, edit); age!(key)
+                @test extension_manifest().deck_template_hash != h1
+                @test check(deck_template())
+            end
+            @test deck_template().files["b.bin"] == UInt8[2]       # bytes given as bytes stay as given
+            rm(f)                                                   # a missing file keeps the last source
+            age!("source")
+            @test deck_template().source == "V2"
+            provide_deck_template!("plain")                         # a plain string stops following the file
+            @test isempty(SlateExtensionsBase._DECK_TEMPLATE_FILES)
+        end
+
+        SlateExtensionsBase._DECK_TEMPLATE[] = nothing
+    end
+
+    # The manifest carries each exporter without its function; the function runs in this process. An
+    # exporter gives bytes, a string, or the bytes and its export warnings.
+    @testset "register_exporter!" begin
+        register_exporter!(d -> "slides: $(length(d["slides"]))", "count"; label = "Count", ext = "txt", mime = "text/plain")
+        register_exporter!(d -> UInt8[1, 2], "bytes"; label = "Bytes", ext = "bin", mime = "application/octet-stream",
+                           figure_mimes = ["image/svg+xml", "image/png"])
+        register_exporter!(d -> ("text", ["One warning."]), "warns"; label = "Warns", ext = "txt", mime = "text/plain")
+        try
+            @test extension_manifest().exporters ==
+                  [(; name = "bytes", label = "Bytes", ext = "bin", mime = "application/octet-stream",
+                      figure_mimes = ["image/svg+xml", "image/png"]),
+                   (; name = "count", label = "Count", ext = "txt", mime = "text/plain", figure_mimes = ["image/png"]),
+                   (; name = "warns", label = "Warns", ext = "txt", mime = "text/plain", figure_mimes = ["image/png"])]
+            @test SlateExtensionsBase.run_exporter("count", Dict{String,Any}("slides" => Any[1, 2])) ==
+                  (; bytes = Vector{UInt8}("slides: 2"), warnings = String[])
+            @test SlateExtensionsBase.run_exporter("bytes", Dict{String,Any}()) == (; bytes = UInt8[1, 2], warnings = String[])
+            @test SlateExtensionsBase.run_exporter("warns", Dict{String,Any}()) ==
+                  (; bytes = Vector{UInt8}("text"), warnings = ["One warning."])
+            @test_throws ArgumentError SlateExtensionsBase.run_exporter("none", Dict{String,Any}())
+        finally
+            empty!(SlateExtensionsBase._EXPORTERS)
+        end
+        @test isempty(extension_manifest().exporters)
+    end
+
     # Lazy front-end: `required_assets(::Type{W})` + `ensure_widget_assets!` — Slate loads a widget's JS the
     # first time it's seen (no __init__), under the type-derived kind, idempotently.
     @testset "required_assets lazy loading" begin

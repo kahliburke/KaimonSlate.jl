@@ -70,13 +70,50 @@
     flush();
     return slides;
   }
+  // A slide's title is its first block when that block is an ATX heading of any depth (up to three
+  // leading spaces; a closing `#` run only after a space). A slide that starts with anything else has none.
+  function _titleOf(src) {
+    if (typeof src !== 'string') return null;
+    const ln = src.split('\n').find(l => l.trim());
+    const m = ln && ln.match(/^ {0,3}(#{1,6})[ \t]+(\S.*?)[ \t]*$/);
+    return m ? m[2].replace(/[ \t]+#+$/, '') : null;
+  }
   function _slideTitle(slide) {
-    const cells = (nbState && nbState.cells) || [];
-    for (const id of (slide ? slide.ids : [])) {
-      const c = cells.find(x => x.id === id);
-      if (c && kindInfo(c.kind).prose) { const m = (c.source || '').match(/^\s*#{1,6}\s+(.+?)\s*#*$/m); if (m) return m[1].trim(); }
+    const c = slide && ((nbState && nbState.cells) || []).find(x => x.id === slide.ids[0]);
+    return c && kindInfo(c.kind).prose ? _titleOf(c.source) : null;
+  }
+  const _isHeading = el => !!el && /^H[1-6]$/.test(el.tagName);
+  // Move the heading that starts the slide's first cell into the slide's own `.slide-title`, outside the
+  // scaled body, so a stylesheet can place it. `src` is the cell's markdown source, or null when the
+  // first cell is not prose. The heading's place is kept on the slide for `_restoreTitle`. Safe to
+  // repeat: a cell that draws its markdown again brings a new heading, which takes the title's place.
+  function _hoistTitle(slide, cell, src) {
+    const t = slide.querySelector('.slide-title');
+    if (_titleOf(src) == null) { if (t) t.remove(); slide._titleHome = null; return; }
+    const md = cell.querySelector('.md'), h = md && md.children[0];
+    if (!_isHeading(h)) return;                      // not drawn yet, or already moved
+    const box = t || document.createElement('div');
+    if (!t) {
+      box.className = 'slide-title md';
+      box.dataset.deckRegion = 'title';              // the title region of the slide, for the layout checks
+      slide.insertBefore(box, slide.querySelector('.slide-body'));
     }
-    return null;
+    box.classList.toggle('role-title', cell.classList.contains('role-title'));   // keeps the document-title look
+    slide._titleHome = { h, parent: md, next: h.nextSibling };
+    [...box.children].forEach(c => c.remove());
+    box.appendChild(h);
+  }
+  // Put the moved heading back where it was, unless its cell drew new content since.
+  function _restoreTitle(slide) {
+    const home = slide._titleHome;
+    if (!home) return;
+    const { h, parent, next } = home;
+    if (next ? next.parentNode === parent : !parent.children.length) parent.insertBefore(h, next);
+    slide._titleHome = null;
+  }
+  function _syncTitle(slide, sld, el) {
+    const c = el && ((nbState && nbState.cells) || []).find(x => x.id === sld.ids[0]);
+    if (c) _hoistTitle(slide, el, kindInfo(c.kind).prose ? c.source : null);
   }
   // The slide canvas for the notebook's aspect ratio; the same sizes as `deck_canvas` (server_deckshot.jl).
   function _canvasSize() {
@@ -191,9 +228,11 @@
     const body = document.createElement('div'); body.className = 'slide-body';
     const num = document.createElement('div'); num.className = 'slide-num'; num.textContent = String(i + 1);
     slide.append(bg, body, num);
+    const cells = (nbState && nbState.cells) || [];
+    // `title` cell role: a stylesheet can match the slide that opens the document.
+    if (sld.ids.some(id => { const c = cells.find(x => x.id === id); return c && c.roleTitle; })) slide.dataset.role = 'title';
     // `column=N` cells live inside a `.cell-row` flex wrapper in the notebook (see notebook.js). Moving
     // the bare cell nodes would drop that wrapper and stack them, so the rows are rebuilt here.
-    const cells = (nbState && nbState.cells) || [];
     let row = null;
     nodes.forEach(({ id, el }, j) => {
       const c = cells.find(x => x.id === id);
@@ -207,6 +246,7 @@
         row.appendChild(el); body.appendChild(row);
       } else { row = null; body.appendChild(el); }
     });
+    _syncTitle(slide, sld, nodes[0] && nodes[0].id === sld.ids[0] ? nodes[0].el : null);
     _applySplit(slide);
     return slide;
   }
@@ -241,13 +281,16 @@
     const stage = document.getElementById('deckstage');
     const old = stage && stage.querySelector('.deck-slide');
     if (old) old.querySelectorAll('video, audio').forEach(m => { m._deckPlayed = false; try { m.pause(); } catch (e) {} });
+    if (old) _restoreTitle(old);
     for (const r of D.restore) {
       r.el.classList.remove('slide-split', 'step', 'deck-cellstep', 'on', 'current');
       delete r.el.dataset.step;
       r.el.style.removeProperty('view-transition-name');
       r.el.querySelectorAll('[style*="view-transition-name"]').forEach(n => n.style.removeProperty('view-transition-name'));
       r.el.querySelectorAll('.deck-ctl-hidden').forEach(n => n.classList.remove('deck-ctl-hidden'));
-      _fitTargets(r.el).forEach(n => n.style.removeProperty('max-width'));
+      r.el.querySelectorAll('[style*="--fitw"]').forEach(n => n.style.removeProperty('--fitw'));
+      r.el.querySelectorAll('[style*="--natw"]').forEach(n => n.style.removeProperty('--natw'));
+      r.el.querySelectorAll('[style*="--fitk"]').forEach(n => { n.style.removeProperty('--fitk'); n.style.removeProperty('--fith'); });
       r.el.querySelectorAll('[data-deck-title]').forEach(m => { m.title = m.dataset.deckTitle; delete m.dataset.deckTitle; });
       _restoreCellCharts(r.el);
       if (r.slot.isConnected) r.slot.appendChild(r.el);
@@ -268,8 +311,9 @@
       requestAnimationFrame(() => {
         pending = false;
         if (!D.open || !slide.isConnected) return;
+        _syncTitle(slide, D.slides[D.idx], document.getElementById('cell-' + D.slides[D.idx].ids[0]));
         _collectSteps(slide, D.slides[D.idx], true);
-            _relayout(slide);
+        _relayout(slide);
       });
     });
     D.mo.observe(body, { childList: true, subtree: true });
@@ -563,26 +607,31 @@
   }
 
   // ── Fit ─────────────────────────────────────────────────────────────────────
+  // The charts of a cell: those of its output (`window.charts`), then the charts of the `{{ }}`
+  // values of its markdown, which live on their `.ichart` nodes.
   function _cellCharts(el) {
-    return (window.charts && window.charts[el.id.replace(/^cell-/, '')]) || [];
+    const own = (window.charts && window.charts[el.id.replace(/^cell-/, '')]) || [];
+    const inline = Array.from(el.querySelectorAll('.md .ichart'), e => e.__inst).filter(Boolean);
+    return inline.length ? own.concat(inline) : own;
   }
   // A chart's natural size is its size in the notebook, recorded while the notebook is on screen: once
   // presenting, the notebook is hidden and a chart measured there has no real width. A chart first
   // seen on a slide (a cell re-ran while it was up) takes its size there, unless that is degenerate.
-  const _natural = new WeakMap();   // chart instance → [w, h]
+  // Keyed by element: a palette change draws a new chart into the same element.
+  const _natural = new WeakMap();   // chart element → [w, h]
   // The notebook's own inline sizing of a chart element, saved before the deck first changes it. Keyed
   // by element: a cell that re-runs may draw a new chart into the same element.
   const _origStyle = new WeakMap(); // chart element → [inline width, inline height]
   function _recordNatural(inst) {
     const w = inst.getWidth(), h = inst.getHeight();
-    _natural.set(inst, (w >= 240 && h >= 120) ? [w, h] : [900, 450]);
+    _natural.set(inst.getDom(), (w >= 240 && h >= 120) ? [w, h] : [900, 450]);
   }
   function _slideCharts() {
     const out = [];
     for (const r of D.restore) for (const inst of _cellCharts(r.el)) {
       const dom = inst.getDom && inst.getDom(); if (!dom || !dom.isConnected) continue;
-      if (!_natural.has(inst)) _recordNatural(inst);
-      const [natW, natH] = _natural.get(inst);
+      if (!_natural.has(dom)) _recordNatural(inst);
+      const [natW, natH] = _natural.get(dom);
       out.push({ inst, dom, natW, natH });
     }
     return out;
@@ -597,7 +646,11 @@
   }
   function _presentOpts(spec, u) {
     const px = n => Math.round(n * u);
-    const font = getComputedStyle(document.querySelector('.deck') || document.body).getPropertyValue('--deck-font').trim();
+    // Family names in single quotes: the computed value has double quotes, and the SVG renderer of an
+    // export writes the stack into a double-quoted `style="…"` attribute without escaping (as core.js
+    // `_slateEchartsThemeFrom` does for the theme font).
+    const font = getComputedStyle(document.querySelector('.deck') || document.body).getPropertyValue('--deck-font').trim()
+      .replace(/"/g, "'");
     const axes = (a, vertical) => (Array.isArray(a) ? a : [a || {}]).map(ax => ({
       axisLabel: { fontSize: px(20), margin: px(12) },
       // A y-axis name sits above the axis, centred on it, and `containLabel` leaves no room for it:
@@ -625,6 +678,26 @@
     if (!spec.yAxis) delete opt.yAxis;
     return opt;
   }
+  // The slide styling of a chart at `--u` 1, where 1 px is 1 u: the chart picture of a slides export
+  // (core.js `_renderInterpChartSvg`). The deck element holds `--deck-font`, so it is built first: a
+  // tab that has not shown the deck has none, and its export would take the page font.
+  window._deckChartOpts = spec => { _buildDeckDom(); return _presentOpts(spec, 1); };
+  // The chart of the code cell `cellId` as SVG for a slides export: the size and the slide styling
+  // that the deck gives it at figure scale 1 (`_fitBody`). That is its natural size scaled to fill
+  // `width` px, the width of its column, and at most `height` px, the figure cap. '' when the cell
+  // has no chart on this page. The export checks that this function exists, so a tab that loaded an
+  // older page is told apart from a tab with no chart.
+  window._renderSlideChartSvg = function (cellId, themeName, width, height) {
+    const cells = ((window.__slateState || window.nbState || {}).cells) || [];
+    const cell = cells.find(c => c.id === cellId);
+    const spec = cell && cell.echarts && cell.echarts[0];
+    const inst = window.charts && window.charts[cellId] && window.charts[cellId][0];
+    if (!spec || !inst) return '';
+    if (!_natural.has(inst.getDom())) _recordNatural(inst);
+    const [natW, natH] = _natural.get(inst.getDom());
+    const k = Math.min(width / natW, height / natH);
+    return _chartSvg(spec, themeName, natW * k, natH * k, window._deckChartOpts(spec));
+  };
   // Plain-object deep merge (arrays merge by index), for laying slide styling over a chart's option.
   function _merge(a, b) {
     if (Array.isArray(b)) {
@@ -640,79 +713,143 @@
   }
   // A chart mid-morph is left alone: any other update to it ends the animation where it stands.
   function _morphing(inst) { return inst.__morphUntil && performance.now() < inst.__morphUntil; }
+  // Box a chart at `w` × `h`; `_fitBody` draws it at its final size once the search ends.
   function _sizeChart(c, w, h) {
     if (_morphing(c.inst)) return;
     w = Math.max(80, Math.round(w)); h = Math.max(60, Math.round(h));
     if (!_origStyle.has(c.dom)) _origStyle.set(c.dom, [c.dom.style.width, c.dom.style.height]);
-    if (c.dom.style.width === w + 'px' && c.dom.style.height === h + 'px') return;
     c.dom.style.width = w + 'px'; c.dom.style.height = h + 'px';
-    try { c.inst.resize({ width: w, height: h }); } catch (e) {}
   }
-  // Size the canvas to the stage, then fit the content to the canvas: charts take the width they are
-  // given (keeping their aspect), and give up height first when the slide overflows; text shrinks
-  // only after that, and below a legible floor the body scrolls instead.
+  // Size the canvas to the stage, then fit the content to the canvas (`_fitBody`). Below the text
+  // floor the body scrolls.
   function _fit() {
     const stage = document.getElementById('deckstage');
     const slide = stage && stage.querySelector('.deck-slide');
     if (!slide) return;
     _sizeCanvas(slide, stage.clientWidth, stage.clientHeight);
     const body = slide.querySelector('.slide-body');
-    body.style.setProperty('--shrink', 1);
+    slide.style.setProperty('--shrink', 1);
     body.classList.remove('scroll');
     const charts = _slideCharts();
     const u = parseFloat(slide.style.getPropertyValue('--u')) || 1;
     for (const c of charts) { _presentChart(c.inst, u); _ghostStart(c.inst); }
-    const availH = body.clientHeight;
-    for (const c of charts) {
-      const host = c.dom.parentElement;
-      const hw = (host && host.clientWidth) || c.natW;
-      const k = Math.min(hw / c.natW, (availH * 0.82) / c.natH);
-      _sizeChart(c, c.natW * k, c.natH * k);
-    }
-    let over = body.scrollHeight - body.clientHeight;
-    if (over > 1 && charts.length) {
-      const tot = charts.reduce((a, c) => a + c.dom.clientHeight, 0);
-      const k = Math.max(0.5, 1 - over / Math.max(1, tot));
-      for (const c of charts) _sizeChart(c, c.dom.clientWidth * k, c.dom.clientHeight * k);
-      over = body.scrollHeight - body.clientHeight;
-    }
-    over = _fitFigures(body, over);
     _fitMath(body);
-    if (over > 1 && _shrinkText(body)) body.classList.add('scroll');
+    if (_fitBody(body, charts)) body.classList.add('scroll');
   }
-  // What gives up height on a slide the way a chart does: slide figures (`slide_figure`), and the images
-  // and videos of markdown and outputs. Each keeps its aspect, so a narrower box is a shorter one.
-  const _FIT_SEL = '.slidefig, .md img, .md video, .output img';
-  const _fitTargets = (root) => [...root.querySelectorAll(_FIT_SEL)]
-    .filter(n => n.matches('.slidefig') || !n.parentElement.closest('.slidefig'));
-  // Returns what still overflows. An image too small to matter (an icon in a line of text) keeps its size.
-  function _fitFigures(body, over) {
-    let figs = _fitTargets(body);
-    if (!figs.length) return over;
-    figs.forEach(f => f.style.removeProperty('max-width'));
-    figs = figs.filter(f => f.clientHeight > body.clientHeight * 0.1);
-    if (!figs.length) return over;
-    over = body.scrollHeight - body.clientHeight;
-    for (let pass = 0; pass < 3 && over > 1; pass++) {
-      const before = over;
-      const prev = figs.map(f => f.style.getPropertyValue('max-width'));
-      const tot = figs.reduce((a, f) => a + f.clientHeight, 0);
-      const k = Math.max(0.6, 1 - over / Math.max(1, tot));
-      for (const f of figs) f.style.setProperty('max-width', (f.clientWidth * k) + 'px', 'important');
-      over = body.scrollHeight - body.clientHeight;
-      // A figure beside a taller column of text does not set the slide's height: shrinking it gains
-      // nothing, so it keeps its size and the text gives way instead.
-      if (over > before - 1) {
-        figs.forEach((f, i) => prev[i] ? f.style.setProperty('max-width', prev[i], 'important') : f.style.removeProperty('max-width'));
-        over = body.scrollHeight - body.clientHeight;
-        break;
+  // The fit parameters of a slide, from the custom properties of the slide (`_fitSettings`). `textFloor`
+  // and `figCap` are the deck settings `fit.text-floor` and `fit.figure-cap`; `figFloor` and `mathFloor`
+  // are fixed (deck_settings.jl `_FIT_FIG_FLOOR`, `_FIT_MATH_FLOOR`). The PDF deck reads the same
+  // numbers. `figCap` is a share of the slide height; `_sizeCanvas` writes it to `--figcap` for
+  // notebook.css.
+  const FIT = { textFloor: NaN, figFloor: NaN, figCap: NaN, mathFloor: NaN };
+  function _fitSettings(slide) {
+    const cs = getComputedStyle(slide);
+    FIT.textFloor = parseFloat(cs.getPropertyValue('--deck-fit-text-floor'));
+    FIT.figFloor = parseFloat(cs.getPropertyValue('--deck-fit-figure-floor'));
+    FIT.figCap = parseFloat(cs.getPropertyValue('--deck-fit-figure-cap'));
+    FIT.mathFloor = parseFloat(cs.getPropertyValue('--deck-fit-math-floor'));
+  }
+  // The fit search, the same as the PDF deck's `fit`. `over(s, f)` lays the slide out at text scale
+  // `s` and figure scale `f` (all figures share it) and returns how far it overflows, in px.
+  // 1. Try `s = 1`, `f = 1`.
+  // 2. Bisect `s` over [textFloor, 1] in 6 steps, each at `f = (1 + s) / 2`: the figures give up
+  //    height at half the rate of the text.
+  // 3. At that `s`, take the largest `f` in [(1 + s) / 2, 1].
+  // 4. When the slide does not fit at the text floor, keep the floor and take `f` down to figFloor.
+  //    When it does not fit there either, it is at the floor (`atFloor`). Its figures keep `f = 1` if
+  //    a smaller `f` gains no height (a figure beside a taller column of text).
+  function _fitSearch(over) {
+    const fits = (s, f) => over(s, f) <= 1, tie = s => (1 + s) / 2;
+    const bestF = (s, lo) => {
+      if (fits(s, 1)) return 1;
+      let a = lo, b = 1;
+      for (let i = 0; i < 6; i++) { const m = (a + b) / 2; if (fits(s, m)) a = m; else b = m; }
+      return a;
+    };
+    if (fits(1, 1)) return { s: 1, f: 1, atFloor: false };
+    let lo = FIT.textFloor, hi = 1;
+    if (!fits(lo, tie(lo))) {
+      const f = bestF(lo, FIT.figFloor);
+      if (fits(lo, f)) return { s: lo, f, atFloor: false };
+      return { s: lo, f: over(lo, f) < over(lo, 1) - 1 ? f : 1, atFloor: true };
+    }
+    for (let i = 0; i < 6; i++) { const m = (lo + hi) / 2; if (fits(m, tie(m))) lo = m; else hi = m; }
+    return { s: lo, f: bestF(lo, tie(lo)), atFloor: false };
+  }
+  // A markdown picture with a size of its own (a PNG, an SVG with an absolute `width` or `height`) is
+  // as many slide units wide as it has CSS px, as in the slides PDF (export_typst.jl `natural-w`), so it
+  // takes the same share of the slide at each window size. `--natw` holds that width and notebook.css
+  // draws the picture at `--natw` × `--u`. Only the layout tells the two kinds of SVG apart: with no
+  // size rule, a picture with a size of its own is `naturalWidth` wide, and an SVG with only a
+  // `viewBox` fills its column (its `naturalWidth` comes from a default height of 150 px). A picture with a
+  // `{width=…}` or `{height=…}` of the author keeps it. The `--fitw` of the last fit caps the width with
+  // `!important`, so it goes before the probe; the fit pass sets it again.
+  function _markNatural(img) {
+    img.style.removeProperty('--natw');
+    img.style.removeProperty('--fitw');
+    if (img.tagName !== 'IMG' || !img.naturalWidth || img.style.width || img.style.height) return;
+    const s = img.style, keep = s.cssText;
+    s.width = 'auto'; s.height = 'auto'; s.maxWidth = 'none'; s.maxHeight = 'none';
+    const w = img.offsetWidth;
+    s.cssText = keep;
+    if (Math.abs(w - img.naturalWidth) < 0.5) s.setProperty('--natw', img.naturalWidth);
+  }
+  // Fit a slide body: set the text scale (`--shrink`) and the figure scale of its pictures (slide
+  // figures, image outputs, markdown images, the chart snapshots of a preview), of its HTML figures
+  // and of its `charts`. At figure scale `f` a figure is `f` of the size that fills its column, capped
+  // at `FIT.figCap` of the slide height; a picture keeps its aspect, so `--fitw` (notebook.css) caps
+  // its width. True when the slide is at the floor.
+  // An HTML figure is an HTML output that draws an SVG or a canvas and holds no table (a Plotly plot,
+  // a widget). Its size is its own, so it gets `--fitk`: notebook.css scales it, text included, as
+  // the slides PDF scales the picture of its figure hook. A transform keeps the layout synchronous,
+  // so the search measures each step, and the plot does not redraw: its hover and zoom map the
+  // pointer through the transform.
+  function _fitBody(body, charts) {
+    const slide = body.parentNode;
+    _fitSettings(slide);
+    const capH = FIT.figCap * slide.clientHeight;
+    const figs = [...body.querySelectorAll('.slidefig, :is(.output, .md, .snap) :is(img, video)')]
+      .filter(e => !e.closest('.slidefig > *') && getComputedStyle(e).position !== 'absolute');
+    const htmls = [...body.querySelectorAll('.output .disp.html:has(svg, canvas):not(:has(table))')]
+      .filter(e => !e.closest('.slidefig') && getComputedStyle(e).position !== 'absolute');
+    figs.forEach(e => e.closest('.md') && _markNatural(e));
+    const over = (s, f) => {
+      slide.style.setProperty('--shrink', s);
+      figs.forEach(e => e.style.removeProperty('--fitw'));
+      htmls.forEach(e => e.style.removeProperty('--fitk'));
+      for (const c of charts) {
+        const hw = (c.dom.parentElement && c.dom.parentElement.clientWidth) || c.natW;
+        const k = f * Math.min(hw / c.natW, capH / c.natH);
+        _sizeChart(c, c.natW * k, c.natH * k);
+      }
+      // The full width of a picture is the width it draws at: an image that the figure cap limits
+      // is the cap height times its aspect wide. Chrome gives an image that both `max-width: 100%`
+      // and `max-height` limit the full column width and stretches it, so such an image gets
+      // `--fitw` at `f = 1` too. The slides PDF sizes a picture the same way (`drawfig`).
+      const full = figs.map(e => e.tagName === 'IMG' && e.naturalHeight && e.clientHeight
+        ? Math.min(e.clientWidth, e.clientHeight * e.naturalWidth / e.naturalHeight) : e.clientWidth);
+      figs.forEach((e, i) => { if (f < 1 || full[i] < e.clientWidth - 0.5) e.style.setProperty('--fitw', full[i] * f + 'px'); });
+      const nat = htmls.map(e => [e.scrollWidth, e.offsetHeight, e.clientWidth]);
+      htmls.forEach((e, i) => {
+        const [w, h, hw] = nat[i], k = f * Math.min(1, capH / h, hw / w);
+        if (h && k < 0.999) { e.style.setProperty('--fitk', k); e.style.setProperty('--fith', h + 'px'); }
+      });
+      return body.scrollHeight - body.clientHeight;
+    };
+    const r = _fitSearch(over);
+    over(r.s, r.f);
+    for (const c of charts) {
+      const w = parseFloat(c.dom.style.width), h = parseFloat(c.dom.style.height);
+      if (!_morphing(c.inst) && (c.inst.getWidth() !== w || c.inst.getHeight() !== h)) {
+        try { c.inst.resize({ width: w, height: h }); } catch (e) {}
       }
     }
-    return over;
+    return r.atFloor;
   }
   // Display math does not wrap, so an equation wider than the slide would run off its edge: set it
-  // smaller until it fits. The equations of a `::: derive` block share one size, so the sequence does
-  // not change scale as it transforms.
+  // smaller until it fits, down to `FIT.mathFloor`. The size is in `em`, so it follows `--shrink`. The
+  // equations of a `::: derive` block share one size, so the sequence does not change scale as it
+  // transforms.
   function _fitMath(body) {
     const cs = getComputedStyle(body);
     const avail = body.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
@@ -734,26 +871,20 @@
         const room = row ? row.getBoundingClientRect().width : avail;
         if (need > room && room > 0) f = Math.min(f, room / need);
       }
-      if (f < 1) for (const k of ks) k.style.fontSize = (parseFloat(getComputedStyle(k).fontSize) * Math.max(0.4, f * 0.98)) + 'px';
+      if (f < 1) for (const k of ks) {
+        const em = parseFloat(getComputedStyle(k).fontSize) / parseFloat(getComputedStyle(k.parentNode).fontSize);
+        k.style.fontSize = (em * Math.max(FIT.mathFloor, f * 0.98)) + 'em';
+      }
     }
   }
   function _sizeCanvas(slide, vw, vh) {
     const [W, H] = _canvasSize();
+    _fitSettings(slide);
     const s = Math.min(vw / W, vh / H);
     slide.style.width = Math.round(W * s) + 'px';
     slide.style.height = Math.round(H * s) + 'px';
     slide.style.setProperty('--u', s + 'px');
-  }
-  // Scale the body text down until it fits, to a legible floor. True when it still overflows.
-  function _shrinkText(body) {
-    let shrink = 1, over = body.scrollHeight - body.clientHeight;
-    for (let pass = 0; pass < 3 && over > 1; pass++) {
-      shrink = Math.max(0.62, shrink * body.clientHeight / body.scrollHeight);
-      body.style.setProperty('--shrink', shrink);
-      over = body.scrollHeight - body.clientHeight;
-      if (shrink <= 0.62) break;
-    }
-    return over > 1;
+    slide.style.setProperty('--figcap', FIT.figCap * H * s + 'px');
   }
   function _relayout(slide) {
     slide = slide || document.querySelector('#deckstage .deck-slide');
@@ -1249,6 +1380,9 @@
     deck.style.display = '';
     deck.dataset.style = _deckStyle();
     _mountSlide(D.idx);
+    if (window._syncChartPalette) window._syncChartPalette();   // the charts take the deck's figure palette
+    // The deck font can come in after the first fit (`font-display: swap`): fit again once it is in.
+    document.fonts.ready.then(() => { if (D.open) _relayout(); });
     _emit('enter');
     _broadcast();
   }
@@ -1271,15 +1405,16 @@
     if (D.laser) deckLaser();
     if (D.draw) deckDraw();
     document.body.classList.remove('presenting');
+    if (window._syncChartPalette) window._syncChartPalette();   // the charts go back to the UI theme
     const deck = document.getElementById('deck');
     if (deck) { deck.style.display = 'none'; deck.classList.remove('black-on'); }
     if (D.fs && document.exitFullscreen) { try { document.exitFullscreen(); } catch (e) {} D.fs = false; }
     if (window.typesetSoon) try { typesetSoon(document.getElementById('nb'), '__all__'); } catch (e) {}
     // `auto`, not a bare resize(): a chart the deck sized explicitly keeps that size until told to
-    // measure its container again.
-    requestAnimationFrame(() => Object.values(window.charts || {}).flat().forEach(inst => {
-      try { inst.resize({ width: 'auto', height: 'auto' }); } catch (e) {}
-    }));
+    // measure its container again. The inline charts of markdown (`.ichart`) too.
+    requestAnimationFrame(() => Object.values(window.charts || {}).flat()
+      .concat(Array.from(document.querySelectorAll('#nb .ichart'), e => e.__inst).filter(Boolean))
+      .forEach(inst => { try { inst.resize({ width: 'auto', height: 'auto' }); } catch (e) {} }));
   }
   function slideToggleCode() {
     D.showCode = !D.showCode;
@@ -1488,20 +1623,24 @@
       for (const c of dv.children) { const it = items.find(x => x.el === c); if (it && it.idx <= step) cur = c; }
       for (const c of dv.children) c.classList.toggle('derive-cur', c === cur);
     }
-    // The same fitting and lighting as the deck, so the preview is what the audience sees.
+    // The same fitting and lighting as the deck, so the preview is what the audience sees. The host
+    // keeps the slide number and whether the slide is at the fit floor: the hub reads both from a
+    // deck print for its fit report (server_deckshot.jl `deck_pdf_report`).
     _lightTerms(slide.querySelector('.slide-body'));
+    host.dataset.slide = i + 1;
     _fitPreview(slide);
     return total;
   }
-  // Fit a drawn preview to its canvas, the way the deck fits a slide. Call it again when the images of
-  // the slide have loaded: the copy of an image has no size when it is drawn, so the first fit sees a
-  // slide that is shorter than it will be.
+  // Fit a drawn preview to its canvas, the way the deck fits a slide, and mark its host when the slide
+  // is at the fit floor. Call it again when the images of the slide have loaded: the copy of an image
+  // has no size when it is drawn, so the first fit sees a slide that is shorter than it will be.
   function _fitPreview(slide) {
     const body = slide.querySelector('.slide-body');
-    body.style.setProperty('--shrink', 1);
-    _fitFigures(body, body.scrollHeight - body.clientHeight);
+    slide.style.setProperty('--shrink', 1);
+    _fitSettings(slide);
     _fitMath(body);
-    _shrinkText(body);
+    const host = slide.parentNode;
+    if (_fitBody(body, [])) host.dataset.atFloor = '1'; else delete host.dataset.atFloor;
   }
   // Fit every slide drawn into `root` again.
   function _refitPreviews(root) {
@@ -1608,7 +1747,7 @@
     whenLoaded(grid, () => { _refitPreviews(grid); done(); });
   }
   // The deck one page per slide at the slide's own size (`--u: 1px`), for the hub's PDF of the deck
-  // as presented (server_deckshot.jl `deck_pdf`). Each slide is at its last step, or with `&steps=all`
+  // as presented (server_deckshot.jl `deck_pdf_report`). Each slide is at its last step, or with `&steps=all`
   // on a page for every step from its first, marked by a row of step dots.
   function _printDeck(done, whenLoaded) {
     _stillCharts().then(() => _drawPrint(done, whenLoaded));
@@ -1740,6 +1879,11 @@
   // `&render=1` is the video renderer's mode (server_deckshot.jl `deck_render`): the controls are
   // hidden, but transitions run, since they are what it records.
   const DECK_AT = new URLSearchParams(location.search).get('deck');
+  // A deck page (the open deck, a capture, the sheet, the print, the presenter window) draws its
+  // charts in the deck's figure palette (core.js `_syncChartPalette`). The state can come in before
+  // this file runs, so the palette is synced here too.
+  window._onDeck = () => D.open || !!DECK_AT || IS_PRESENTER;
+  if (window._syncChartPalette) window._syncChartPalette();
   if (DECK_AT && !IS_PRESENTER) {
     const q = new URLSearchParams(location.search);
     if (q.get('shot') === '1') document.documentElement.classList.add('deck-shot');
