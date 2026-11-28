@@ -12,7 +12,7 @@ include("slides_helpers.jl")
         b = only(NS.slide_layout(_mknb(src))).blocks
         @test [x.index for x in b] == 1:8
         @test [x.kind for x in b] == ["prose", "prose", "key-message", "prose", "prose", "prose", "table", "code"]
-        @test [x.divcolumn for x in b] == [0, 0, 0, 1, 1, 2, 0, 0]
+        @test [x.path for x in b] == [[], [], [], [(1, 1)], [(1, 1)], [(1, 2)], [], []]
         @test all(x -> x.cell == "a" && x.frag == 1 && x.row == 1 && x.page == 1, b)
         @test occursin("A key message", b[3].src)
         inpage(q) = q.x >= 0 && q.y >= 0 && q.x + q.w <= 1920 && q.y + q.h <= 1080

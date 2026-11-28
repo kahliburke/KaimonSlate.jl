@@ -154,7 +154,7 @@ include("slides_helpers.jl")
             @test occursin("kept text", md) && !occursin(":::", md)
             # The `width` of a column: a bare number is a percentage, as in the live deck. A column with
             # no `width` takes its share of the rest.
-            @test NS._column_width_typst("min-width=50%") == "none" && NS._column_width_typst(".column width=30") == "30%"
+            @test NS._column_width_typst(Dict("min-width" => "50%")) == "none" && NS._column_width_typst(Dict("width" => "30")) == "30%"
             # The columns start where the widths say: on a 16:9 page 1 u is 720 pt / 1920, the margins
             # are the 120 u of the live deck plus the 16 u padding of a markdown cell, and the gutter is
             # the deck setting `columns.gap`. A row of cells has the gutter `columns.row-gap`, and each

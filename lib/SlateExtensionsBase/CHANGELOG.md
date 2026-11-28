@@ -42,6 +42,8 @@ Two things to know about the published GitHub releases for this package:
   field with the name, label, extension and MIME types of each exporter. A video or audio type in
   `figure_mimes` asks for the video and audio files of markdown: each one is a figure with the bytes of
   the file as its form.
+  The deck value also has the grid cells of each slide and, for each block, its `path` among the groups
+  (`:::: columns` and `:::: grid`).
 
 ## [0.11.3] - 2026-11-05
 

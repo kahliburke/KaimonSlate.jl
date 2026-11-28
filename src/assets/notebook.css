@@ -3432,6 +3432,22 @@ html.deck-print-mode, html.deck-print-mode body { background: var(--deck-print-u
 .deck-slide .md .columns > .column { flex: 1 1 0; min-width: 0; }
 #nb .md .columns { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
 #nb .md .columns > .column { flex: 1 1 240px; min-width: 0; }
+/* `:::: grid` (render.jl `_style_groups!`): the tracks, the gap of one group, the paint, the alignment
+   and the text size of a grid cell are inline. On the deck the gap is `grid.gap` by default, a grid
+   cell with a fill has the pad `grid.pad`, and a grid has the space of a paragraph below it, as in the
+   slides PDF. Content of a grid that is in no grid cell does not show (the render warns). */
+.md .deck-grid { display: grid; gap: 24px; }
+.md .deck-grid > :not(.deck-grid-cell) { display: none; }
+.md .deck-grid-cell { min-width: 0; }
+.deck-slide .md .deck-grid { gap: var(--deck-grid-gap); margin-bottom: var(--deck-text-paragraph-after); }
+.md .deck-grid-cell > :first-child,
+.md .deck-grid-cell > :is(slate-key-message, slate-caption, slate-admonition, slate-figure, slate-table):first-child > :first-child { margin-top: 0; }
+.md .deck-grid-cell > :last-child,
+.md .deck-grid-cell > :is(slate-key-message, slate-caption, slate-admonition, slate-figure, slate-table):last-child > :last-child { margin-bottom: 0; }
+.deck-slide .md .deck-grid-cell.filled { padding: var(--deck-grid-pad); }
+/* A group with a warning of the render (`data-warn`, also its tooltip) has an outline on the notebook
+   page. */
+#nb .md [data-warn] { outline: 2px dashed var(--amber, #d6a340); outline-offset: 3px; }
 #nb .md .pause { border-top: 1px dashed var(--border); margin: 6px 0; opacity: .6; }
 /* Build blocks are invisible in prose; a faint edge shows the author where a slide's steps are. */
 #nb .md .step, #nb .md .incremental { box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent) 40%, transparent);

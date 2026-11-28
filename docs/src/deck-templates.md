@@ -318,3 +318,11 @@ A slide has `"layout"`, `"title"`, `"notes"`, `"transition"`, `"auto"`, `"region
 A video or audio type in `figure_mimes` asks for the video and audio files of markdown. A clip such as `![a clip](clip.mp4)` is then a figure block with one form, the bytes of the file.
 
 The docstring of [`register_exporter!`](@ref) has the full schema.
+
+## Grid additions
+
+A `:::: grid` group adds two things to the deck value. Each slide has a list `"cells"` with one `Dict` for each grid cell. A grid cell has the keys `"path"`, `"align"`, and `"valign"`. `"box"` is the whole grid cell with its pad, or `nothing`. `"fill"` is a hex string, or `nothing` for no fill.
+
+Each block has a `"path"`. It is a vector of `[group, container]` pairs, outermost first, one pair for each `:::: columns` or `:::: grid` around the block. Both numbers start at 1. A block is in a grid cell when its path starts with the path of the cell.
+
+The deck settings have the group `[grid]`. `gap` is the gap between the tracks and between the rows. When no layer sets it, it is `columns.gap`. `pad` is the space inside a grid cell that has a fill. A template can set `grid` with no warning, because `grid` is not a base group.

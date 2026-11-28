@@ -40,6 +40,10 @@ were written when they went out. They are marked.
   can return `(bytes, warnings)`. The hub checks the name, extension, and MIME types, and refuses a file over 256 MiB.
   A markdown video or audio file reaches `f` as a figure block when `figure_mimes` lists its type. The deck value has the merged deck
   settings, and the marks of the layout source gain the line height `lh` of each block and region.
+- A `:::: grid` group: a CSS grid live and a Typst `grid` in the slides PDF, from the same markdown. It takes `columns` and `gap`;
+  each `::: cell` takes `fill`, `align`, `valign`, and `size`. Grids nest. The settings group `[grid]` has `gap` and `pad`.
+  A bad value shows an outline with a tooltip and an export warning. The notebook page and HTML export show the columns with no
+  fill. The exporter deck value gets `"cells"` and a block `"path"`.
 
 ### Changed
 
@@ -83,6 +87,7 @@ were written when they went out. They are marked.
 - The PDF title slide has the live sizes: title 0.94 em (was 2.4), dim subtitle at its heading size, byline at body size. The live deck centres them.
 - The PDF deck draws every line of a `title` cell on the title slide. A `center` slide body is as wide as its widest content.
 - A markdown video or audio file alone in a paragraph has the live box in the PDF deck, with a placeholder. Audio is 300 × 54 u.
+- Both decks find `:::: columns` and `:::: grid` in one CommonMark parse. A fence that does not close reads the same, and `width=33.3` is 33.3 %.
 
 ### Fixed
 

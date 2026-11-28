@@ -248,10 +248,11 @@ function _stored_figs_warning(cells::Vector{String})
 end
 
 # The width of each `{{ }}` value of the markdown `src` (numbered from `ib + 1`) in a column `w` px wide,
-# into `out`. A `:::: columns` group shares the width among its columns (`_column_widths`). Returns the
-# number of the last value.
-function _interp_widths!(out, cid::AbstractString, src::AbstractString, ib::Integer, w::Real, gap::Real)
-    for p in _split_columns(src)
+# into `out`. A group shares the width among its containers (`_group_widths`). `gaps` holds the deck
+# settings `columns` (the gap of a `:::: columns` group), `grid` (the gap of a grid) and `pad` (the pad
+# of a grid cell with a fill), in px. Returns the number of the last value.
+function _interp_widths!(out, cid::AbstractString, src::AbstractString, ib::Integer, w::Real, gaps)
+    for p in _split_groups(src)
         if p isa AbstractString
             n = _md_interp_count(p)
             for g in ib+1:ib+n
@@ -259,12 +260,28 @@ function _interp_widths!(out, cid::AbstractString, src::AbstractString, ib::Inte
             end
             ib += n
         else
+            ws = _group_widths(p, w, gaps)
             for (j, col) in enumerate(p.cols)
-                ib = _interp_widths!(out, cid, col, ib, _column_widths(p.widths, w, gap)[j], gap)
+                ib = _interp_widths!(out, cid, col, ib, ws[j], gaps)
             end
         end
     end
     return ib
+end
+
+# The width of each container of the group `p` in a column `w` wide, as `slidecols` and `slidegrid`
+# draw them. A grid cell `j` is in track `(j - 1) mod n + 1`. The `fr` tracks share what the `u` tracks
+# and the gaps leave, and a grid cell with a fill loses its pad on each side.
+function _group_widths(p, w::Real, gaps)
+    p.kind === :columns && return _column_widths(p.widths, w, gaps.columns)
+    tracks = p.grid.tracks
+    n = length(tracks)
+    gap = something(p.grid.gap, gaps.grid)
+    fixed = sum((v for (k, v) in tracks if k === :u); init = 0.0)
+    frs = sum((v for (k, v) in tracks if k === :fr); init = 0.0)
+    free = max(w - fixed - (n - 1) * gap, 0.0)
+    tw = [k === :u ? v : free * v / frs for (k, v) in tracks]
+    return [max(tw[mod1(j, n)] - (c.fill === nothing ? 0.0 : 2 * gaps.pad), 0.0) for (j, c) in enumerate(p.cells)]
 end
 
 # The widths of the columns of a `:::: columns` group `w` wide, with `gap` between them, as `slidecols`
@@ -288,7 +305,8 @@ function _slide_figure_geometry(nb::LiveNotebook, ds, ratio::AbstractString, lev
     W, H = deck_canvas(ratio)
     t = notebook_deck_template(nb)
     body = something(t === nothing ? nothing : t.body_width, W - 2.0 * _DECK_PAD_X)
-    rowgap, gap = ds.values["columns"]["row-gap"].value, ds.values["columns"]["gap"].value
+    gaps = (columns = ds.values["columns"]["gap"].value, grid = ds.values["grid"]["gap"].value, pad = ds.values["grid"]["pad"].value)
+    rowgap = ds.values["columns"]["row-gap"].value
     width = Dict{Tuple{String,Int},Float64}()
     lock(nb.lock) do
         fm = report_frontmatter(nb.report)
@@ -299,7 +317,7 @@ function _slide_figure_geometry(nb::LiveNotebook, ds, ratio::AbstractString, lev
             cw = (body - (length(fs) - 1) * rowgap) / length(fs)
             for f in fs
                 c = bycell[f.cell]
-                is_prose(c.kind) ? _interp_widths!(width, c.id, something(f.src, c.source), f.interpbase, cw - 2 * _MDCELL_PAD_X, gap) :
+                is_prose(c.kind) ? _interp_widths!(width, c.id, something(f.src, c.source), f.interpbase, cw - 2 * _MDCELL_PAD_X, gaps) :
                                    (width[(c.id, 0)] = cw)
             end
         end
@@ -1059,6 +1077,28 @@ function _typst_preamble_slides(title::AbstractString; syntax::AbstractString = 
       let g = grid(columns: widths.map(w => if w == none { 1fr } else if shrink { w / 1% * 1fr } else { w }),
         column-gutter: gap, align: align, ..cols.pos())
       if row { context if RHYTHM.get() { block(above: 0em, below: 0em, g) } else { g } } else { g }
+    }
+    // A `:::: grid` group (`_print_slidegrid`): its tracks and its gap (the deck setting `grid.gap` by
+    // default) between the columns and between the rows, as the CSS grid of the live deck. `gridfill`
+    // reads the colour word of a grid cell: a palette name, else a colour role, else no paint. A grid
+    // cell with a fill has the pad `grid.pad`. `marks` are the marks of the cell (`cellmark`). The
+    // body is in a block, which the cell aligns as one: Typst puts a `place` at the start of a cell at
+    // the top of the cell, before the vertical alignment, so with no block the mark of the first block
+    // of a `middle` or `bottom` cell (`slate-mark`) would be at the top of the cell, not at its text.
+    #let slidegrid(columns: (1fr,), gap: settings.grid.gap, ..cells) = grid(columns: columns,
+      column-gutter: gap, row-gutter: gap, ..cells.pos())
+    #let gridfill(n) = settings.palette.at(n, default: settings.roles.at(n, default: none))
+    #let gridcell(fill: none, align: left + top, size: none, marks, body) = grid.cell(align: align,
+      fill: if fill == none { none } else { gridfill(fill) }, inset: if fill == none { 0 * u } else { settings.grid.pad },
+      { marks; block(width: 100%, if size == none { body } else { set text(size: size * 1em); body }) })
+    // The marks of a grid cell, with the marks on (see `slate-mark`): its top left and bottom right
+    // corners inside its pad, as `(kind: "gridcell", frag, path, end, pad, page, x, y)` in `u`.
+    #let cellmark(frag, path, filled: false) = if MARKS {
+      let corner(end) = context { let p = here().position()
+        [#metadata((kind: "gridcell", frag: frag, path: path, end: end, pad: if filled { settings.grid.pad / u } else { 0 },
+          page: p.page, x: p.x / u, y: p.y / u)) <slate>] }
+      place(top + left, corner(false))
+      place(bottom + right, corner(true))
     }
     // The body of a `center` slide, as wide as its widest content and centred, as the live deck
     // shrinks the body of a centre slide to its content (notebook.css `align-items: center`). So a
@@ -2893,59 +2933,66 @@ function _build_typst_project(nb::LiveNotebook; include_source::Bool = true,
     end
 end
 
-# Typst length of a `:::` column's `width` attribute, or "none" when it has none. A bare number is a
-# percentage, as in the live deck; `px` becomes points and `rem` becomes `em`.
-function _column_width_typst(attrs::AbstractString)
-    m = match(r"(?:^|[\s{.])width\s*=\s*\"?([0-9]+(?:\.[0-9]+)?|\.[0-9]+)(%|px|em|rem)?", attrs)
+# Typst length of the `width` attribute of a `::: column` (`d`: the attributes of its fence), or "none"
+# when it has none. A bare number is a percentage, as in the live deck; `px` becomes points and `rem`
+# becomes `em`.
+function _column_width_typst(d)
+    w = get(d, "width", nothing)
+    m = w === nothing ? nothing : match(r"^([0-9]+(?:\.[0-9]+)?|\.[0-9]+)(%|px|em|rem)?$", strip(String(w)))
     m === nothing && return "none"
     unit = something(m[2], "%")
     return string(m[1], unit == "px" ? "pt" : unit == "rem" ? "em" : unit)
 end
 
-# Split a markdown source at its `:::: columns` groups. The result holds the text between groups as
-# strings and each group as `(widths, cols)`: one Typst length or "none" and one markdown source per
-# column. Other fenced divs (`::: step`) stay in the text for `_strip_deck_markup`. A `columns` div
-# inside a column stays in that column's source, where the next pass splits it again.
-function _split_columns(src::AbstractString)
-    occursin("columns", src) || return Any[String(src)]
-    pieces = Any[]
-    text = String[]                                  # lines since the last group
-    stack = Symbol[]                                 # the open divs: :columns, :column or :other
-    widths = String[]; cols = Vector{String}[]       # the open columns group
-    infence = false
-    flush!() = (isempty(text) || push!(pieces, join(text, "\n")); empty!(text))
-    for ln in split(String(src), '\n'; keepempty = true)
-        incol = :column in stack
-        target = incol ? cols[end] : text
-        m = occursin(r"^\s*(```|~~~)", ln) ? (infence = !infence; nothing) : infence ? nothing : match(r"^\s*:{3,}\s*(.*?)\s*$", ln)
-        if m === nothing
-            (isempty(stack) || stack[end] !== :columns) && push!(target, ln)   # a group has no prose between its columns
-        elseif isempty(m[1])                                 # a closing fence
-            k = isempty(stack) ? :none : pop!(stack)
-            if k === :columns
-                push!(pieces, (widths = widths, cols = [join(c, "\n") for c in cols]))
-                widths = String[]; cols = Vector{String}[]
-            elseif k === :other || k === :none
-                push!(target, ln)
+# The groups of a markdown source (`ReportRender._md_groups`). A `:::: columns` group also has the
+# Typst width of each column in `widths`. Other fenced divs (`::: step`) stay in the text for
+# `_strip_deck_markup`.
+_split_groups(src::AbstractString; warns = String[]) =
+    Any[p isa AbstractString ? p :
+        merge(p, (; widths = p.kind === :columns ? String[_column_width_typst(m) for m in p.metas] : String[]))
+        for p in ReportRender._md_groups(src; warns)]
+
+# One `slidegrid` call for the grid group `p`: `body(j)` prints grid cell `j`, and `mark(j)` gives the
+# Typst text of its marks.
+function _print_slidegrid(body, mark, io::IO, p)
+    num = ReportRender._fmtnum
+    tracks = [k === :fr ? num(v) * "fr" : num(v) * " * u" for (k, v) in p.grid.tracks]
+    print(io, "#slidegrid(columns: (", join(tracks, ", "), ",),", p.grid.gap === nothing ? "" : " gap: $(num(p.grid.gap)) * u,", "\n")
+    for (j, c) in enumerate(p.cells)
+        print(io, "gridcell(align: ", c.align, " + ", c.valign == "middle" ? "horizon" : c.valign,
+              c.fill === nothing ? "" : ", fill: \"$(_typ_str(c.fill))\"", c.size === nothing ? "" : ", size: $(num(c.size))",
+              ")[", rstrip(mark(j)), "][\n")
+        body(j)
+        print(io, "],\n")
+    end
+    print(io, ")\n\n")
+end
+
+# The export warnings of the groups of cell `c` (`gw`: the warnings of `_split_groups`, `pieces` its
+# result): each warning of a group, and a fill word that the deck settings `ds` do not have, or that
+# paints a fixed colour under text that follows the Slate palette.
+function _group_warnings!(warnings, c, ds, gw, pieces)
+    warnings === nothing && return
+    ws = copy(gw)
+    pal, roles = ds.values["palette"], ds.values["roles"]
+    follows(v) = startswith(get(roles, v, v), "slate.")
+    for p in pieces
+        p isa AbstractString && continue
+        append!(ws, p.warns)
+        for cs in p.cells
+            (cs === nothing || cs.fill === nothing) && continue
+            f = cs.fill
+            if !haskey(pal, f) && !(f in _DECK_ROLES)
+                push!(ws, "`fill=\"$f\"` is not a palette name or a colour role of the deck settings, so the grid cell has no paint")
+            elseif !(!haskey(pal, f) && follows(roles[f])) && follows(roles["fg"])
+                push!(ws, "`fill=\"$f\"` is a fixed colour, but `roles.fg` follows the Slate palette, so the text can be hard to read on some palettes")
             end
-        else                                                 # an opening fence
-            kind = occursin(r"(?:^|[\s{.])columns(?=[\s}]|$)", m[1]) && !(:columns in stack) ? :columns :
-                   occursin(r"(?:^|[\s{.])column(?=[\s}]|$)", m[1]) && !isempty(stack) && stack[end] === :columns ? :column : :other
-            if kind === :columns
-                flush!()
-            elseif kind === :column
-                push!(widths, _column_width_typst(m[1])); push!(cols, String[])
-            else
-                push!(target, ln)
-            end
-            push!(stack, kind)
         end
     end
-    while !isempty(stack)                            # an unclosed group still prints
-        pop!(stack) === :columns && push!(pieces, (widths = widths, cols = [join(c, "\n") for c in cols]))
+    for w in unique(ws)
+        msg = "Cell $(c.id): $w."
+        msg in warnings || push!(warnings, msg)
     end
-    flush!()
-    return isempty(pieces) ? Any[String(src)] : pieces
 end
 
 # One `slidecols` call: `body(j)` prints the j-th column of the row. `gap` and `align` are Typst
@@ -2967,40 +3014,48 @@ end
 # `SlideFrag`'s `Union{String,Nothing}` field, and a `::SlideFrag` annotation would reject every caller
 # that builds one inline rather than pushing it through a `Vector{SlideFrag}`.
 # A markdown cell prints inside one `mdcell`, which gives it the padding of a live markdown cell;
-# `incell` is true for the parts of a cell that a `:::: columns` group splits.
+# `incell` is true for the parts of a cell that a group (`:::: columns`, `:::: grid`) splits.
 # Returns `true` when the markdown that it printed ends with a key message, an admonition or a table.
 # On the live deck such a block has no space below it at the end of its cell, so the cell is `tight`.
 # Each block of the fragment goes through `blk` (`_block_printer`): a markdown fragment is split into
 # its blocks (`ReportRender._md_split`), each in a file of its own, and each output of a code cell is
-# one block. `divcolumn` is the number of the `::: column` that holds the markdown, or 0. `figidx` is the
+# one block. `path` is the place of the markdown among the groups: for each group, outermost first, the
+# number of the group in its container and the number of the container in the group. `figidx` is the
 # `figure_index` of the notebook: the number of a caption and the target of a `[@fig:label]`.
-function _emit_slide_frag!(io::IO, dir, base, nb, frag::NamedTuple; theme, charttheme = "", override = false, show_source, include_params, citekeys = Set{String}(), figidx = figure_index(nb.report), outputs::AbstractString = "all", sizes = nothing, warnings = nothing, compfigs::_CompFigs = _NO_COMPFIGS, incell::Bool = false, blk = _plain_block, divcolumn::Integer = 0)
+function _emit_slide_frag!(io::IO, dir, base, nb, frag::NamedTuple; theme, charttheme = "", override = false, show_source, include_params, citekeys = Set{String}(), figidx = figure_index(nb.report), outputs::AbstractString = "all", sizes = nothing, warnings = nothing, compfigs::_CompFigs = _NO_COMPFIGS, incell::Bool = false, blk = _plain_block, path::Vector{Tuple{Int,Int}} = Tuple{Int,Int}[])
     c, srcoverride = frag.cell, frag.src     # `frag.src` is a per-frag SOURCE override (String/nothing), NOT the themed-render Bool `override`
     if is_prose(c.kind) && !incell
         cio = IOBuffer()
         tight = _emit_slide_frag!(cio, dir, base, nb, frag; theme, charttheme, override, show_source, include_params, citekeys, figidx,
-                                  outputs, sizes, warnings, compfigs, blk, divcolumn, incell = true)
+                                  outputs, sizes, warnings, compfigs, blk, path, incell = true)
         position(cio) == 0 || print(io, tight ? "#mdcell(tight: true)[\n" : "#mdcell[\n", String(take!(cio)), "]\n\n")
         return false
     end
     if is_prose(c.kind)
         src = srcoverride === nothing ? c.source : srcoverride
-        pieces = _split_columns(src)
-        if !(length(pieces) == 1 && pieces[1] isa AbstractString)    # a `:::: columns` group splits the cell
+        gw = String[]
+        pieces = _split_groups(src; warns = gw)
+        _group_warnings!(warnings, c, notebook_deck_settings(nb), gw, pieces)
+        if !(length(pieces) == 1 && pieces[1] isa AbstractString)    # a group splits the cell
             kw = (; theme, charttheme, override, show_source, include_params, citekeys, figidx, outputs, sizes, warnings, compfigs, incell, blk)
             ib = frag.interpbase     # interpolations are numbered across the cell, so each piece starts after the last
             tight = false
+            gi = 0                   # the number of the group in this container
             for (k, p) in enumerate(pieces)
                 pbase = string(base, "p", k)
                 if p isa AbstractString
-                    tight = _emit_slide_frag!(io, dir, pbase, nb, (cell = c, src = String(p), interpbase = ib); divcolumn, kw...)
+                    tight = _emit_slide_frag!(io, dir, pbase, nb, (cell = c, src = String(p), interpbase = ib); path, kw...)
                     ib += _md_interp_count(p)
                 else
                     tight = false
-                    _print_slidecols(io, p.widths) do j
-                        _emit_slide_frag!(io, dir, string(pbase, "c", j), nb, (cell = c, src = p.cols[j], interpbase = ib); divcolumn = j, kw...)
+                    gi += 1
+                    emit = function (j)
+                        _emit_slide_frag!(io, dir, string(pbase, "c", j), nb, (cell = c, src = p.cols[j], interpbase = ib);
+                                          path = [path; (gi, j)], kw...)
                         ib += _md_interp_count(p.cols[j])
                     end
+                    p.kind === :columns ? _print_slidecols(emit, io, p.widths) :
+                        _print_slidegrid(emit, j -> blk("gridcell", ""; path = [path; (gi, j)], gridcell = p.cells[j]), io, p)
                 end
             end
             return tight
@@ -3016,7 +3071,7 @@ function _emit_slide_frag!(io::IO, dir, base, nb, frag::NamedTuple; theme, chart
             text, clip = _take_media_marks(b.text)
             clip = b.kind == "figure" ? clip : nothing
             write(joinpath(dir, file), text)
-            print(io, blk(b.kind, string(clip === nothing ? "#" * _md_render(file) : _clip_typ(clip, text, file), "\n\n"); src = text, divcolumn, file = clip))
+            print(io, blk(b.kind, string(clip === nothing ? "#" * _md_render(file) : _clip_typ(clip, text, file), "\n\n"); src = text, path, file = clip))
         end
         return occursin(r"</slate-(?:key-message|admonition|table)>\s*$", md)
     else
@@ -3037,8 +3092,9 @@ end
 # `deck` is the slide model. `pages[p]` is the index in `deck` of the slide on page `p` of the PDF
 # (0 for the title page of a notebook with no `title` cell); the pages after `pages` hold no slide of
 # the model (the references, the notes). `blocks` holds each block in the order of the document:
-# `(slide, frag, index, kind, cell, row, column, divcolumn, src, file)`; `file` is the picture of a figure
+# `(slide, frag, index, kind, cell, row, column, path, src, file)`; `file` is the picture of a figure
 # output in the project directory, or the video or audio file of a figure of markdown, else `nothing`.
+# `cells` holds each grid cell in the order of the document: `(slide, frag, path, fill, align, valign)`.
 # `texts` holds the markdown of each region, by `(slide, name)`. For an exporter (`exporter_deck`),
 # `mimes` are its figure MIME types and `forms` the pictures of the figure hooks in those types, by
 # output `(cell, slot)`.
@@ -3046,23 +3102,34 @@ mutable struct _SlidePlan
     deck::Vector{NamedTuple}
     pages::Vector{Int}
     blocks::Vector{NamedTuple}
+    cells::Vector{NamedTuple}
     texts::Dict{Tuple{Int,String},String}
     mimes::Vector{String}
     forms::Dict{Tuple{String,Int},Vector{Tuple{String,Vector{UInt8}}}}
 end
 _SlidePlan(mimes::Vector{String} = String[]) =
-    _SlidePlan(NamedTuple[], Int[], NamedTuple[], Dict{Tuple{Int,String},String}(), mimes,
+    _SlidePlan(NamedTuple[], Int[], NamedTuple[], NamedTuple[], Dict{Tuple{Int,String},String}(), mimes,
                Dict{Tuple{String,Int},Vector{Tuple{String,Vector{UInt8}}}}())
+
+# The key of a path in the marks of the slides project: "1.2/1.1" for `[(1, 2), (1, 1)]`.
+_path_key(path) = join(("$g.$j" for (g, j) in path), "/")
 
 # The `blk` function of `_emit_slide_frag!` for fragment `frag` of slide `slide`; `f` holds the cell,
 # the row and the column of the fragment. It numbers the blocks of the fragment in reading order,
 # writes each one down in `plan`, and gives the Typst text that draws it: `typ` inside
 # `#blk(i, kind, frag: "s<slide>f<frag>", cell: "<id>")[…]`, with the line ends that follow `typ`.
+# The kind "gridcell" writes down the grid cell `gridcell` (a `_cell_spec`) at `path` and gives the
+# text of its marks (`cellmark`).
 function _block_printer(plan::_SlidePlan, slide::Integer, frag::Integer, f)
     n = Ref(0)
-    return function (kind, typ; src = nothing, divcolumn = 0, file = nothing)
+    return function (kind, typ; src = nothing, path = Tuple{Int,Int}[], file = nothing, gridcell = nothing)
+        if kind == "gridcell"
+            push!(plan.cells, (; slide, frag, path, gridcell.fill, gridcell.align, gridcell.valign))
+            return string("#cellmark(\"s", slide, "f", frag, "\", \"", _path_key(path), "\", filled: ",
+                          gridcell.fill !== nothing, ")\n")
+        end
         n[] += 1
-        push!(plan.blocks, (; slide, frag, index = n[], kind, cell = f.cell, row = f.row, column = f.column, divcolumn, src, file))
+        push!(plan.blocks, (; slide, frag, index = n[], kind, cell = f.cell, row = f.row, column = f.column, path, src, file))
         body = rstrip(typ)
         return string("#blk(", n[], ", \"", kind, "\", frag: \"s", slide, "f", frag, "\", cell: \"", _typ_str(f.cell), "\")[", lstrip(body), "]",
                       SubString(typ, ncodeunits(body) + 1))
@@ -3072,8 +3139,8 @@ end
 """
     slide_layout(nb; level = <the notebook's slide level>, ratio = <the notebook's slide ratio>, kwargs...) -> Vector{NamedTuple}
 
-The slide model of `slide_deck` with the layout of the slides PDF: each entry has two more fields,
-`regions` and `blocks`. The boxes come from one `typst query` on the slides project of the notebook,
+The slide model of `slide_deck` with the layout of the slides PDF: each entry has three more fields,
+`regions`, `blocks` and `cells`. The boxes come from one `typst query` on the slides project of the notebook,
 compiled with the block and region marks on (`slate-mark` of the slides preamble). `kwargs` are the
 other options of the slides PDF (`theme`, `charttheme`, `outputs`, …). Internal: it is not exported.
 
@@ -3085,13 +3152,16 @@ rhythm, the CSS line height times the text size.
 - `regions`: each region that the PDF draws, as `(name, page, box, size, lineheight)`. `name` is
   "title", "subtitle", "byline" or "abstract".
 - `blocks`: each block of the body, in reading order, as
-  `(kind, cell, frag, index, row, column, divcolumn, src, page, box, size, lineheight, cols, rows)`.
+  `(kind, cell, frag, index, row, column, path, src, page, box, size, lineheight, cols, rows)`.
   - `kind`: its block kind: "prose", "key-message", "caption", "admonition", "code", "figure" or
     "table".
   - `cell`, `row`, `column`: the cell, the row and the `column=` value of its fragment, as in `frags`.
   - `frag`: the index of its fragment in `frags`; 0 for a block of the `title` cell.
-  - `index`: its number in the fragment, in reading order. A `::: column` holds blocks: the blocks of
-    column 1 come before the blocks of column 2. `divcolumn` is the number of that column, or 0.
+  - `index`: its number in the fragment, in reading order. A container (a `::: column` or a grid
+    cell) holds blocks: the blocks of container 1 come before the blocks of container 2.
+  - `path`: its place among the groups (`:::: columns`, `:::: grid`), as `(group, container)` pairs,
+    outermost first: the number of the group in its container and the number of the container in the
+    group. Empty outside a group.
   - `src`: its markdown, with `{{ }}` resolved and the block kinds marked; `nothing` for an output
     of a code cell, with two exceptions. A markdown output splits into blocks as a markdown cell
     does. The `text/plain` value is a fenced code block of its text.
@@ -3100,6 +3170,11 @@ rhythm, the CSS line height times the text size.
     table is the table, the box of each other block is as wide as its column. The text size and the
     line height of a table are those of its cells, and those of a code block are those of its code text.
   - `cols`, `rows`: the column widths and the row heights of a table, in `u`; else `nothing`.
+- `cells`: each grid cell, in the order of the document, as `(frag, path, page, box, fill, align, valign)`.
+  `path` is the path of the grid cell: a block is in it when the path of the block starts with it.
+  `box` is the whole grid cell, its pad included; `nothing` when the PDF does not draw it. `fill` is
+  the colour word of the grid cell or `nothing`, `align` "left", "center" or "right" and `valign`
+  "top", "middle" or "bottom".
 """
 function slide_layout(nb::LiveNotebook; level::Integer = get(nb.report.meta, "slidelevel", 2),
                       ratio::AbstractString = get(nb.report.meta, "slideratio", "16:9"), kwargs...)
@@ -3164,10 +3239,27 @@ function _slide_layout(plan::_SlidePlan, records)
                 size, lineheight = Float64(first(tc)["size"]), Float64(first(tc)["lh"])
             end
         end
-        push!(blocks[b.slide], (; b.kind, b.cell, b.frag, b.index, b.row, b.column, b.divcolumn, b.src, page, box, size,
+        push!(blocks[b.slide], (; b.kind, b.cell, b.frag, b.index, b.row, b.column, b.path, b.src, page, box, size,
                                 lineheight, cols, rows))
     end
-    return [merge(sl, (regions = regions[si], blocks = blocks[si])) for (si, sl) in enumerate(plan.deck)]
+    # The two corners of each grid cell, inside its pad.
+    corners = Dict{Any,Any}()
+    foreach(r -> get!(corners, (r["frag"], r["path"], r["end"]), r), of("gridcell"))
+    gcells = [NamedTuple[] for _ in plan.deck]
+    for c in plan.cells
+        c.slide == 0 && continue
+        k = ("s$(c.slide)f$(c.frag)", _path_key(c.path))
+        a, b = get(corners, (k..., false), nothing), get(corners, (k..., true), nothing)
+        page = box = nothing
+        if a !== nothing && b !== nothing
+            pad = Float64(a["pad"])
+            page = Int(a["page"])
+            box = (x = Float64(a["x"]) - pad, y = Float64(a["y"]) - pad,
+                   w = Float64(b["x"]) - Float64(a["x"]) + 2pad, h = Float64(b["y"]) - Float64(a["y"]) + 2pad)
+        end
+        push!(gcells[c.slide], (; c.frag, c.path, page, box, c.fill, c.align, c.valign))
+    end
+    return [merge(sl, (regions = regions[si], blocks = blocks[si], cells = gcells[si])) for (si, sl) in enumerate(plan.deck)]
 end
 
 # ── Exporters ─────────────────────────────────────────────────────────────────────────────────────
@@ -3236,9 +3328,11 @@ function _media_forms(plan::_SlidePlan, path, cell, warnings)
     return [(mime, read(path))]
 end
 
+_deck_path(path) = Any[Int[g, j] for (g, j) in path]
+
 function _deck_block(si, b, plan::_SlidePlan, files, cells, dir, warnings)
     d = Dict{String,Any}("kind" => b.kind, "cell" => b.cell, "frag" => b.frag, "index" => b.index, "row" => b.row,
-                         "column" => b.column, "divcolumn" => b.divcolumn,
+                         "column" => b.column, "path" => _deck_path(b.path),
                          "markdown" => b.src === nothing ? nothing : _exporter_markdown(b.src),
                          "box" => _deck_box(b.box), "size" => b.size, "lineheight" => b.lineheight)
     b.kind == "table" && (d["cols"] = b.cols; d["rows"] = b.rows)
@@ -3246,7 +3340,16 @@ function _deck_block(si, b, plan::_SlidePlan, files, cells, dir, warnings)
     return d
 end
 
-function _deck_slide(si, sl, plan::_SlidePlan, files, cells, dir, warnings)
+# The grid cells of a slide for an exporter. The colour of a fill is a hex string: the palette
+# colour, else the colour role, against the Slate palette `slate`; `nothing` for no fill or a word that
+# the settings `s` do not have.
+function _deck_cells(sl, s, slate)
+    hex(f) = f === nothing || !(haskey(s["palette"], f) || f in _DECK_ROLES) ? nothing : _deck_colour(s, f, slate)
+    return Any[Dict{String,Any}("path" => _deck_path(c.path), "box" => _deck_box(c.box), "fill" => hex(c.fill),
+                                "align" => c.align, "valign" => c.valign) for c in sl.cells]
+end
+
+function _deck_slide(si, sl, plan::_SlidePlan, files, cells, dir, warnings, s, slate)
     t = sl.title
     return Dict{String,Any}(
         "layout" => sl.layout, "transition" => sl.transition, "auto" => sl.auto,
@@ -3256,7 +3359,8 @@ function _deck_slide(si, sl, plan::_SlidePlan, files, cells, dir, warnings)
         "regions" => Any[Dict{String,Any}("name" => r.name, "text" => get(plan.texts, (si, r.name), nothing),
                                           "box" => _deck_box(r.box), "size" => r.size, "lineheight" => r.lineheight)
                  for r in sl.regions],
-        "blocks" => Any[_deck_block(si, b, plan, files, cells, dir, warnings) for b in sl.blocks])
+        "blocks" => Any[_deck_block(si, b, plan, files, cells, dir, warnings) for b in sl.blocks],
+        "cells" => _deck_cells(sl, s, slate))
 end
 
 """
@@ -3283,9 +3387,12 @@ function exporter_deck(nb::LiveNotebook; figure_mimes = ["image/png"], theme::Ab
         cells, title = lock(() -> (Dict(c.id => c for c in nb.report.cells),
                                    String(report_frontmatter(nb.report; untitled = "").title)), nb.lock)
         W, H = deck_canvas(ratio)
+        s = notebook_deck_settings(nb).values
+        palette = _chart_theme(charttheme, theme)
+        slate = ReportEngine._resolve_palette(palette)
         return Dict{String,Any}("title" => title, "size" => (Float64(W), Float64(H)), "ratio" => ratio,
-            "settings" => deck_settings_dict(notebook_deck_settings(nb).values; palette = _chart_theme(charttheme, theme)),
-            "slides" => Any[_deck_slide(si, sl, plan, files, cells, dir, warnings) for (si, sl) in enumerate(_slide_layout(plan, recs))])
+            "settings" => deck_settings_dict(s; palette),
+            "slides" => Any[_deck_slide(si, sl, plan, files, cells, dir, warnings, s, slate) for (si, sl) in enumerate(_slide_layout(plan, recs))])
     finally
         rm(dir; recursive = true, force = true)
     end
