@@ -4,7 +4,7 @@
 # the cell's text and its SHA-256 to the worker owner's hub, which answers from what its owner allows
 # that key (anything, this code, or this run once) or asks its owner. Once allowed, the owner's hub
 # pushes the policy to its worker (gate protocol v3), which checks every run against it, and the
-# asking hub sends the code to the worker itself.
+# asking hub sends the code to the worker itself, over the channel between the hubs (`_worker_tunnel`).
 
 "Where a hub keeps its CURVE key pair: Slate's config folder, readable by its owner alone."
 hub_key_path() = joinpath(SlateHome.config_home(), "collab", "hub.key")
@@ -177,7 +177,7 @@ end
 
 function _run_go!(p::HubPeer, id, w)
     _push_policy!(w)
-    _hub_send(p, Dict("t" => "run_answer", "id" => id, "ok" => true, "endpoint" => w.endpoint, "server_key" => w.server_key))
+    _hub_send(p, Dict("t" => "run_answer", "id" => id, "ok" => true, "server_key" => w.server_key))
 end
 
 """
@@ -260,8 +260,14 @@ function collab_run_on(nb, cell::AbstractString, peer::AbstractString, source::A
         return Dict{String,Any}("error" => "$(p.name) did not answer: " * sprint(showerror, e), "ran_on" => p.name)
     end
     get(r, "ok", false) === true || return Dict{String,Any}("error" => string(get(r, "why", "Not allowed")), "ran_on" => p.name)
-    answer = peer_ask(string(r["endpoint"]), string(r["server_key"]),
-                      sprint(TOML.print, Dict("verb" => "run", "source" => String(source), "hash" => hash, "label" => String(cell))))
+    # Their worker, reached over the channel between the two hubs, wherever its machine is.
+    tunnel = _worker_tunnel(p)
+    answer = try
+        peer_ask(tunnel.endpoint, string(r["server_key"]),
+                 sprint(TOML.print, Dict("verb" => "run", "source" => String(source), "hash" => hash, "label" => String(cell))))
+    finally
+        tunnel.close()
+    end
     out = TOML.parse(answer)
     out["ran_on"] = p.name
     return out

@@ -4,7 +4,8 @@
 using ReTest
 using KaimonSlate
 const NS = KaimonSlate.NotebookServer
-import SHA, TOML
+import SHA, TOML, Sockets
+const DC = NS.DataChannels
 include(joinpath(@__DIR__, "freeport.jl"))
 
 # A hub channel that keeps what is sent on it.
@@ -14,9 +15,9 @@ end
 NS.DataChannels.send(c::SentChannel, s::AbstractString) = (push!(c.sent, NS.JSON.parse(s)); nothing)
 
 # Ada's hub in a room with Bea's, whose key the knowledge base vouches for.
-function room(; worker = true)
+function room(; worker = true, endpoint = "tcp://127.0.0.1:5999")
     pushed = String[]
-    w = (; endpoint = "tcp://127.0.0.1:5999", server_key = "S"^40, policy! = t -> push!(pushed, t))
+    w = (; endpoint, server_key = "S"^40, policy! = t -> push!(pushed, t))
     NS._WORKER_OF[] = nb -> worker ? w : error("This notebook's worker is not a gated one: it runs nothing for others")
     nb = (; id = "runs-test")
     l = NS.HubLink(nb.id, "WT/doc", "ws://kb", "ada1", "Ada", Dict{String,NS.HubPeer}(), ReentrantLock(), ReentrantLock(),
@@ -51,7 +52,7 @@ policy(r) = TOML.parse(last(r.pushed))
         NS.collab_answer!(r.nb, "bea1", "c1", "once")
         m = only(r.sent)
         @test m["t"] == "run_answer" && m["id"] == "q1" && m["ok"] === true
-        @test m["endpoint"] == "tcp://127.0.0.1:5999" && m["server_key"] == "S"^40
+        @test m["server_key"] == "S"^40
         pol = policy(r)
         @test pol["keys"]["B"^40] == "p1"
         @test pol["allow"]["p1"]["always"] === false && isempty(pol["allow"]["p1"]["hashes"])
@@ -179,5 +180,72 @@ end
         @test NS.provenance(nb) == Dict("a" => "Ada", "b" => "Bea")
     finally
         NS.stop_hub(hub)
+    end
+end
+
+# Two peer connections in one process, each one's signals given to the other: the asker's and the owner's.
+function linked_pcs()
+    a, b = DC.PeerConnection(ice_servers = String[]), DC.PeerConnection(ice_servers = String[])
+    for (from, to) in ((a, b), (b, a))
+        Threads.@spawn for sig in DC.signals(from)
+            try sig isa DC.Description ? DC.set_remote_description!(to, sig) : DC.add_remote_candidate!(to, sig) catch end
+        end
+    end
+    return a, b
+end
+
+# A stand-in worker port: answers whatever it is sent, upper-cased.
+function shouting_port()
+    server = Sockets.listen(Sockets.localhost, 0)
+    Threads.@spawn try
+        while true
+            s = Sockets.accept(server)
+            Threads.@spawn (try while !eof(s); write(s, uppercase(String(readavailable(s)))); end catch end; close(s))
+        end
+    catch
+    end
+    return server, Int(Sockets.getsockname(server)[2])
+end
+
+@testset "a run's connection reaches the owner's worker port over the channel between the hubs" begin
+    server, wport = shouting_port()
+    r = room(; endpoint = "tcp://127.0.0.1:$wport")
+    pa, pb = linked_pcs()
+    try
+        # The owner's hub takes every channel the asker opens, as `_hub_pc!` does.
+        Threads.@spawn try
+            while true
+                dc = DC.accept(pb)
+                Threads.@spawn DC.label(dc) == "worker" ? NS._worker_tunnel_in!(r.l, r.p, dc) : nothing
+            end
+        catch
+        end
+        first = DC.create_data_channel(pa, "hub")          # the hub channel, which connects the two
+        @test DC.wait_open(first; timeout = 20)
+        asker = NS.HubPeer("ada1", "Ada")
+        asker.pc, asker.state = pa, :open
+        talk(endpoint, text) = begin
+            m = match(r":(\d+)$", endpoint)
+            s = Sockets.connect(Sockets.localhost, parse(Int, m[1]))
+            write(s, text)
+            got = timedwait(() -> bytesavailable(s) > 0 || eof(s), 20) === :ok && !eof(s) ? String(readavailable(s)) : ""
+            close(s)
+            got
+        end
+
+        # Nothing allowed to Bea's key: the owner's hub closes the channel, and nothing reaches the worker.
+        t = NS._worker_tunnel(asker)
+        @test talk(t.endpoint, "hello") == ""
+        t.close()
+
+        lock(() -> (NS._ALLOWED[r.p.key] = NS.RunAllowance("Bea")), NS._ALLOWED_LOCK)
+        t = NS._worker_tunnel(asker)
+        @test talk(t.endpoint, "hello") == "HELLO"
+        @test talk(t.endpoint, "again") == "AGAIN"           # each connection a channel of its own
+        t.close()
+        @test_throws Base.IOError Sockets.connect(Sockets.localhost, parse(Int, match(r":(\d+)$", t.endpoint)[1]))
+    finally
+        close(pa); close(pb); close(server)
+        done!(r)
     end
 end

@@ -215,13 +215,17 @@ function _hub_pc!(l::HubLink, p::HubPeer)
     p.pc === nothing || return p.pc
     pc = PeerConnection()
     p.pc = pc
-    # What this side says, to the other hub through the room; what it opens, taken as the channel.
+    # What this side says, to the other hub through the room; what it opens: the hub channel, and a
+    # channel to this hub's worker for each connection the other hub makes to it (`_worker_tunnel`).
     say = Threads.@spawn for s in signals(pc)
         sig = s isa Description ? Dict("sdp" => s.sdp, "type" => s.type) : Dict("candidate" => s.candidate, "mid" => s.mid)
         _hub_publish(l, Dict("type" => "signal", "from" => l.me, "to" => p.id, "signal" => sig))
     end
     take = Threads.@spawn try
-        _hub_channel!(l, p, DataChannels.accept(pc))
+        while true
+            dc = DataChannels.accept(pc)
+            errormonitor(Threads.@spawn DataChannels.label(dc) == "worker" ? _worker_tunnel_in!(l, p, dc) : _hub_channel!(l, p, dc))
+        end
     catch e
         e isa InvalidStateException || p.state == :closed || @debug "slate collab: no channel from a hub" exception = e
     end
@@ -355,6 +359,77 @@ function _hub_pings(l::HubLink, p::HubPeer)
         end
         sleep(10)
     end
+end
+
+# ── The worker's port, carried over the hub channel ──────────────────────────────────────────────
+# A run on another participant's worker reaches the worker's gate port on their machine. The asking hub
+# opens a loopback port for the run, and each connection to it opens a `worker` channel to the owner's
+# hub, which connects it to its notebook's worker. The CURVE handshake runs end to end through it, so
+# the worker still sees whose key asks and checks every run against its owner's policy.
+
+"Copy what arrives on `sock` to channel `dc` and what arrives on `dc` to `sock`, until either closes."
+function _pipe(sock::Sockets.TCPSocket, dc)
+    up = Threads.@spawn try
+        while !eof(sock)
+            data = readavailable(sock)
+            wait_writable(dc)
+            DataChannels.send(dc, data)
+        end
+    catch
+    finally
+        try close(dc) catch end
+    end
+    try
+        for msg in dc
+            write(sock, msg isa AbstractString ? codeunits(msg) : msg)
+        end
+    catch
+    finally
+        try close(sock) catch end
+    end
+    wait(up)
+end
+
+"""
+    _worker_tunnel(p) -> (; endpoint, close)
+
+A loopback port whose connections reach hub `p`'s notebook worker over the channel between the two
+hubs: `endpoint` to connect to, `close()` when done with it.
+"""
+function _worker_tunnel(p::HubPeer)
+    server = Sockets.listen(Sockets.localhost, 0)
+    port = Int(Sockets.getsockname(server)[2])
+    errormonitor(Threads.@spawn try
+        while true
+            sock = Sockets.accept(server)
+            pc = p.pc
+            if pc === nothing || p.state != :open
+                close(sock)
+                continue
+            end
+            dc = create_data_channel(pc, "worker")
+            errormonitor(Threads.@spawn if wait_open(dc; timeout = HUB_TIMEOUT)
+                _pipe(sock, dc)
+            else
+                close(sock); try close(dc) catch end
+            end)
+        end
+    catch e
+        e isa Base.IOError || e isa InvalidStateException || @debug "slate collab: a worker tunnel ended" exception = e
+    end)
+    return (; endpoint = "tcp://127.0.0.1:$port", close = () -> close(server))
+end
+
+# A `worker` channel from hub `p`: connected to this notebook's worker when the knowledge base vouches
+# for `p`'s key and this hub's owner has allowed it something (collab_peer.jl), else closed.
+function _worker_tunnel_in!(l::HubLink, p::HubPeer, dc)
+    wait_open(dc; timeout = HUB_TIMEOUT) || return
+    allowed = p.vouched !== nothing && lock(() -> haskey(_ALLOWED, p.key), _ALLOWED_LOCK)
+    w = allowed ? (try _WORKER_OF[](l.nb) catch; nothing end) : nothing
+    m = w === nothing ? nothing : match(r"^tcp://([0-9.]+):(\d+)$", w.endpoint)
+    m === nothing && return close(dc)
+    sock = try Sockets.connect(Sockets.IPv4(m[1]), parse(Int, m[2])) catch; return close(dc) end
+    _pipe(sock, dc)
 end
 
 """
