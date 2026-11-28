@@ -536,6 +536,7 @@
   }
 
   function decorate() {
+    recolor();
     topbar();
     document.querySelectorAll('.collab-who').forEach(el => el.remove());
     if (!S) { document.querySelectorAll('[data-collab-preview]').forEach(el => delete el.dataset.collabPreview); return; }
@@ -805,15 +806,17 @@
     const awareness = new SY.awareness.Awareness(doc);
     // A colour by name, so a person keeps theirs across visits and two people rarely share one.
     const nameHash = [...(t.name || '')].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7);
+    // The colour a person prefers: one they chose, else their name's. `since` settles who keeps a colour two prefer.
     const chosen = localStorage.getItem('slateCollabColor');
     const color = chosen && COLORS.includes(chosen) ? chosen : COLORS[nameHash % COLORS.length];
-    awareness.setLocalStateField('user', { name: t.name || 'Someone', color, colorLight: color + '33' });
+    awareness.setLocalStateField('user', { name: t.name || 'Someone', color, colorLight: color + '33', since: Date.now() });
     S = { SY, doc, awareness, order: doc.getArray('order'), meta: doc.getMap('meta'), texts: doc.getMap('text'),
-          committed: doc.getMap('committed'), bound: new Map(), unshared: new Set(), runs: new Map(), base: null, applying: false,
+          committed: doc.getMap('committed'), bound: new Map(), unshared: new Set(), runs: new Map(), base: null, applying: false, pref: color,
           kb, project, mode, room: t.room, name: t.name, others: t.rooms || [], started: Date.now() };
     S.provider = new Room(SY, { ws: t.ws, room: t.room, doc, awareness, mode, onChange: () => { decorate(); ui.render(); } });
     sessionStorage.setItem(inRoomKey(), JSON.stringify({ kb, project, mode }));
     S.hubTimer = setInterval(pollHubs, 3000);
+    awareness.on('change', recolor);
     S.committed.observe(ev => { if (!ev.transaction.local && S.base) for (const id of ev.keysChanged) applyCommit(id); });
     S.texts.observeDeep(() => { if (S.hubs && ((S.hubs.granted || []).length || (S.hubs.received || []).length)) computeSoon(); });
     S.texts.observeDeep(evs => {
@@ -827,7 +830,6 @@
     ui.say('Joining ' + t.room + '…');
     whenSynced(() => {
       if (!S) return;
-      settleColor();
       const started = seed();
       if (!started) adopt();
       ui.say(started ? 'You started the room from this copy.' : '');
@@ -836,21 +838,31 @@
     });
   }
 
-  // A person keeps the colour their name gives them unless someone else in the room has it: then the
-  // one with the higher client id takes a colour nobody there has.
-  function settleColor() {
-    if (localStorage.getItem('slateCollabColor')) return;          // one chosen is kept
-    const me = S.awareness.clientID, mine = S.awareness.getLocalState().user;
-    const others = [...S.awareness.getStates()].filter(([c, st]) => c !== me && st && st.user && st.user.name !== mine.name);
-    if (!others.some(([c, st]) => st.user.color === mine.color && c < me)) return;
-    // The free colour whose hue is farthest from those taken.
-    const hue = c => { const [r, g, b] = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255), mx = Math.max(r, g, b), d = mx - Math.min(r, g, b);
-                       return d === 0 ? 0 : (60 * (mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4)); };
-    const apart = (a, b) => { const x = Math.abs(hue(a) - hue(b)); return Math.min(x, 360 - x); };
-    const used = others.map(([, st]) => st.user.color);
-    const free = COLORS.filter(c => !used.includes(c));
-    const color = free.sort((a, b) => Math.min(...used.map(u => apart(b, u))) - Math.min(...used.map(u => apart(a, u))))[0];
-    if (color) S.awareness.setLocalStateField('user', { ...mine, color, colorLight: color + '33' });
+  // Colours are settled on each screen: everyone sees themselves in the colour they chose (or their
+  // name's), and the others in theirs unless that one is already shown here (their own, or someone's
+  // there before them), when they are shown in the free colour farthest in hue from those shown. The
+  // colour a person sends stays in `sent`; `color`, which the editors' cursors read, is this screen's.
+  const hue = c => { const [r, g, b] = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255), mx = Math.max(r, g, b), d = mx - Math.min(r, g, b);
+                     return d === 0 ? 0 : (60 * (mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4)); };
+  const apart = (a, b) => { const x = Math.abs(hue(a) - hue(b)); return Math.min(x, 360 - x); };
+  const farthest = shown => COLORS.filter(c => !shown.includes(c))
+    .sort((a, b) => Math.min(...shown.map(u => apart(b, u))) - Math.min(...shown.map(u => apart(a, u))))[0];
+  function recolor() {
+    if (!S) return;
+    const me = S.awareness.clientID, myName = (S.awareness.getLocalState().user || {}).name;
+    const others = [...S.awareness.getStates()].filter(([c, st]) => c !== me && st && st.user);
+    for (const [, st] of others) if (!st.user.sent) st.user = { ...st.user, sent: st.user.color };
+    others.sort(([ca, a], [cb, b]) => (a.user.since || 0) - (b.user.since || 0) || ca - cb);
+    const shown = [S.pref], byName = new Map([[myName, S.pref]]);   // another tab of the same person: one colour
+    for (const [, st] of others) {
+      const u = st.user;
+      let color = byName.get(u.name);
+      if (!color) {
+        color = shown.includes(u.sent) ? (farthest(shown) || u.sent) : u.sent;
+        shown.push(color); byName.set(u.name, color);
+      }
+      if (u.color !== color) st.user = { ...u, color, colorLight: color + '33' };
+    }
   }
 
   function leave() {
@@ -962,7 +974,7 @@
           (S.unshared.size ? `<span class="cw-chip warn"><b>${S.unshared.size}</b> here not shared</span>` : '') + '</div>' +
           `<div class="cw-field"><span class="cw-label">In the room</span><div class="cw-people">${people.join('') || '—'}</div></div>` +
           `<div class="cw-field"><span class="cw-label">Your colour</span><div class="cw-swatches">` +
-          COLORS.map(c => `<button type="button" data-color="${c}" style="--c:${c}"${c === (S.awareness.getLocalState().user || {}).color ? ' class="on"' : ''} title="${c}"></button>`).join('') +
+          COLORS.map(c => `<button type="button" data-color="${c}" style="--c:${c}"${c === S.pref ? ' class="on"' : ''}></button>`).join('') +
           '</div></div>' +
           (elsewhere.length ? `<div class="cw-msg warn" title="A copy with another document id is another room">In another copy's room: ${esc(elsewhere.join(', '))}</div>` : '') +
           '<table class="cw-peers"><tr><th>Peer</th><th>Reached</th><th class="n" title="Messages received directly / through the relay">Msgs</th></tr>' +
@@ -971,7 +983,7 @@
       }
       el.querySelectorAll('[data-color]').forEach(b => b.onclick = () => {
         const color = b.dataset.color, u = S.awareness.getLocalState().user;
-        localStorage.setItem('slateCollabColor', color);
+        localStorage.setItem('slateCollabColor', S.pref = color);
         S.awareness.setLocalStateField('user', { ...u, color, colorLight: color + '33' });
         this.render();
       });
