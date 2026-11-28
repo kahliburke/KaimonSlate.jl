@@ -657,9 +657,9 @@
   const runV = () => (S.runV = (S.runV || 0) + 1);
 
   function compute() {
-    document.querySelectorAll('.collab-compute').forEach(el => el.remove());
     const h = S && S.hubs;
-    if (!h) { document.querySelectorAll('.collab-run').forEach(el => el.remove()); return; }
+    if (!h) { document.querySelectorAll('.collab-compute, .collab-run').forEach(el => el.remove()); return; }
+    const kept = new Set();
     const asks = new Map();
     for (const a of h.asks || []) (asks.get(a.cell) || asks.set(a.cell, []).get(a.cell)).push(a);
     const others = (h.peers || []).some(x => x.state === 'open' && x.vouched);
@@ -675,13 +675,22 @@
       for (const a of asks.get(id) || [])
         html += `<button class="cw-tag cw-ask" data-ask="${esc(id)}" data-peer="${esc(a.peer)}" title="${esc(a.name)} asks to run this cell on your worker">✋ ${esc(a.name)} asks</button>`;
       if (!html) return;
+      // Kept as it is when nothing in it changed: a chip drawn again under a press would lose its click.
+      const had = head.querySelector(':scope > .collab-compute');
+      if (had && had.dataset.html === html) { kept.add(had); return; }
+      if (had) had.remove();
       const span = document.createElement('span');
       span.className = 'collab-compute';
       span.innerHTML = html;
+      span.dataset.html = html;
+      kept.add(span);
+      // The header's lead takes a press for selecting and dragging the cell: not these.
+      span.onmousedown = span.onpointerdown = e => e.stopPropagation();
       span.querySelectorAll('[data-where]').forEach(b => b.onclick = e => { e.stopPropagation(); whereMenu(b, b.dataset.where); });
       span.querySelectorAll('[data-ask]').forEach(b => b.onclick = e => { e.stopPropagation(); askMenu(b, b.dataset.ask, b.dataset.peer); });
       head.appendChild(span);
     });
+    document.querySelectorAll('.collab-compute').forEach(el => kept.has(el) || el.remove());
     // Results: kept while the page lives, drawn again only when a run changes them.
     document.querySelectorAll('.collab-run').forEach(el => { const x = S.runs.get(el.dataset.cell); if (!x || String(x.v) !== el.dataset.v) el.remove(); });
     for (const [id, x] of S.runs) {
