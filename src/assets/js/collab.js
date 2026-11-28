@@ -124,7 +124,7 @@
   });
   const toB64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
   const fromB64 = b => Uint8Array.from(atob(b), c => c.charCodeAt(0));
-  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const esc = s => window.slateEscHtml(s);
 
   // ── The room: signaling, direct connections and the relay ───────────────────────────────────────
   class Room {
