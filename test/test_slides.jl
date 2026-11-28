@@ -1,15 +1,8 @@
 # Presentation / slideshow mode: slide segmentation, the `slide`/`notes` tags, the slide-deck
 # config footer round-trip, cell_json flag exposure, and a Typst slide-deck compile smoke test.
 # Loads the package (NotebookServer holds the segmentation + export), so it runs under Pkg.test.
-using ReTest
-import JSON
-using KaimonSlate
-const NS = KaimonSlate.NotebookServer
-const RE = KaimonSlate.ReportEngine
-
-_mknb(src) = NS.LiveNotebook("deck", "/tmp/slidetest.jl", RE.parse_report(src),
-    RE.InProcessKernel(), 1, String[], String[], ReentrantLock(), Channel{String}[],
-    ReentrantLock(), "", false, Dict{String,String}())
+# The features of the slide deck have their own test files, `test_slides_<feature>.jl`.
+include("slides_helpers.jl")
 
 @testset "slideshow mode" begin
 
@@ -171,6 +164,14 @@ _mknb(src) = NS.LiveNotebook("deck", "/tmp/slidetest.jl", RE.parse_report(src),
             pdf = NS.export_pdf(nb; layout = "slides")   # a throw here IS the regression
             @test length(pdf) > 1000
         end
+    end
+
+    @testset "a [@fig:label] on a slide is the figure number, not a citation" begin
+        # A figure reference on a slide is the figure number, so a deck with no bibliography compiles.
+        nb = _mknb("#%% md id=a\n## A figure\n\n[@fig:growth] shows the objects.\n\n" *
+                   "#%% code id=chart\n1 + 1\n\n#%% md id=cap caption label=growth\nTracked objects.\n\n" *
+                   "#%% md id=b\n## Later\n\nAs [@fig:growth] showed.\n")
+        @test length(NS.export_pdf(nb; layout = "slides")) > 1000   # a throw here IS the regression
     end
 
     @testset "a slide taller than the page shrinks without overlapping its items" begin

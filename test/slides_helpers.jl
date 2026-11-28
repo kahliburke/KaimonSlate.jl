@@ -1,0 +1,11 @@
+# The setup that the slide deck test files (`test_slides*.jl`) share. Each file includes it into its
+# own module.
+using ReTest
+import JSON
+using KaimonSlate
+const NS = KaimonSlate.NotebookServer
+const RE = KaimonSlate.ReportEngine
+
+_mknb(src) = NS.LiveNotebook("deck", "/tmp/slidetest.jl", RE.parse_report(src),
+    RE.InProcessKernel(), 1, String[], String[], ReentrantLock(), Channel{String}[],
+    ReentrantLock(), "", false, Dict{String,String}())

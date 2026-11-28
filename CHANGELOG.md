@@ -12,6 +12,21 @@ were written when they went out. They are marked.
 
 ## [Unreleased]
 
+### Changed
+
+- The PDF deck reads the layout tag and title of each slide from the slide model of the live deck. The preamble defines `SLIDE_W` and `fit(body)`.
+  It also defines `slidecols(widths, ..cols)` and `slide(body, layout: none, title: none, n: none)`. A template can redefine them.
+  The title, references, and notes pages pass their name as `layout`.
+  On the live deck the first heading of a slide is in `.slide-title`, and a slide with a `title` cell has `data-role="title"`.
+
+### Visible changes
+
+- The PDF deck draws `center` and `section` slides and `:::: columns` with widths as the live deck does. A title above a figure in a second column spans both.
+
+### Fixed
+
+- A `[@fig:label]` on a slide is `Figure N` in the PDF deck. It was a citation, and the reference printed as `(fig:label?)`.
+
 ## [2.4.0] - 2026-11-25
 
 ### Added

@@ -123,6 +123,7 @@ Right takes the rest
 ```
 
 Cells tagged `column=2` still sit beside the cell before them, on a slide as in the notebook.
+The PDF deck draws a `:::: columns` group side by side too. A column with a `width` keeps it, and the other columns share the rest equally.
 
 ![A slide with an equation and a list in the left column and a chart from a `column=2` cell on the right](./assets/present-columns.png)
 
@@ -326,6 +327,8 @@ Segmentation follows a small set of boundary rules:
 5. Cells before the first boundary form the leading **title slide**.
 6. `collapsed` cells are omitted (matching the article/report export).
 
+The live deck shows the heading that starts a slide in its own title element, above the slide body. The body does not repeat the heading.
+
 ```julia
 #%% md id=title
 # Reactive Notebooks
@@ -359,6 +362,8 @@ typeset landscape deck **server-side via Typst** — one slide per page at the d
   source. Choosing any non-hidden **Code listings** size brings them back.
 - **Vector figures** — CairoMakie embeds as PDF, ECharts as SVG (light+dark captured), so a
   slide stays crisp on a projector.
+- A `layout=section` or `layout=center` slide looks as on the live deck, and a slide title sits above all columns.
+- A reference such as `[@fig:label]` on a slide prints as the figure number.
 - **Speaker notes** — tick **Append speaker-notes pages to the deck** to follow the deck with a
   notes appendix (one page per slide that has `notes` cells).
 
