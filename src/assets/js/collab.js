@@ -59,6 +59,9 @@
 #collabpanel .cw-person i{display:grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--c);
   color:#111;font:700 10px/1 system-ui,sans-serif}
 #collabpanel .cw-person small{color:var(--dim,#6a7090)}
+#collabpanel .cw-swatches{display:flex;gap:6px}
+#collabpanel .cw-swatches button{width:18px;height:18px;padding:0;border-radius:50%;border:0;background:var(--c);cursor:pointer}
+#collabpanel .cw-swatches button.on{outline:2px solid var(--text,#d4d8e8);outline-offset:2px}
 #collabpanel .cw-peers{width:100%;border-collapse:collapse;font-size:12px}
 #collabpanel .cw-peers th{padding:0 4px 4px;text-align:left;font-weight:500;font-size:10.5px;color:var(--dim,#6a7090);
   text-transform:uppercase;letter-spacing:.05em;border-bottom:1px solid var(--border,#2a2e40)}
@@ -802,7 +805,8 @@
     const awareness = new SY.awareness.Awareness(doc);
     // A colour by name, so a person keeps theirs across visits and two people rarely share one.
     const nameHash = [...(t.name || '')].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7);
-    const color = COLORS[nameHash % COLORS.length];
+    const chosen = localStorage.getItem('slateCollabColor');
+    const color = chosen && COLORS.includes(chosen) ? chosen : COLORS[nameHash % COLORS.length];
     awareness.setLocalStateField('user', { name: t.name || 'Someone', color, colorLight: color + '33' });
     S = { SY, doc, awareness, order: doc.getArray('order'), meta: doc.getMap('meta'), texts: doc.getMap('text'),
           committed: doc.getMap('committed'), bound: new Map(), unshared: new Set(), runs: new Map(), base: null, applying: false,
@@ -835,6 +839,7 @@
   // A person keeps the colour their name gives them unless someone else in the room has it: then the
   // one with the higher client id takes a colour nobody there has.
   function settleColor() {
+    if (localStorage.getItem('slateCollabColor')) return;          // one chosen is kept
     const me = S.awareness.clientID, mine = S.awareness.getLocalState().user;
     const others = [...S.awareness.getStates()].filter(([c, st]) => c !== me && st && st.user && st.user.name !== mine.name);
     if (!others.some(([c, st]) => st.user.color === mine.color && c < me)) return;
@@ -956,11 +961,20 @@
           `<span class="cw-chip"><b>${S.order.length}</b> cells in the room</span>` +
           (S.unshared.size ? `<span class="cw-chip warn"><b>${S.unshared.size}</b> here not shared</span>` : '') + '</div>' +
           `<div class="cw-field"><span class="cw-label">In the room</span><div class="cw-people">${people.join('') || '—'}</div></div>` +
+          `<div class="cw-field"><span class="cw-label">Your colour</span><div class="cw-swatches">` +
+          COLORS.map(c => `<button type="button" data-color="${c}" style="--c:${c}"${c === (S.awareness.getLocalState().user || {}).color ? ' class="on"' : ''} title="${c}"></button>`).join('') +
+          '</div></div>' +
           (elsewhere.length ? `<div class="cw-msg warn" title="A copy with another document id is another room">In another copy's room: ${esc(elsewhere.join(', '))}</div>` : '') +
           '<table class="cw-peers"><tr><th>Peer</th><th>Reached</th><th class="n" title="Messages received directly / through the relay">Msgs</th></tr>' +
           rows + '</table>' + hubRows() +
           msg + '<div class="cw-actions"><button class="cw-btn leave" data-act="leave">Leave</button></div></div>';
       }
+      el.querySelectorAll('[data-color]').forEach(b => b.onclick = () => {
+        const color = b.dataset.color, u = S.awareness.getLocalState().user;
+        localStorage.setItem('slateCollabColor', color);
+        S.awareness.setLocalStateField('user', { ...u, color, colorLight: color + '33' });
+        this.render();
+      });
       el.querySelectorAll('[data-act]').forEach(b => b.onclick = () => this.act(b.dataset.act));
     },
     field(f) { const i = this.el.querySelector(`[data-f="${f}"]`); return i ? i.value.trim() : ''; },
