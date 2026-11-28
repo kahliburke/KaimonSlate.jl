@@ -715,7 +715,7 @@
     box.innerHTML = `<div class="cw-rh"><span>${what} · ${esc(new Date(x.at).toLocaleTimeString())}</span>` +
       (x.busy ? '' : '<button class="x" title="Put away">✕</button>') + '</div>';
     const pre = (text, cls) => { if (!text) return; const p = document.createElement('pre'); if (cls) p.className = cls; p.textContent = text; box.appendChild(p); };
-    if (x.busy) { pre(`${x.from} is asked first, unless they have allowed this already.`, 'note'); return box; }
+    if (x.busy) { pre(`Waiting for ${x.from}'s hub: a person's is theirs to answer, unless they allowed this already.`, 'note'); return box; }
     pre(r.error, 'err');
     if (x.away) {
       const b = document.createElement('button');
