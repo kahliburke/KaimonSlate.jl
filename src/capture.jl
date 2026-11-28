@@ -16,6 +16,7 @@
 import REPL       # for `REPL.softscope` — REPL-style cell eval (stdlib; always available)
 import Logging    # to capture a cell's `@warn`/`@info` onto the redirected stderr (stdlib)
 import Markdown   # `_markdown_source` prints an `MD` value (stdlib; always available)
+import SHA        # `_asset_hash` names a byte asset by its SHA-256 (stdlib)
 
 # The Slate display MIMEs (SlateExtensionsBase) lead the priority list, so a value with a `slate_render`
 # method is captured as a component descriptor / HTML fragment IN PREFERENCE to text/html or text/plain —
