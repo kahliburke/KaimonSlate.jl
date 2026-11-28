@@ -2,6 +2,8 @@
 // the keyboard/palette flow leave it false: a clean cell isn't re-run (just commits any edit +
 // advances), so stepping through a notebook doesn't redundantly recompute expensive cells.
 async function runCell(id, force = false) {
+  // A cell its person runs on another participant's worker goes there instead (collab.js).
+  if (window.slateRunElsewhere && window.slateRunElsewhere(id)) return;
   const before = _cellById(id);                // shape BEFORE the run (from the live state)
   // An ERRORED cell always re-runs on an explicit run (⇧⏎ / palette), even with unchanged source —
   // the whole point is to retry it. A clean cell with unchanged source is still skipped (advance-only).
