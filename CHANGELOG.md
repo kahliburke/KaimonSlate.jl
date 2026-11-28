@@ -12,6 +12,11 @@ were written when they went out. They are marked.
 
 ## [Unreleased]
 
+### Fixed
+
+- A `[@fig:label]` on a slide, or in its speaker notes, prints the figure number in the slides PDF.
+  It printed `(fig:label?)`, as if it were a citation with no entry.
+
 ## [2.4.0] - 2026-11-25
 
 ### Added
