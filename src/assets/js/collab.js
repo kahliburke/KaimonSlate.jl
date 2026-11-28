@@ -75,7 +75,7 @@
 .collab-who .cw-tag{padding:0 7px;font-size:10.5px;white-space:nowrap;color:var(--c);border-radius:9px;
   border:1px solid color-mix(in srgb,var(--c) 55%,transparent);background:color-mix(in srgb,var(--c) 12%,transparent)}
 .collab-who .cw-tag.unshared{--c:var(--dim,#6a7090);border-style:dashed}
-.collab-who .cw-tag.cw-by{--c:var(--dim,#6a7090);border-color:transparent}
+.collab-who .cw-tag.cw-by{--c:var(--dim,#6a7090);border-color:transparent} .cell:not(:hover) .collab-who .cw-by{display:none}
 #cowrite-status{display:inline-flex;align-items:center;gap:0;padding-right:8px}
 #cowrite-status .cw-dot{width:7px;height:7px;margin-right:7px;border-radius:50%;background:var(--dim,#6a7090)}
 #cowrite-status .cw-dot.ok{background:var(--green,#56d364)} #cowrite-status .cw-dot.wait{background:var(--gold,#ffd700)}
@@ -89,7 +89,7 @@
   border:1px solid color-mix(in srgb,var(--c) 55%,transparent);background:color-mix(in srgb,var(--c) 12%,transparent)}
 .collab-compute .cw-where{--c:var(--accent,#7aa2f7)}
 .collab-compute .cw-where.away{--c:var(--gold,#ffd700);border-style:dashed}
-.collab-compute .cw-where.add{--c:var(--dim,#6a7090);opacity:.4;transition:opacity .15s} .cell:hover .collab-compute .cw-where.add{opacity:1}
+.collab-compute .cw-where.add{--c:var(--dim,#6a7090)} .cell:not(:hover) .collab-compute .cw-where.add{display:none}
 #cw-grantmenu{position:absolute;z-index:1000;min-width:220px;padding:6px;background:var(--bg2,#141826);color:var(--text,#d4d8e8);
   border:1px solid var(--border,#2a2e40);border-radius:8px;box-shadow:0 8px 24px #0008;font:12px system-ui,sans-serif}
 #cw-grantmenu .cw-mh{padding:3px 6px 6px;color:var(--dim,#6a7090);font-size:11px}
@@ -603,7 +603,8 @@
       (by[st.cell] = by[st.cell] || []).push(st.user);
     });
     const tag = (id, html) => {
-      const head = document.querySelector('#cell-' + CSS.escape(id) + ' .cellhead');
+      const cell = document.querySelector('#cell-' + CSS.escape(id));
+      const head = cell && (cell.querySelector('.cellhdr-lead') || cell.querySelector('.cellhead'));
       if (!head) return;
       const span = document.createElement('span');
       span.className = 'collab-who';
@@ -663,7 +664,7 @@
     for (const a of h.asks || []) (asks.get(a.cell) || asks.set(a.cell, []).get(a.cell)).push(a);
     const others = (h.peers || []).some(x => x.state === 'open' && x.vouched);
     document.querySelectorAll('.cell.code').forEach(cell => {
-      const id = cell.dataset.cid, head = cell.querySelector('.cellhead');
+      const id = cell.dataset.cid, head = cell.querySelector('.cellhdr-lead') || cell.querySelector('.cellhead');
       if (!id || !head) return;
       const r = region(id), busy = (S.runs.get(id) || {}).busy;
       let html = '';
@@ -780,6 +781,30 @@
 
   function closeMenu() { const m = document.getElementById('cw-grantmenu'); if (m) m.remove(); document.removeEventListener('click', closeMenu); }
 
+  // The people in the room as regions (dag.js): a zone for each hub the knowledge base vouches for, in its
+  // person's colour, and for anyone away whom a cell still names; a cell is in a person's zone when this
+  // person runs it there. `{ names: [{ name, label, key, here, hue }], of: cell id → zone name }`.
+  window.slatePeopleRegions = () => {
+    if (!S || !S.hubs) return null;
+    const hueOf = name => { let c = null; S.awareness.getStates().forEach(st => { if (st && st.user && st.user.name === name) c = st.user.color; }); return c; };
+    const zones = new Map();
+    for (const x of S.hubs.peers || [])
+      if (x.state === 'open' && x.vouched && x.key) zones.set(x.key, { name: '@' + x.vouched, label: x.vouched, key: x.key, here: true, hue: hueOf(x.vouched) });
+    const of = {};
+    for (const [id, p] of Object.entries(S.runsOn || {})) {
+      if (!zones.has(p.key)) zones.set(p.key, { name: '@' + p.name, label: p.name, key: p.key, here: false, hue: null });
+      of[id] = zones.get(p.key).name;
+    }
+    return { names: [...zones.values()], of };
+  };
+  // Run cell `id` on hub `key`'s worker (its person `name`) for this person, or here when `key` is empty.
+  window.slateRunOnPerson = async (id, key, name) => {
+    const r = await api('POST', '/api/collab/runs-on', { cell: id, key, name });
+    if (r && !r.error && S) S.runsOn = r;
+    compute();
+    document.dispatchEvent(new CustomEvent('slate:regions'));
+  };
+
   // Where cell `id` runs for this person: here, or one of the hubs in the room the knowledge base vouches for.
   function whereMenu(anchor, id) {
     closeMenu();
@@ -799,9 +824,8 @@
     m.style.top = (rc.bottom + scrollY + 4) + 'px';
     m.onclick = e => e.stopPropagation();
     m.querySelectorAll('[data-key]').forEach(l => l.onclick = async () => {
-      const r = await api('POST', '/api/collab/runs-on', { cell: id, key: l.dataset.key, name: l.dataset.name });
-      if (r && !r.error && S) S.runsOn = r;
-      closeMenu(); compute();
+      closeMenu();
+      await window.slateRunOnPerson(id, l.dataset.key, l.dataset.name);
     });
     setTimeout(() => document.addEventListener('click', closeMenu), 0);
   }
@@ -946,7 +970,7 @@
     S.hubTimer = setInterval(pollHubs, 3000);
     awareness.on('change', recolor);
     S.committed.observe(ev => { if (!ev.transaction.local && S.base) for (const id of ev.keysChanged) applyCommit(id); });
-    if (!HOSTED) api('GET', '/api/collab/runs-on').then(r => { if (S && r && !r.error) { S.runsOn = r; compute(); } }).catch(() => {});
+    if (!HOSTED) api('GET', '/api/collab/runs-on').then(r => { if (S && r && !r.error) { S.runsOn = r; compute(); document.dispatchEvent(new CustomEvent('slate:regions')); } }).catch(() => {});
     // Who added each cell: kept by this hub too, so it outlasts the room.
     S.provenance = {};
     if (!HOSTED) api('GET', '/api/collab/provenance').then(r => { if (S && r && !r.error) { S.provenance = { ...r, ...S.provenance }; decorate(); } }).catch(() => {});
@@ -1039,6 +1063,8 @@
     if (!S || HOSTED) return;
     try {
       S.hubs = await api('GET', '/api/collab/hubs');
+      const here = (S.hubs.peers || []).filter(x => x.state === 'open' && x.vouched).map(x => x.key).sort().join(',');
+      if (here !== S.peopleHere) { S.peopleHere = here; document.dispatchEvent(new CustomEvent('slate:regions')); }
       if (S && S.base && S.hubs && S.hubs.room !== S.room && !S.rejoiningHub) {
         S.rejoiningHub = true;
         try { await api('POST', '/api/collab/ticket', { kb: S.kb, project: S.project }); } finally { if (S) S.rejoiningHub = false; }

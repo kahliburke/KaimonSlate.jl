@@ -305,6 +305,8 @@ function _dagCellRegion(c) {
 // A cell's ASSIGNED region from its tags only ('' = local) — the placement you set, independent of
 // where it last ran. Partition grouping uses THIS (so a just-dragged cell moves columns at once).
 function _dagAssignedRegion(c) {
+  const pr = _dagPeople();                                  // a person in the room this cell runs with, for you
+  if (pr && c && pr.of[c.id]) return pr.of[c.id];
   const tags = (c && c.tags) || [];
   for (const t of tags) if (t.startsWith('region=')) return t.slice(7);
   return '';
@@ -316,7 +318,15 @@ function _dagRegionNames() {
 }
 // The notebook's DECLARED destinations (the `regions` footer, resolved against the registry) — may
 // include regions with no cells yet, which still get a zone (an empty drop target). From server state.
-function _dagDeclaredRegions() { return (typeof nbState !== 'undefined' && nbState && nbState.regions) || []; }
+function _dagDeclaredRegions() {
+  const own = (typeof nbState !== 'undefined' && nbState && nbState.regions) || [];
+  const pr = _dagPeople();
+  return pr ? [...own, ...pr.names.map(n => ({ name: n.name, host: n.here ? n.label + "'s worker" : n.label + ' · away' }))] : own;
+}
+// The people writing the notebook together, as regions (collab.js): null outside a room.
+const _dagPeople = () => (window.slatePeopleRegions && window.slatePeopleRegions()) || null;
+const _dagPerson = name => { const pr = _dagPeople(); return pr ? pr.names.find(n => n.name === name) || null : null; };
+document.addEventListener('slate:regions', () => _dagQueue());
 function _dagRegionHost(name) { const r = _dagDeclaredRegions().find(r => r.name === name); return r ? r.host : ''; }
 // All region names = declared ∪ present, sorted → stable hue/zone ordering that doesn't dance.
 function _dagRegionNamesAll() {
@@ -324,6 +334,8 @@ function _dagRegionNamesAll() {
 }
 function _dagRegionHue(name) {
   if (!name) return null;
+  const person = _dagPerson(name);
+  if (person && person.hue) return person.hue;
   return _DAG_REGION_HUES[Math.max(0, _dagRegionNamesAll().indexOf(name)) % _DAG_REGION_HUES.length];
 }
 
@@ -1407,13 +1419,14 @@ function _dagCachedRegionRoutes(L, regEdges) {
 function _dagPartitionZones(parts) {
   return parts.map(p => {
     const isLocal = p.side === '';
-    const w = isLocal ? null : _dagRegionWorker(p.side);   // the live worker serving this region (if any)
+    const person = isLocal ? null : _dagPerson(p.side);    // a person in the room: their hub's worker
+    const w = isLocal || person ? null : _dagRegionWorker(p.side);   // the live worker serving this region (if any)
     return {
       name: p.side, isLocal,
       host: isLocal ? '' : ((w && w.host) || _dagRegionHost(p.side)),
       hue: isLocal ? '#586089' : (_dagRegionHue(p.side) || '#5a6a90'),
       x0: p.x0, y0: p.y0, x1: p.x1, y1: p.y1, empty: p.empty,
-      worker: w, wstatus: _dagWorkerStatus(w),            // aliveness for the header dot + hover card
+      worker: w, wstatus: person ? (person.here ? 'ok' : 'none') : _dagWorkerStatus(w),   // aliveness for the header dot + hover card
     };
   });
 }
@@ -1973,7 +1986,16 @@ function _dagRender() {
       _dagSuppressClick = true; setTimeout(() => { _dagSuppressClick = false; }, 0);   // swallow the click ECharts fires next
       const zn = _dagZoneAtPixel(e.offsetX, e.offsetY);      // which partition column did it land in?
       const target = zn ? zn.name : drag.from;               // a partition → that env (local column ⇒ ''); outside ⇒ no change
-      if (target !== drag.from) setCellRegion(drag.id, target);
+      if (target !== drag.from) {
+        // A person's zone: the cell runs on their worker for you. Out of one: back to its tags' region.
+        const person = _dagPerson(target);
+        if (person) window.slateRunOnPerson(drag.id, person.key, person.label);
+        else {
+          if (_dagPerson(drag.from)) window.slateRunOnPerson(drag.id, '', '');
+          const tagged = (((_dagCtx.m.byId[drag.id] || {}).tags) || []).find(t => t.startsWith('region=')) || '';
+          if (target !== tagged.slice(7)) setCellRegion(drag.id, target);
+        }
+      }
     });
     _dagChart.on('click', p => {
       if (!_dagCtx || _dagSuppressClick) return;
