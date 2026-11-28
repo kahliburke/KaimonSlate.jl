@@ -60,23 +60,80 @@ end
 
 collab_hosted() = get(ENV, "KAIMONSLATE_HOSTED", "") == "zemi"
 
-"""
-An id for hub `h` while it runs. Its pages put it in the room, so the pages of one hub (several people
-on a hosted hub, or one person's tabs) can choose one of them to carry the hub's changes to the room.
-"""
-_hub_run_id(h) = string(hash((gethostname(), getpid(), objectid(h))); base = 36)
-
-"""
-Stamp into a notebook page its hub's run id and, on a hosted hub, the page's viewer and room.
-"""
-function _inject_collab(html::AbstractString, h, req, nb)
-    html = replace(String(html), "window.__SLATE_HUB__=null;" => "window.__SLATE_HUB__=\"$(_hub_run_id(h))\";"; count = 1)
-    collab_hosted() || return html
+"Stamp the page's viewer and room into the notebook page of a hosted hub; the page as it is otherwise."
+function _inject_hosted(html::AbstractString, req, nb)
+    collab_hosted() || return String(html)
     who = HTTP.header(req, "X-Zemi-Name", "")
-    isempty(who) && return html
+    isempty(who) && return String(html)
     d = Dict("name" => who, "user" => HTTP.header(req, "X-Zemi-User", ""), "project" => HTTP.header(req, "X-Zemi-Project", ""),
              "document" => _ensure_docid!(nb))
-    return replace(html, "window.__SLATE_HOSTED__=null;" => "window.__SLATE_HOSTED__=" * replace(JSON.json(d), "</" => "<\\/") * ";"; count = 1)
+    return replace(String(html), "window.__SLATE_HOSTED__=null;" => "window.__SLATE_HOSTED__=" * replace(JSON.json(d), "</" => "<\\/") * ";"; count = 1)
+end
+
+# ── This hub's pages in a room ───────────────────────────────────────────────────────────────────
+# Several pages of one notebook can be in its room: people on a hosted hub, or one person's tabs. Each
+# sees every change to the notebook, whoever made it, so one of them carries the hub's changes to the
+# room and the room's to the hub, and starts an empty room; were each to, a new cell would be put in
+# the room once per page, each time with a fresh text in place of the one being typed into.
+#
+# A page in the room says so over its socket, with an id it makes, and says when it leaves; a socket
+# that closes takes its page out. The carrier is the page in longest. A page is told who carries when
+# it comes in, and every page when that changes, with how many of this hub's pages are in the room.
+
+const _ROOM_PAGES = Dict{String,Vector{Pair{String,Any}}}()   # notebook id → page id => its socket, oldest first
+const _ROOM_LOCK = ReentrantLock()
+
+"The page carrying notebook `nb`'s changes to its room, and how many of its pages are in it."
+collab_carrier(nb) = lock(_ROOM_LOCK) do
+    v = get(_ROOM_PAGES, nb.id, Pair{String,Any}[])
+    (; page = isempty(v) ? "" : first(v).first, pages = length(v))
+end
+
+# Change the room's pages of `nb` with `f!` and return the carrier before and after.
+function _room_pages!(f!, nb)
+    lock(_ROOM_LOCK) do
+        v = get!(_ROOM_PAGES, nb.id, Pair{String,Any}[])
+        before = (; page = isempty(v) ? "" : first(v).first, pages = length(v))
+        f!(v)
+        isempty(v) && delete!(_ROOM_PAGES, nb.id)
+        before, (; page = isempty(v) ? "" : first(v).first, pages = length(v))
+    end
+end
+
+"""
+    collab_page_in!(nb, conn, page) -> (; page, pages, changed)
+
+Page `page`, on socket `conn`, is in `nb`'s room. A page in already keeps its place, on `conn` if
+its socket reconnected before the old one was seen to close; one that left, or whose socket closed,
+comes in as the newest. Returns who carries now, which the page is told, how many of the hub's pages
+are in the room, and whether either changed (and was announced). So do `collab_page_out!` and
+`collab_conn_closed!`.
+"""
+collab_page_in!(nb, conn, page::AbstractString) = _room_changed(nb, _room_pages!(nb) do v
+    i = findfirst(p -> p.first == page, v)
+    if i === nothing
+        filter!(p -> p.second !== conn, v)       # a socket holds one page
+        push!(v, String(page) => conn)
+    else
+        v[i] = String(page) => conn
+    end
+end)
+
+"Page `page` has left `nb`'s room."
+collab_page_out!(nb, page::AbstractString) = _room_changed(nb, _room_pages!(v -> filter!(p -> p.first != page, v), nb))
+
+"Socket `conn` has closed: its page is no longer in `nb`'s room."
+collab_conn_closed!(nb, conn) = _room_changed(nb, _room_pages!(v -> filter!(p -> p.second !== conn, v), nb))
+
+# Tell the notebook's pages when who carries, or how many of this hub's pages are in the room, changed.
+function _room_changed(nb, (before, now))
+    changed = before != now
+    changed && _announce_carrier(nb, now)
+    return (; now..., changed)
+end
+_announce_carrier(nb, c) = try
+    _ws_broadcast!(nb, JSON.json(Dict("t" => "carrier", "page" => c.page, "pages" => c.pages)))
+catch
 end
 
 # ── The room's changes, applied here ─────────────────────────────────────────────────────────────

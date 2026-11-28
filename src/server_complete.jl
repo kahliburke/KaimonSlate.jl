@@ -2186,8 +2186,8 @@ function _make_router(h::Hub)
         # posture + presentation defaults into the shell, so the page knows which UI to build
         # before its first paint (a page that painted the authoring chrome and then tore it down
         # would flash every control app mode exists to hide).
-        _html(_inject_collab(_inject_kinds(_inject_app(_inject_imports(read(_ASSET, String), _effective_imports(nb)), h, nb;
-                                                       preview = _app_preview(req.target))), h, req, nb))
+        _html(_inject_hosted(_inject_kinds(_inject_app(_inject_imports(read(_ASSET, String), _effective_imports(nb)), h, nb;
+                                                       preview = _app_preview(req.target))), req, nb))
     end)
     # A job cell's scheduler options, read and written as a MAP rather than as header tags: half of
     # what a scheduler accepts cannot survive a header (`--licenses=ansys@srv` loses its `=` to the
@@ -4474,8 +4474,19 @@ function _ws_calls(stream, nb::LiveNotebook; app::Bool = false)
                 end
                 req = try; JSON.parse(raw isa String ? raw : String(raw)); catch; nothing; end
                 (req isa AbstractDict) || continue
+                if !app && get(req, "t", "") == "room"   # the page is in the notebook's room, or has left it (collab.jl)
+                    page = string(get(req, "page", ""))
+                    isempty(page) && continue
+                    if get(req, "in", false) === true
+                        now = collab_page_in!(nb, c, page)
+                        _ws_send!(c, JSON.json(Dict("t" => "carrier", "page" => now.page, "pages" => now.pages)))
+                    else
+                        collab_page_out!(nb, page)
+                    end
+                    continue
+                end
                 cid = get(req, "id", nothing)
-                cid === nothing && continue      # no id ⇒ not a call (a one-way send is reserved for later)
+                cid === nothing && continue      # no id ⇒ not a call
                 ch = string(get(req, "channel", "")); args = get(req, "args", nothing)
                 nbuf = get(req, "nbuf", 0)
                 bufs = pop!(upbuf, string(cid), Vector{UInt8}[])   # buffers this call announced (empty if none)
@@ -4501,6 +4512,7 @@ function _ws_calls(stream, nb::LiveNotebook; app::Bool = false)
             end
         finally
             _ws_unregister!(nb, c)
+            collab_conn_closed!(nb, c)           # its page, if in the room, is no longer
             close(c.out)                         # ends the writer task
             _ws_release_pending!(c)              # what it still held will not be sent
         end

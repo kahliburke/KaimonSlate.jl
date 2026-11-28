@@ -54,7 +54,7 @@
       try { sock = new WebSocket(WS_URL); } catch (e) { ready = null; scheduleReconnect(); reject(e); return; }
       ws = sock;
       sock.binaryType = 'arraybuffer';                      // receive binary numeric frames as ArrayBuffer
-      sock.onopen = () => resolve(sock);
+      sock.onopen = () => { resolve(sock); document.dispatchEvent(new CustomEvent('slate:socket-open')); };
       sock.onmessage = (ev) => {
         if (ev.data instanceof ArrayBuffer) { _dispatchBinary(ev.data); return; }   // binary numeric frame
         let m; try { m = JSON.parse(ev.data); } catch (_) { return; }
@@ -73,6 +73,10 @@
         }
         if (m.t === 'health') {                               // watchdog status push (replaces the GET /api/health poll)
           try { window.onSlateHealth && window.onSlateHealth(m.data); } catch (_) {}
+          return;
+        }
+        if (m.t === 'carrier') {                              // which of this hub's pages carries its changes to the room (collab.js)
+          try { window.onSlateCarrier && window.onSlateCarrier(m); } catch (_) {}
           return;
         }
         if (m.t === 'log') {                                  // worker log line push (live tail into an open popup)
@@ -131,6 +135,12 @@
   // `buffers` (optional): an array of ArrayBuffer/TypedArray sent as native binary WS frames (correlated by
   // call id) BEFORE the JSON call — the server decodes them and hands the handler `args.__slate_buffers`
   // (a `Vector{Vector{UInt8}}`). No base64: real binary on the same socket the numeric stream already uses.
+  // A one-way message to the hub (no reply), sent once the socket is open.
+  window.slateSocketSend = async function (msg) {
+    const sock = await connect();
+    sock.send(JSON.stringify(msg));
+  };
+
   window.slateCall = async function (channel, args, onProgress, buffers) {
     if (!NB_ID) throw new Error('slateCall: no notebook id in the page URL');
     await connect();

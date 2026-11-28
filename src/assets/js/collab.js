@@ -405,18 +405,20 @@
   }
 
   // Pages of one hub share its notebook: several people on a hosted hub, or one person's tabs. Each
-  // sees the hub's changes, whoever made them, so one of them carries the hub's changes to the room and
-  // the room's to the hub: the one in the room with the lowest client id. Were each to carry them, a new
-  // cell would be put in the room twice, the second time with a fresh text in place of the one being
-  // typed into. The others keep `base` at what the room and the hub both have, ready to carry on.
-  const HUB = window.__SLATE_HUB__ || null;
-  function carrier() {
-    if (!S || !HUB) return true;
-    const me = S.awareness.clientID;
-    let first = me;
-    S.awareness.getStates().forEach((st, c) => { if (st && st.hub === HUB && c < first) first = c; });
-    return first === me;
-  }
+  // sees the hub's changes, whoever made them, so the hub names one of them to carry its changes to the
+  // room and the room's to the hub (collab.jl). Were each to carry them, a new cell would be put in the
+  // room once per page, each time with a fresh text in place of the one being typed into. A page not
+  // named keeps `base` at what the room and the hub both have, ready to carry on when it is.
+  const PAGE = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  const carrier = () => !!S && S.carrier === PAGE;
+  const inRoom = on => window.slateSocketSend && window.slateSocketSend({ t: 'room', page: PAGE, in: on }).catch(() => {});
+  window.onSlateCarrier = m => {
+    if (!S) return;
+    const was = carrier();
+    S.carrier = m.page; S.hubPages = m.pages;
+    if (!was && carrier() && S.base) reconcileSoon();
+  };
+  document.addEventListener('slate:socket-open', () => { if (S) inRoom(true); });   // again, after a reconnect
   function follow() {
     const R = roomNb(), here = new Set(cells().map(c => c.id));
     const order = R.order.filter(id => here.has(id)), meta = {};
@@ -919,12 +921,12 @@
   // most a few seconds otherwise (the relay takes over a peer not reached directly after five).
   function whenSynced(done) {
     const t0 = Date.now();
-    // Everyone else here a page of this hub: none of them has a copy of its own to wait for.
+    // Everyone else here a page of this hub (the hub says how many are in the room): none of them has
+    // a copy of its own to wait for.
     const ownHubOnly = () => {
-      if (!HUB) return false;
-      let others = 0, mine = 0;
-      S.awareness.getStates().forEach((st, c) => { if (c !== S.awareness.clientID && st && st.user) { others++; if (st.hub === HUB) mine++; } });
-      return others > 0 && others === mine;
+      let others = 0;
+      S.awareness.getStates().forEach((st, c) => { if (c !== S.awareness.clientID && st && st.user) others++; });
+      return S.hubPages > 1 && others === S.hubPages - 1;
     };
     const check = () => {
       if (!S) return;
@@ -965,20 +967,14 @@
     const chosen = localStorage.getItem('slateCollabColor');
     const color = chosen && COLORS.includes(chosen) ? chosen : COLORS[nameHash % COLORS.length];
     awareness.setLocalStateField('user', { name: t.name || 'Someone', color, colorLight: color + '33', since: Date.now() });
-    if (HUB) awareness.setLocalStateField('hub', HUB);
     S = { SY, doc, awareness, order: doc.getArray('order'), meta: doc.getMap('meta'), texts: doc.getMap('text'),
           committed: doc.getMap('committed'), bound: new Map(), unshared: new Set(), runs: new Map(), asking: new Map(), base: null, applying: false, pref: color,
           kb, project, mode, room: t.room, name: t.name, others: t.rooms || [], started: Date.now() };
     S.provider = new Room(SY, { ws: t.ws, room: t.room, doc, awareness, mode, onChange: () => { decorate(); ui.render(); } });
+    inRoom(true);
     sessionStorage.setItem(inRoomKey(), JSON.stringify({ kb, project, mode }));
     S.hubTimer = setInterval(pollHubs, 3000);
     awareness.on('change', recolor);
-    S.carrying = null;
-    awareness.on('change', () => {
-      if (!S || !S.base) return;
-      const now = carrier();
-      if (now !== S.carrying) { S.carrying = now; if (now) reconcileSoon(); }
-    });
     S.committed.observe(ev => { if (!ev.transaction.local && S.base) for (const id of ev.keysChanged) applyCommit(id); });
     S.texts.observeDeep(() => { if (S.hubs && ((S.hubs.granted || []).length || (S.hubs.received || []).length)) computeSoon(); });
     S.texts.observeDeep(evs => {
@@ -1034,6 +1030,7 @@
     if (!S) return;
     const s = S;
     S = null;
+    inRoom(false);
     bindAll();                         // editors let go of the shared texts
     s.provider.close();
     clearInterval(s.hubTimer);

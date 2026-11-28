@@ -1113,6 +1113,90 @@ end
     end
 end
 
+# Pages of one notebook in its room, kept by the hub: the page in longest carries the hub's changes to
+# the room. Every order of coming in, leaving and a socket closing names exactly one carrier, and the
+# pages are told only when who carries, or how many are in, changes.
+@testset "the hub names one of its pages in the room to carry its changes" begin
+    RE = KaimonSlate.ReportEngine
+    mk(id) = NS.LiveNotebook(id, tempname() * ".jl", RE.parse_report("#%% code id=a\na = 1\n"),
+        RE.InProcessKernel(), 1, String[], String[], ReentrantLock(), Channel{String}[],
+        ReentrantLock(), "", false, Dict{String,String}())
+    nb = mk("roompages-1")
+    a, b, c = Ref(:a), Ref(:b), Ref(:c)                  # three sockets
+    @test NS.collab_carrier(nb) == (; page = "", pages = 0)
+    @test NS.collab_page_in!(nb, a, "A") == (; page = "A", pages = 1, changed = true)
+    @test NS.collab_page_in!(nb, b, "B") == (; page = "A", pages = 2, changed = true)
+    @test NS.collab_page_in!(nb, a, "A").changed == false            # said twice: nothing to tell
+    @test NS.collab_page_in!(nb, c, "C") == (; page = "A", pages = 3, changed = true)
+    # The carrier leaves: the page in longest after it carries.
+    @test NS.collab_page_out!(nb, "A") == (; page = "B", pages = 2, changed = true)
+    @test NS.collab_page_out!(nb, "A").changed == false              # already out
+    # It comes back: as the newest, so the carrier stays.
+    @test NS.collab_page_in!(nb, a, "A") == (; page = "B", pages = 3, changed = true)
+    # The carrier's socket closes; a page that reconnects on a new socket comes in as the newest.
+    @test NS.collab_conn_closed!(nb, b) == (; page = "C", pages = 2, changed = true)
+    b2 = Ref(:b2)
+    @test NS.collab_page_in!(nb, b2, "B") == (; page = "C", pages = 3, changed = true)
+    # A socket that held no page in the room closes: nothing to tell.
+    @test NS.collab_conn_closed!(nb, Ref(:none)).changed == false
+    # A page in already whose socket reconnects before the old one is seen to close keeps its place,
+    # on the new socket; the old one closing then takes nothing out.
+    a2 = Ref(:a2)
+    @test NS.collab_page_in!(nb, a2, "A") == (; page = "C", pages = 3, changed = false)
+    @test NS.collab_conn_closed!(nb, a).changed == false
+    @test NS.collab_carrier(nb) == (; page = "C", pages = 3)
+    # Several leaving at once, from different tasks: the room ends empty and is forgotten.
+    @sync for p in ("A", "B", "C"); Threads.@spawn NS.collab_page_out!(nb, p); end
+    @test NS.collab_carrier(nb) == (; page = "", pages = 0)
+    @test !haskey(NS._ROOM_PAGES, nb.id)
+    # Notebooks are separate rooms.
+    other = mk("roompages-2")
+    NS.collab_page_in!(nb, a, "A"); NS.collab_page_in!(other, b, "B")
+    @test NS.collab_carrier(nb).page == "A" && NS.collab_carrier(other).page == "B"
+    NS.collab_conn_closed!(nb, a); NS.collab_conn_closed!(other, b)
+end
+
+# The same over the pages' own sockets to a running hub: a page that comes in is told who carries, the
+# others hear when that changes, and a page whose socket closes is taken out.
+@testset "pages say over their socket that they are in the room, and are told who carries" begin
+    HTTP, JSON = NS.HTTP, NS.JSON
+    nbp = tempname() * ".jl"; write(nbp, "#%% code id=a\na = 1\n")
+    with_hub() do hub
+        id = NS.open_notebook!(hub, nbp; autorun = false)
+        url = "ws://127.0.0.1:$(hub.port)/api/$id/ws"
+        # A page: its socket's carrier messages in a channel, and a way to send.
+        function page(f)
+            heard = Channel{Any}(32)
+            HTTP.WebSockets.open(url) do ws
+                @async try
+                    for msg in ws
+                        m = JSON.parse(String(msg))
+                        get(m, "t", "") == "carrier" && put!(heard, (m["page"], m["pages"]))
+                    end
+                catch
+                end
+                f(m -> HTTP.WebSockets.send(ws, JSON.json(m)), heard)
+            end
+        end
+        next(ch) = (t = Timer(_ -> close(ch), 10); v = try; take!(ch); catch; :timeout; end; close(t); v)
+        page() do sendA, heardA
+            sendA(Dict("t" => "room", "page" => "A", "in" => true))
+            @test next(heardA) == ("A", 1)                     # announced, and told on coming in
+            @test next(heardA) == ("A", 1)
+            page() do sendB, heardB
+                sendB(Dict("t" => "room", "page" => "B", "in" => true))
+                @test next(heardA) == ("A", 2)                 # the others hear one more is in
+                @test ("A", 2) in (next(heardB), next(heardB))
+            end
+            # B's socket closed: A is told it is the only page in the room.
+            @test next(heardA) == ("A", 1)
+            sendA(Dict("t" => "room", "page" => "A", "in" => false))
+            @test next(heardA) == ("", 0)
+        end
+        @test NS.collab_carrier(hub.notebooks[id]) == (; page = "", pages = 0)
+    end
+end
+
 @testset "a client is behind only when its queue has waited, not when a burst is queued" begin
     # A fast reply arrives as a burst of small messages, queued faster than the page's writer is
     # scheduled. That is not a slow client, and the burst goes through whole.
