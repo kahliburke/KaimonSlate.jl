@@ -259,6 +259,8 @@ live ("what if the damping doubles?") shows both curves at once.
 
 In the PDF deck, a picture with no width of its own has its natural size, as on the live deck. One pixel is one slide unit, up to the width of its column. The text of an output is 0.7 of the body text size.
 
+A package can draw its own figures for the PDF deck. See [Deck templates](deck-templates.md). An SVG with no absolute `width` or `height` fills its column.
+
 ### Makie figures that build
 
 A CairoMakie figure can build on a slide too. Draw it as usual, keep the plots you want to bring in,

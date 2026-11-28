@@ -55,21 +55,17 @@ function _component_slots(c::Cell)
     return [(s - 1, i) for (s, i) in enumerate(findall(_has_component, c.interp))]
 end
 
-# The notebook's component figures, keyed `(cell id, slot)`. Called BEFORE the caller takes
-# `nb.lock`, like the other warm passes — each round-trip blocks up to its timeout, and holding the
-# notebook lock for that would stall everything else on the notebook for the whole export. Nothing
-# is cached between exports: a component draws from live state, so a stale picture is worse than
-# paying the round-trip again. Best-effort — a mount that fails or times out is simply absent, and
-# the caller says so rather than dropping it silently.
 # Rasterise every HTML-output cell (a record grid, a custom card) in ONE round-trip, before the
 # document is written, so `_emit_output!` finds each picture already in the snapshot store. Asking
 # per cell as it emits costs a push and a 4 s wait EACH, so a notebook with a dozen of them spends a
 # dozen timeouts in series and the slowest raster quietly comes out as text — the failure is per
-# cell, silent, and different run to run. Returns how many pictures arrived.
-function _warm_html_rasters!(nb::LiveNotebook; theme::AbstractString = "")
+# cell, silent, and different run to run. Returns how many pictures arrived. A cell whose figure
+# hook gave a picture (in `figs`) needs no raster.
+function _warm_html_rasters!(nb::LiveNotebook; theme::AbstractString = "", figs::_CompFigs = _NO_COMPFIGS)
     ids = lock(nb.lock) do
         [c.id for c in nb.report.cells if _has_html_output(c) && !_has_server_raster(nb, c.id) &&
-                                          _output_chunk(c.output, "text/markdown") === nothing]   # typeset instead
+                                          _output_chunk(c.output, "text/markdown") === nothing &&   # typeset instead
+                                          !haskey(figs, (c.id, _hook_slot(0)))]
     end
     isempty(ids) && return 0
     return try; request_live_inspect_many(nb, ids; theme = theme); catch; 0; end
@@ -99,14 +95,29 @@ function _warm_vector_figs!(nb::LiveNotebook, figs::_CompFigs; progress = nothin
     return figs
 end
 
-function _warm_component_figs!(nb::LiveNotebook; theme::AbstractString = "midnight", progress = nothing)
+# The notebook's component figures, keyed `(cell id, slot)`, into `figs`. Called BEFORE the caller
+# takes `nb.lock`, like the other warm passes — each round-trip blocks up to its timeout, and holding
+# the notebook lock for that would stall everything else on the notebook for the whole export. Nothing
+# is cached between exports: a component draws from live state, so a stale picture is worse than
+# paying the round-trip again. Best-effort — a mount that fails or times out is simply absent, and
+# the caller says so rather than dropping it silently. An output whose figure hook already gave a
+# picture is not asked: the Julia hook wins. `geo` gives the size fields of the component's `ctx`
+# (see `_figure_ctx`).
+function _warm_component_figs!(nb::LiveNotebook, figs::_CompFigs, geo; theme::AbstractString = "midnight",
+                               progress = nothing)
     targets = lock(nb.lock) do
-        [(c.id, s) for c in nb.report.cells for (s, _) in _component_slots(c)]
+        [(c.id, s, i) for c in nb.report.cells for (s, i) in _component_slots(c)]
     end
-    figs = _CompFigs()
-    for (cid, slot) in targets
+    for (cid, slot, i) in targets
+        haskey(figs, (cid, _hook_slot(i))) && continue
         progress === nothing || (try; progress(cid); catch; end)
-        got = try; request_live_compfig(nb, cid, slot, theme); catch; nothing; end
+        ctx = _figure_ctx(geo, cid, i)
+        got = try
+            request_live_compfig(nb, cid, slot, theme; width = ctx.width, max_height = ctx.max_height, scale = ctx.scale,
+                                 text_size = ctx.text_size, roles = ctx.roles)
+        catch
+            nothing
+        end
         got === nothing || (figs[(cid, slot)] = got)
     end
     return figs
@@ -125,6 +136,182 @@ function _comp_fig_width_pct(bytes::Vector{UInt8}, ext::AbstractString)
     w = tryparse(Float64, String(m.captures[1]))
     (w === nothing || w <= 0) && return nothing
     return clamp(round(Int, 100 * w / _COMP_FIG_REF_PX), 25, 100)
+end
+
+# ── Figures from the figure hook ──────────────────────────────────────────────────────────────────
+# The type of a value can have a `slate_export_figure` method (SlateExtensionsBase): the value draws its
+# own picture for the export, on the worker that ran its cell, with no tab. Its output carries a marker
+# chunk (capture.jl `_FIGURE_HOOK_MIME`). Before the document is written, the export asks the hook for
+# each marked output, with the size of the column of the figure, and keeps the picture with the
+# component figures under `_hook_slot(i)`: `i` is 0 for the output of a code cell and the index of the
+# value for a `{{ }}` or fence value of a markdown cell. The hook picture comes before every other path
+# of the output.
+const _TYPST_FIGURE_MIMES = ("application/pdf", "image/svg+xml", "image/png")   # the order Typst asks in
+const _FIGURE_MIME_EXT = Dict("application/pdf" => "pdf", "image/svg+xml" => "svg", "image/png" => "png")
+_hook_slot(i::Integer) = -2 - Int(i)
+_hook_output(o) = o !== nothing && any(ch -> ch.mime == ReportEngine._FIGURE_HOOK_MIME, o.display)
+
+# The size of a figure for an export: `width` maps `(cell id, slot)` to the width of the column of the
+# figure in px, `body` is the width of a figure that is not in it, `max_height` the figure cap (`nothing`
+# in a document), `palette` the Slate palette of the figures, `text_size` the body text size in px and
+# `roles` the colour roles as hex.
+_figure_ctx(geo, cid::AbstractString, slot::Integer) =
+    SlateExtensionsBase.FigureContext(; width = get(geo.width, (String(cid), Int(slot)), geo.body),
+                                      max_height = geo.max_height, scale = 2.0, slate_palette = geo.palette,
+                                      dark = !_export_is_light(geo.palette), text_size = geo.text_size,
+                                      roles = geo.roles)
+
+# The colour roles of the settings `s` as hex, in the Slate palette `palette` (`deck_settings_dict`).
+_figure_roles(s, palette::AbstractString) =
+    Dict{String,String}(k => String(v) for (k, v) in deck_settings_dict(s; palette)["roles"])
+
+# The outputs whose value has a figure hook, as `(cell, slot, region, held)`: slot 0 is the output of a
+# code cell, slot `i` the `i`-th `{{ }}` or fence value of a markdown cell. `held` is false for the
+# output of a code cell that the memo restored: that run did not happen, so a value that its worker
+# keeps is of an earlier run, maybe with other inputs.
+_hook_targets(nb::LiveNotebook) = lock(nb.lock) do
+    out = Tuple{String,Int,String,Bool}[]
+    for c in nb.report.cells
+        renders(c.kind) || continue
+        if is_prose(c.kind)
+            for (i, o) in enumerate(c.interp)
+                _hook_output(o) && push!(out, (c.id, i, _cell_region(c), true))
+            end
+        elseif _hook_output(c.output)
+            push!(out, (c.id, 0, _cell_region(c), c.output.memo != "restored"))
+        end
+    end
+    out
+end
+
+_hook_throw_warning(cid, r) =
+    "Cell $cid: the figure hook of $(r.type) threw an error, so the output prints as it shows: $(r.error)"
+
+# Ask the figure hook for the picture of each marked output and keep it in `figs`. A hook that throws
+# adds a line to `warnings`. The cells whose worker keeps no value for an output add one line together,
+# with their ids. Their output comes from storage: the hub restored it from the memo, or the notebook
+# opened from its stored outputs and did not run, or its worker is not running. A run of the notebook
+# restores such a cell from the memo again; only a forced run of the cell (its ▶) computes the value.
+# Called before the caller takes `nb.lock`, like the other warm passes.
+function _warm_hook_figs!(nb::LiveNotebook, figs::_CompFigs, warnings::Vector{String}, geo; progress = nothing)
+    stored = String[]
+    for (cid, slot, region, held) in _hook_targets(nb)
+        k = held ? _running_kernel(nb, region) : nothing
+        k === nothing && (push!(stored, cid); continue)
+        progress === nothing || (try; progress(cid); catch; end)
+        r = try; ReportEngine.export_figure(k, cid, slot, _TYPST_FIGURE_MIMES, _figure_ctx(geo, cid, slot)); catch; nothing; end
+        r === nothing && continue
+        if !r.held
+            push!(stored, cid)
+        elseif !isempty(r.mime)
+            figs[(cid, _hook_slot(slot))] = (r.bytes, _FIGURE_MIME_EXT[r.mime])
+        elseif !isempty(r.error)
+            push!(warnings, _hook_throw_warning(cid, r))
+        end
+    end
+    isempty(stored) || push!(warnings, _stored_figs_warning(unique!(stored)))
+    return figs
+end
+
+# The warning for the cells whose figure output comes from storage. The advice comes first and the cell
+# ids last, so that the header of the export dialog (300 characters a line) cuts ids, not the advice.
+function _stored_figs_warning(cells::Vector{String})
+    one = length(cells) == 1
+    return string("The output of ", one ? "a cell" : "$(length(cells)) cells", " comes from storage (the memo or ",
+                  "the saved notebook), so the figure hook has no value to draw and the PDF has the output as it ",
+                  "shows. Run ", one ? "the cell" : "each cell", " with its ▶ button, then export again: a run of ",
+                  "the notebook restores it from the memo. ", one ? "Cell: " : "Cells: ", join(cells, ", "), ".")
+end
+
+# The width of each `{{ }}` value of the markdown `src` (numbered from `ib + 1`) in a column `w` px wide,
+# into `out`. A `:::: columns` group shares the width among its columns (`_column_widths`). Returns the
+# number of the last value.
+function _interp_widths!(out, cid::AbstractString, src::AbstractString, ib::Integer, w::Real, gap::Real)
+    for p in _split_columns(src)
+        if p isa AbstractString
+            n = _md_interp_count(p)
+            for g in ib+1:ib+n
+                out[(String(cid), g)] = Float64(w)
+            end
+            ib += n
+        else
+            for (j, col) in enumerate(p.cols)
+                ib = _interp_widths!(out, cid, col, ib, _column_widths(p.widths, w, gap)[j], gap)
+            end
+        end
+    end
+    return ib
+end
+
+# The widths of the columns of a `:::: columns` group `w` wide, with `gap` between them, as `slidecols`
+# draws them. A percentage is of `w`, and percentages that fill the row or more shrink in proportion. A
+# column with no width shares the rest equally; so does a width in another unit.
+function _column_widths(widths, w::Real, gap::Real)
+    avail = w - (length(widths) - 1) * gap
+    pct = [endswith(x, "%") ? parse(Float64, chop(x)) : nothing for x in widths]
+    all(!isnothing, pct) && sum(pct) >= 100 && return [avail * p / sum(pct) for p in pct]
+    rest = max(avail - sum((w * p / 100 for p in pct if p !== nothing); init = 0.0), 0.0) / max(count(isnothing, pct), 1)
+    return [p === nothing ? rest : w * p / 100 for p in pct]
+end
+
+# The figure geometry of a slide deck (see `_figure_ctx`), in px = u. The body is `body_width` of the deck
+# template, else the slide width less the base margin `_DECK_PAD_X` on each side. A row of `n` cells
+# shares it with `columns.row-gap` between the cells. A markdown cell has the padding `_MDCELL_PAD_X`
+# of `mdcell` on each side.
+# The figure cap is `fit.figure-cap` of the slide height.
+function _slide_figure_geometry(nb::LiveNotebook, ds, ratio::AbstractString, level::Integer, palette::AbstractString;
+                                page_palette::AbstractString = palette)
+    W, H = deck_canvas(ratio)
+    t = notebook_deck_template(nb)
+    body = something(t === nothing ? nothing : t.body_width, W - 2.0 * _DECK_PAD_X)
+    rowgap, gap = ds.values["columns"]["row-gap"].value, ds.values["columns"]["gap"].value
+    width = Dict{Tuple{String,Int},Float64}()
+    lock(nb.lock) do
+        fm = report_frontmatter(nb.report)
+        bycell = Dict(c.id => c for c in nb.report.cells)
+        for sl in slide_deck(nb; level, drop = c -> c.id in fm.skip || :bibliography in c.flags),
+            row in unique(b.row for b in sl.frags)
+            fs = filter(b -> b.row == row, sl.frags)
+            cw = (body - (length(fs) - 1) * rowgap) / length(fs)
+            for f in fs
+                c = bycell[f.cell]
+                is_prose(c.kind) ? _interp_widths!(width, c.id, something(f.src, c.source), f.interpbase, cw - 2 * _MDCELL_PAD_X, gap) :
+                                   (width[(c.id, 0)] = cw)
+            end
+        end
+    end
+    return (; width, body, max_height = ds.values["fit"]["figure-cap"] * H, palette = String(palette),
+            text_size = Float64(ds.values["text"]["size"].value), roles = _figure_roles(ds.values, page_palette))
+end
+
+# The figure geometry of a document (see `_figure_ctx`), in px at 96 dpi: the text width of the A4 page,
+# or one of its two columns (Typst `columns` puts 4 % between them). A row of cells shares the column
+# with the 1.2 em gutter of its grid. No figure cap.
+function _doc_figure_geometry(nb::LiveNotebook; style::AbstractString, cols::Integer, body::AbstractString,
+                              palette::AbstractString)
+    st = get(_STYLES, style, _STYLES["article"])
+    px(mm) = mm / 25.4 * 96
+    textw = px(210 - 20 * parse(Float64, match(r"x: ([\d.]+)cm", st.margin)[1]))
+    colw = cols == 2 ? 0.48 * textw : textw
+    gutter = 1.2 * parse(Float64, chop(_body_size(body); tail = 2)) * 96 / 72
+    width = Dict{Tuple{String,Int},Float64}()
+    lock(nb.lock) do
+        fm = report_frontmatter(nb.report)
+        cells = filter(c -> renders(c.kind), nb.report.cells)
+        rowopen, _, rowmembers = _column_row_brackets(cells,
+            c -> !(:collapsed in c.flags) && !(c.id in fm.skip) && !(:bibliography in c.flags))
+        n = 1
+        for c in cells
+            haskey(rowopen, c.id) && (n = rowopen[c.id])
+            w = c.id in rowmembers ? (colw - (n - 1) * gutter) / n : colw
+            for slot in (is_prose(c.kind) ? (1:length(c.interp)) : (0:0))
+                width[(c.id, slot)] = w
+            end
+        end
+    end
+    return (; width, body = colw, max_height = nothing, palette = String(palette),
+            text_size = parse(Float64, chop(_body_size(body); tail = 2)) * 96 / 72,
+            roles = _figure_roles(deck_settings("", "").values, palette))
 end
 
 # LaTeX macro shims for commands mitex lacks. mitex honors parameterized \newcommand, so
@@ -562,7 +749,7 @@ function _typst_preamble_slides(title::AbstractString; syntax::AbstractString = 
       let a = MEDIASZ.at(src, default: (:))
       let (w, h) = (a.at("width", default: none), a.at("height", default: none))
       if a.at("block", default: false) and h == none and a.at("align", default: "center") == "center" {
-        return [#metadata((p: src, w: if w == none { none } else { mdlen(w) })) <slate-fig>]
+        return [#metadata((p: src, w: if w == none { none } else { mdlen(w) }, hook: a.at("hook", default: false))) <slate-fig>]
       }
       let im = image(src, alt: alt, width: mdlen(w), height: mdlen(h))
       if a.at("block", default: false) { align(mdalign(a.at("align", default: "center")), [#box(im) <slate-figure>]) } else { im }
@@ -612,24 +799,61 @@ function _typst_preamble_slides(title::AbstractString; syntax::AbstractString = 
     #let errblock(s) = block(width: 100%, inset: 19 * u, fill: $(p.errbg), radius: 8 * u, text(size: 0.875em, fill: $(p.errfg), raw(s)))
     // A figure is a marker that `fit` sizes for the slide. `width` is an upper bound on its drawn
     // width: a ratio of the column, or a length. With no `width`, the full size of a figure is the
-    // natural size of the picture that the live deck shows (`natural-w`), at most its column. At
-    // figure scale `f`, a figure is `f` of its full size, and at most `FIT.fig-cap` of the slide
-    // height. Outside `fit` it is drawn at `f = 1`. The sized picture has the label `<slate-figure>`:
-    // the rule for that label, after the deck template, gives it to `draw.figure`.
-    #let figureimg(p, width: none) = [#metadata((p: p, w: width)) <slate-fig>]
-    // The natural width in CSS px (1/96 in), which is `u` on the slide, of a PNG (its pixel width: a
-    // browser does not read its density) or an SVG. A PDF figure (a Makie figure) shows on the live
-    // deck as a PNG at twice its size, so it fills its column: `none`.
-    #let natural-w(p, n) = if lower(p).ends-with(".png") {
+    // natural size of the picture that the live deck shows (`natural-w`), at most its column. A picture
+    // with no natural size fills its column. At figure scale `f`, a figure is `f` of its full size, and
+    // at most `FIT.fig-cap` of the slide height. Outside `fit` it is drawn at `f = 1`. The sized picture
+    // has the label `<slate-figure>`: the rule for that label, after the deck template, gives it to
+    // `draw.figure`.
+    #let figureimg(p, width: none, hook: false) = [#metadata((p: p, w: width, hook: hook)) <slate-fig>]
+    // The root `<svg>` tag of an SVG file: `width` and `height` tell if the tag has that size as an
+    // absolute length (a number, px, pt, ...; not `%`), `aspect` is height / width of its `viewBox`,
+    // `none` without one.
+    #let svg-tag(p) = {
+      let m = read(p).match(regex("<svg[^>]*"))
+      let t = if m == none { "" } else { m.text }
+      let absolute(k) = {
+        let a = t.match(regex("[[:space:]]" + k + "[[:space:]]*=[[:space:]]*[^[:space:]>]+"))
+        a != none and not a.text.contains("%")
+      }
+      let vb = t.match(regex("[[:space:]]viewBox[[:space:]]*=[[:space:]]*.([-0-9.eE,[:space:]]+)"))
+      let q = if vb == none { () } else { vb.captures.at(0).trim().split(regex("[,[:space:]]+")) }
+      (width: absolute("width"), height: absolute("height"),
+       aspect: if q.len() == 4 and float(q.at(2)) > 0 { float(q.at(3)) / float(q.at(2)) })
+    }
+    // The size of an SVG as a browser draws it, from `n`, the size that Typst measures. With one
+    // absolute side, Typst gives the other side the viewBox size; the browser takes it from the
+    // viewBox aspect.
+    #let svg-size(n, s) = if s.aspect == none or s.width == s.height { n } else if s.width {
+      (width: n.width, height: n.width * s.aspect)
+    } else { (width: n.height / s.aspect, height: n.height) }
+    // The natural width in CSS px (1/96 in), which is `u` on the slide, or `none` for a picture with no
+    // natural size. `n` is the size of the picture and `svg` the root tag of an SVG that is not a hook
+    // picture (`svg-tag`). A PNG has its pixel width (a browser does not read its density). An SVG has
+    // a natural size only when its root tag has an absolute `width` or `height`: the browser takes the
+    // other side from the aspect. An SVG with only a `viewBox`, or with sizes in `%`, fills its column
+    // on the live deck: `none`. A PDF figure (a Makie figure) shows on the live deck as a PNG at twice
+    // its size, so it fills its column: `none`. A picture of a figure hook (`hook`) has the size at
+    // which the live deck draws its value: the page size of a PDF or an SVG, and a PNG at
+    // `FigureContext.scale` (2) px for each px.
+    #let natural-w(p, n, hook: false, svg: none) = if lower(p).ends-with(".png") {
       let b = read(p, encoding: none)
-      b.at(16) * 16777216 + b.at(17) * 65536 + b.at(18) * 256 + b.at(19)
-    } else if lower(p).ends-with(".svg") { n.width / (1in / 96) }
+      (b.at(16) * 16777216 + b.at(17) * 65536 + b.at(18) * 256 + b.at(19)) / if hook { 2 } else { 1 }
+    } else if hook { n.width / (1in / 96) } else if svg != none {
+      if svg.width or svg.height { n.width / (1in / 96) }
+    }
+    // An SVG with one absolute side is drawn in the box of its browser size (`svg-size`). Typst draws
+    // the viewBox in the middle of the box that it measures, so `cover` crops the empty bands.
     #let drawfig(v, f) = layout(c => {
-      let n = measure(image(v.p))
-      let nw = natural-w(v.p, n)
+      let hook = v.at("hook", default: false)
+      let svg = if not hook and lower(v.p).ends-with(".svg") { svg-tag(v.p) }
+      let n = if svg != none { svg-size(measure(image(v.p)), svg) } else { measure(image(v.p)) }
+      let nw = natural-w(v.p, n, hook: hook, svg: svg)
       let cw = if v.w != none { if type(v.w) == ratio { c.width * v.w } else { calc.min(c.width, v.w) } } else if nw == none { c.width } else { calc.min(c.width, nw * u) }
       let h = calc.max(u, f * calc.min(FIT.fig-cap * SLIDE_H, cw * (n.height / n.width)))
-      align(center, [#box(image(v.p, height: h)) <slate-figure>])
+      let pic = if svg == none { box(image(v.p, height: h)) } else {
+        box(image(v.p, width: h * (n.width / n.height), height: h, fit: "cover"))
+      }
+      align(center, [#pic <slate-figure>])
     })
     #show <slate-fig>: it => drawfig(it.value, 1)
     #let notefig(s) = block(width: 100%, inset: 19 * u, text(size: 0.7em, style: "italic", fill: $(p.parlabel), s))
@@ -904,23 +1128,28 @@ function _interp_typst_md(expr, o, figfile)
 end
 
 # The `compfig` callback `_md_for_typst` takes: interpolation index → the filename of that
-# component's captured figure, written into the project dir on first ask, or `nothing`. Staging is
-# the caller's job (only it has `dir`), so this closes over it and registers the figure's width in
-# `media.json` — the one place a markdown image can carry a size.
+# value's captured figure (from its figure hook, else from its component), written into the project
+# dir on first ask, or `nothing`. Staging is the caller's job (only it has `dir`), so this closes over
+# it and registers the figure's width in `media.json` — the one place a markdown image can carry a size.
+# A hook figure is drawn at most as wide as its column, at the size of the live value: `media.json`
+# marks it with `hook`, so the preamble takes the size of the picture (`natural-w`).
 function _compfig_stager(c::Cell, dir::AbstractString, base::AbstractString, compfigs::_CompFigs, sizes)
     slotof = Dict(i => s for (s, i) in _component_slots(c))
     n = Ref(0)
     return function (i::Integer)
-        slot = get(slotof, Int(i), nothing); slot === nothing && return nothing
-        got = get(compfigs, (c.id, slot), nothing); got === nothing && return nothing
+        hook = get(compfigs, (c.id, _hook_slot(i)), nothing)
+        slot = get(slotof, Int(i), nothing)
+        got = hook !== nothing ? hook : slot === nothing ? nothing : get(compfigs, (c.id, slot), nothing)
+        got === nothing && return nothing
         bytes, ext = got
         n[] += 1
         fname = string(base, "_comp", n[], ".", ext)
         write(joinpath(dir, fname), bytes)
         if sizes !== nothing
             e = Dict{String,Any}("block" => true)
-            pct = _comp_fig_width_pct(bytes, ext)
+            pct = hook === nothing ? _comp_fig_width_pct(bytes, ext) : nothing
             pct === nothing || (e["width"] = (Float64(pct), "%"))
+            hook === nothing || (e["hook"] = true)
             sizes[fname] = e
         end
         return fname
@@ -1142,6 +1371,9 @@ end
 # `ext ∈ ("pdf","svg","png")`, or `nothing` when the cell has no figure.
 function _figure_for_export(nb::LiveNotebook, c::Cell; theme::AbstractString = "midnight", override::Bool = false,
                             compfigs::_CompFigs = _NO_COMPFIGS)
+    # The picture that the value's figure hook drew for this export comes first (`_warm_hook_figs!`).
+    hook = get(compfigs, (c.id, _hook_slot(0)), nothing)
+    hook === nothing || return (copy(hook[1]), hook[2])
     # Themed OVERRIDE: a native figure re-rendered under the chosen palette (`_warm_makie_figs!`) wins
     # over the baked-in bytes, which carry the theme the cell was last RUN in — Makie can't be re-themed
     # any other way. Falls through to the baked bytes when the re-render was unavailable.
@@ -1396,7 +1628,9 @@ function _emit_output!(io::IO, dir::AbstractString, base::AbstractString, nb::Li
         write(joinpath(dir, base * ".out"), rstrip(plain(o.stdout)))
         print(io, "#outblock(read(\"", base, ".out\"))\n")
     end
-    md = ReportRender._markdown_output(o)
+    # A figure hook that gave a picture wins over the text forms of the value too.
+    hooked = haskey(compfigs, (c.id, _hook_slot(0)))
+    md = hooked ? nothing : ReportRender._markdown_output(o)
     if md !== nothing
         # Prose: typeset as a markdown cell's would be, rather than rasterized as HTML.
         write(joinpath(dir, base * "_out.md"), ReportRender._md_kinds(_normalize_math_delims(md); plain = true))
@@ -1408,7 +1642,7 @@ function _emit_output!(io::IO, dir::AbstractString, base::AbstractString, nb::Li
         print(io, "#valblock(read(\"", base, ".val\"))\n")
     end
     # Math, and HTML with a markdown form, print as text and formulas — ahead of any page snapshot.
-    if _emit_typeset_output!(io, dir, base, o)
+    if !hooked && _emit_typeset_output!(io, dir, base, o)
         for spec in _table_specs(c)
             print(io, _typst_table(spec; theme = theme))
         end
@@ -1433,16 +1667,21 @@ function _emit_output!(io::IO, dir::AbstractString, base::AbstractString, nb::Li
         data, ext = fig
         write(joinpath(dir, base * "." * ext), data)
         # A component keeps its on-screen proportions rather than filling the column like a figure
-        # the author sized for print; everything else takes `figureimg`'s default.
-        pct = _has_component(o) ? _comp_fig_width_pct(data, ext) : nothing
-        print(io, "#figureimg(\"", base, ".", ext, "\"",
-              pct === nothing ? "" : ", width: $(pct)%", ")\n")
+        # the author sized for print; a hook picture has the size of the live value (`natural-w`);
+        # everything else takes `figureimg`'s default.
+        pct = _has_component(o) && !hooked ? _comp_fig_width_pct(data, ext) : nothing
+        opts = string(pct === nothing ? "" : ", width: $(pct)%", hooked ? ", hook: true" : "")
+        print(io, "#figureimg(\"", base, ".", ext, "\"", opts, ")\n")
     elseif !isempty(_echarts_specs(c))
         # A client-rendered chart that no browser tab was open to snapshot (headless export) —
         # don't silently drop it, note the gap (mirrors the HTML export path).
         print(io, "#notefig(\"[chart not captured — open this notebook in a browser, then re-export]\")\n")
     elseif _has_component(o)
         print(io, "#notefig(\"[component not captured — open this notebook in a browser, then re-export]\")\n")
+    elseif _hook_output(o)
+        print(io, "#notefig(\"[figure not captured — run this cell with its ▶ button, then re-export]\")\n")
+    elseif _has_html_output(c)
+        print(io, "#notefig(\"[figure not captured — open this notebook in a browser, then re-export]\")\n")
     end
     for spec in _table_specs(c)
         print(io, _typst_table(spec; theme = theme))
@@ -1536,9 +1775,9 @@ _draw_warnings(records) =
      for r in records if r isa AbstractDict && get(r, "kind", "") == "warning" && get(r, "about", "") == "draw"]
 
 # The export warnings of a slides PDF from the records of its compile: the checks of the deck
-# settings, the `draw` keys, then the slides at the fit floor.
-_slides_warnings(nb::LiveNotebook, recs) =
-    vcat(notebook_deck_settings(nb).warnings, _draw_warnings(recs), _fit_warnings(recs; label = p -> "Page $p"))
+# settings, the `draw` keys, the slides at the fit floor, then `figwarns`.
+_slides_warnings(nb::LiveNotebook, recs, figwarns) =
+    vcat(notebook_deck_settings(nb).warnings, _draw_warnings(recs), _fit_warnings(recs; label = p -> "Page $p"), figwarns)
 
 """
     export_pdf(nb; include_source=true, style="article", columns=1,
@@ -1560,17 +1799,19 @@ cell the document title falls back to the first markdown H1 (then the notebook f
 """
 export_pdf(nb::LiveNotebook; kwargs...) = first(_export_pdf_report(nb; kwargs...))
 
-# `export_pdf` and the export warnings of the PDF. A slides layout warns about the checks of its deck
-# settings and about the slides at the fit floor.
+# `export_pdf` and the export warnings of the PDF: the figure warnings of every layout (a figure hook
+# that threw, figures from stored output) and, for slides, the checks of the deck settings and the
+# slides at the fit floor.
 function _export_pdf_report(nb::LiveNotebook; kwargs...)
-    dir = _build_typst_project(nb; kwargs...)
+    figwarns = String[]
+    dir = _build_typst_project(nb; warnings = figwarns, kwargs...)
     try
         typ = joinpath(dir, "doc.typ"); pdf = joinpath(dir, "out.pdf")
         _typst_compile(typ, pdf)
-        warns = String[]
+        warns = figwarns
         if get(kwargs, :layout, "") == "slides"
             recs = _typst_query(typ, "<slate>")
-            warns = _slides_warnings(nb, recs)
+            warns = _slides_warnings(nb, recs, figwarns)
         end
         return read(pdf), warns
     finally
@@ -2209,28 +2450,32 @@ end
 # Assemble the Typst PROJECT — `doc.typ` plus every per-cell aux file it reads (.md / .jl /
 # figures / output blocks) — into a fresh temp dir and return its path. Shared by `export_pdf`
 # (compile it) and `export_typst_bundle` (archive it). Holds `nb.lock` while reading the report;
-# the caller owns the returned dir and must `rm` it.
+# the caller owns the returned dir and must `rm` it. The figure warnings (a figure hook that threw,
+# figures from stored output) go into `warnings`.
 function _build_typst_project(nb::LiveNotebook; include_source::Bool = true,
                               style::AbstractString = "article", columns::Integer = 1,
                               theme::AbstractString = "light", charttheme::AbstractString = "",
                               override::Bool = false, code::AbstractString = "normal",
                               body::AbstractString = "", include_params::Bool = false,
                               layout::AbstractString = "article", notes::Bool = false,
-                              level::Integer = 2, outputs::AbstractString = "all")
+                              level::Integer = 2, outputs::AbstractString = "all",
+                              warnings::Vector{String} = String[])
     # Slide-deck layout takes a wholly different page geometry/flow — dispatch early.
     layout == "slides" && return _build_slides_project(nb; theme = theme, charttheme = charttheme, override = override,
         code = code, include_source = include_source, include_params = include_params, notes = notes,
-        level = level, ratio = get(nb.report.meta, "slideratio", "16:9"), outputs = outputs)
+        level = level, ratio = get(nb.report.meta, "slideratio", "16:9"), outputs = outputs, warnings = warnings)
     show_source = include_source && code != "hidden"
     cols = clamp(Int(columns), 1, 2)
     body = isempty(body) ? (cols == 2 ? "compact" : "normal") : body   # narrow columns → smaller default
     ct = _chart_theme(charttheme, theme)                               # the Slate palette charts render in
+    geo = _doc_figure_geometry(nb; style, cols, body, palette = ct)
+    compfigs = _warm_hook_figs!(nb, _CompFigs(), warnings, geo; progress = cid -> _export_progress(nb, cid))
     _warm_chart_svgs!(nb; theme = ct, progress = cid -> _export_progress(nb, cid))
     # Themed override: re-render native (Makie) figures under the picked palette too (see the export
     # dialog's warning). No-op when not overriding — the baked figure bytes already match the live theme.
     override && _warm_makie_figs!(nb; theme = ct, progress = cid -> _export_progress(nb, cid))
-    _warm_html_rasters!(nb; theme = ct)   # one round-trip, under the EXPORT's palette (see above)
-    compfigs = _warm_component_figs!(nb; theme = ct, progress = cid -> _export_progress(nb, cid))
+    _warm_html_rasters!(nb; theme = ct, figs = compfigs)   # one round-trip, under the EXPORT's palette (see above)
+    _warm_component_figs!(nb, compfigs, geo; theme = ct, progress = cid -> _export_progress(nb, cid))
     _warm_vector_figs!(nb, compfigs; progress = cid -> _export_progress(nb, cid))
     lock(nb.lock) do
         dir = mktempdir()
@@ -2480,7 +2725,8 @@ end
 function _build_slides_project(nb::LiveNotebook; theme::AbstractString = "dark", charttheme::AbstractString = "",
                                override::Bool = false, ratio::AbstractString = "16:9", code::AbstractString = "hidden",
                                include_source::Bool = false, include_params::Bool = false,
-                               notes::Bool = false, level::Integer = 2, outputs::AbstractString = "all")
+                               notes::Bool = false, level::Integer = 2, outputs::AbstractString = "all",
+                               warnings::Vector{String} = String[])
     show_source = include_source && code != "hidden"
     # Pull the manifest now, so an edit to a file-backed template part (`@pkg_asset`) reaches this export
     # without a run or a worker restart.
@@ -2488,10 +2734,12 @@ function _build_slides_project(nb::LiveNotebook; theme::AbstractString = "dark",
     ds = notebook_deck_settings(nb)
     palette = _chart_theme(charttheme, theme)       # the Slate palette of the `slate.` colours
     ct = _deck_figure_palette(ds.values, palette)   # the Slate palette the figures render in
+    geo = _slide_figure_geometry(nb, ds, ratio, level, ct; page_palette = palette)
+    compfigs = _warm_hook_figs!(nb, _CompFigs(), warnings, geo; progress = cid -> _export_progress(nb, cid))
     _warm_chart_svgs!(nb; theme = ct, progress = cid -> _export_progress(nb, cid))
     override && _warm_makie_figs!(nb; theme = ct, progress = cid -> _export_progress(nb, cid))
-    _warm_html_rasters!(nb; theme = ct)   # one round-trip, under the EXPORT's palette (see above)
-    compfigs = _warm_component_figs!(nb; theme = ct, progress = cid -> _export_progress(nb, cid))
+    _warm_html_rasters!(nb; theme = ct, figs = compfigs)   # one round-trip, under the EXPORT's palette (see above)
+    _warm_component_figs!(nb, compfigs, geo; theme = ct, progress = cid -> _export_progress(nb, cid))
     _warm_vector_figs!(nb, compfigs; progress = cid -> _export_progress(nb, cid))
     lock(nb.lock) do
         dir = mktempdir()

@@ -32,7 +32,7 @@ Slate writes each file into the Typst project directory, which is the `--root` o
 
 ### How the hub gets the template
 
-The extension manifest carries a hash of the template as `deck_template_hash` (see [`extension_manifest`](@ref)). The hub asks the worker for the bytes only when the hash changes, so a large template does not cross the gate on every run. A notebook that pins an older SEB has no hash and no template. [`deck_template`](@ref) returns the declared template as a named tuple with the fields `hash`, `source`, `settings`, and `files`, or `nothing`.
+The extension manifest carries a hash of the template as `deck_template_hash` (see [`extension_manifest`](@ref)). The hub asks the worker for the bytes only when the hash changes, so a large template does not cross the gate on every run. A notebook that pins an older SEB has no hash and no template. [`deck_template`](@ref) returns the declared template as a named tuple with the fields `hash`, `source`, `settings`, `files`, and `body_width`, or `nothing`.
 
 `source` and each value of `files` can be a [`PkgAsset`](@ref), which `@pkg_asset` returns. A `PkgAsset` is a string that remembers its path. Slate reads the file again when its modification time changes. An edit reaches the next export with no run and no worker restart. A value that is plain bytes does not follow edits.
 
@@ -182,3 +182,51 @@ The PDF deck draws each kind with a function of the dictionary `draw`. The base 
 `it` is a dictionary. `it.body` is the content of the block. The attributes are `category` and `heading` for an admonition, and `number` for the caption of a numbered figure. A function paints a block and does not size it. A key of `draw` that is not a block kind gives an export warning.
 
 A template that does not call `base-rhythm` keeps each block as its markdown gives it. A function in `draw` always applies.
+
+## Drawing figures for the PDF
+
+A package can draw the picture of its own figure type for the PDF export. Define a method of [`slate_export_figure`](@ref) for each picture format that the type can write. This fragment writes an SVG for a type `MyPlot`:
+
+```julia
+using SlateExtensionsBase
+
+function SlateExtensionsBase.slate_export_figure(io::IO, ::MIME"image/svg+xml", p::MyPlot, ctx)
+    write(io, my_svg(p; width = ctx.width, dark = ctx.dark))
+    return true
+end
+```
+
+The method writes the picture to `io` and returns `true`. It returns `false` to decline, and the default method declines. Do not give `ctx` a type.
+
+Slate calls the hook when a Typst PDF export needs the figure. The call runs on the worker that ran the cell, on the value that the cell showed. It needs no browser tab. The export asks for `application/pdf`, then `image/svg+xml`, then `image/png`, and uses the first format that a method writes.
+
+When the hook declines or throws, Slate uses the `exportFigure` function of a component, then the output as the cell showed it. A throw adds one line to the export warnings.
+
+The worker keeps the value of each output whose type has a method, until the cell runs again. A cell that Slate restored from its memo has no value. The export then uses the stored output and warns with the names of those cells. Run the cell with its ▶ button to compute the value.
+
+### FigureContext
+
+`ctx` is a [`FigureContext`](@ref). Your method reads these fields:
+
+- `width`: the width of the column of the figure, in CSS px. On a slide, 1 px is 1 `u`.
+- `max_height`: on a slide, the largest height of the figure, the figure cap. It is `nothing` in a document.
+- `scale`: the factor for a raster. Slate gives 2.
+- `slate_palette` and `dark`: the name of the Slate palette of the figures, and `true` when it is dark.
+- `text_size`: the size of the body text of the page in the same px. Set the text of the figure relative to it.
+- `roles`: the colour roles as hex values.
+
+A test in your package can make a `FigureContext` from the first five fields. Each later field has a default. The `exportFigure` function of a component gets `width`, `max_height`, `scale`, `text_size`, and `roles` in its `ctx` too.
+
+### The size of the picture
+
+A picture from the hook has the size of the live figure. This is the page size of its PDF or SVG, or half the pixel width of its PNG. An SVG with no absolute `width` or `height` in its root tag fills its column.
+
+### The body width
+
+Slate computes `width` from the columns of the slide. The base body is the slide width less 240 u. If the body of your template has another width, state it with the keyword `body_width` of [`provide_deck_template!`](@ref), in `u`:
+
+```julia
+provide_deck_template!(@pkg_asset("typst/deck.typ"); body_width = 1818)
+```
+
+A value that is not a number in (0, 10000] throws an `ArgumentError`. `deck_template` returns the width in a `body_width` field.

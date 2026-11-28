@@ -18,13 +18,21 @@ Two things to know about the published GitHub releases for this package:
 
 - `provide_deck_template!`, declaring a Typst deck template as bytes: the `.typ` source and named files such as a layout
   catalogue, art and fonts. A file name is a relative POSIX path, and a name that is absolute or has a `..` segment throws an
-  `ArgumentError`. `deck_template()` returns the template as `(; hash, source, settings, files)`, and `extension_manifest()` gains a
+  `ArgumentError`. `deck_template()` returns the template as `(; hash, source, settings, files, body_width)`, and `extension_manifest()` gains a
   `deck_template_hash` field. The field is absent when no package declares a template. The package now depends on the `SHA`
   standard library for the hash. The source and each file can be a `PkgAsset`
   (`@pkg_asset("typst/deck.typ")`): the registry then reads the file again when its mtime changes, as it does for a file-backed
   front-end script, so an edit reaches Slate without a worker restart.
   The template can also carry a partial deck-settings file (`settings`, TOML text or bytes). `deck_template()` returns it as
   `settings`, the hash covers it, and it can be a `PkgAsset` too.
+- `slate_export_figure(io, mime, x, ctx)` and `FigureContext`: the figure export hook. A package
+  adds one method for each MIME that it can write for its type and returns `true`; the default method
+  returns `false` (decline). `FigureContext` holds `width`, `max_height`, `scale`, `slate_palette`,
+  `dark`, `text_size` (the body text size of the page in px, default 16) and `roles` (the colour roles
+  as hex, default none). A later version can add fields, each with a default, so a package test that
+  makes a context from the first five fields keeps working. `provide_deck_template!` takes
+  `body_width`, the width of the template's content body in slide units; `deck_template()` returns
+  it, and it is part of the hash.
 
 ## [0.11.3] - 2026-11-05
 

@@ -15,7 +15,7 @@ include("slides_helpers.jl")
         long = join(fill("word", 30), " ")
         wide = "| $long | $long | x |\n|---|---|---|\n| a | b | c |\n"
         nb = _mknb("#%% md id=a\n## A\n\nOne$(mark("p1")) line.\n\nThe$(mark("p2")) next line.\n\n#%% md id=b\n## B\n\n$wide")
-        nb.deck_template = (; hash = "h", source = "", settings = set, files = Dict{String,Vector{UInt8}}())
+        nb.deck_template = (; hash = "h", source = "", settings = set, files = Dict{String,Vector{UInt8}}(), body_width = nothing)
         dir = NS._build_slides_project(nb)
         try
             doc = joinpath(dir, "doc.typ")
@@ -57,7 +57,7 @@ end
     mark = "<!--raw-typst #context [#metadata(here().position().y.pt()) <after>]-->"
     got = map(("", "[table]\nrule-width = \"0u\"\n")) do set
         nb = _mknb("#%% md id=a\n## A\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nAfter$mark the table.\n")
-        nb.deck_template = (; hash = "h", source = "", settings = set, files = Dict{String,Vector{UInt8}}())
+        nb.deck_template = (; hash = "h", source = "", settings = set, files = Dict{String,Vector{UInt8}}(), body_width = nothing)
         dir = NS._build_slides_project(nb)
         try
             doc, pdf = joinpath(dir, "doc.typ"), joinpath(dir, "out.pdf")

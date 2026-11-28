@@ -1263,8 +1263,10 @@ resource it holds (a Bonito `Session`) is released rather than orphaned in the d
 __slate_reset() = (@info "slate: namespace reset (fresh rebuild)"; _run_all_cleanups!(_NS[]); _set_ns!(_new_ns()); true)
 
 "Run the given cells' `slate_on_cleanup` callbacks in the warm namespace — deleted-cell teardown, driven
-by the server (`run_cleanups!` → this) when `update_source!` detects removed cells. Unknown ids no-op."
+by the server (`run_cleanups!` → this) when `update_source!` detects removed cells, and drop the figures
+kept for them. Unknown ids no-op."
 function __slate_cleanup_cells(; ids::Vector = Any[])
+    foreach(id -> _figure_forget!(String(id)), ids)
     reg = isdefined(_NS[], :__slate_cleanups) ? getfield(_NS[], :__slate_cleanups) : nothing
     reg === nothing && return 0
     n = 0
@@ -1837,8 +1839,14 @@ end
 __slate_table_page(table_id::String, page::Int, page_size::Int, sort_col::Int, sort_desc::Bool, search::String) =
     _provider_page(table_id, PageRequest(page, page_size, sort_col, sort_desc, search))
 
-"Capture markdown `{{ }}` interpolation expressions (rich) — one wire-form each."
-__slate_interp(exprs::Vector{String}) = [run_capture(_NS[], e; capture = DemuxCapture()) for e in exprs]
+"""Capture markdown `{{ }}` interpolation expressions (rich): one wire-form each. `cell` is the id of the
+markdown cell: each value keeps its figure under `(cell, i)` for the export, after the figures of the
+cell's last run go."""
+function __slate_interp(exprs::Vector{String}; cell::String = "")
+    isempty(cell) || _figure_forget!(cell)
+    return [run_capture(_NS[], e; capture = DemuxCapture(), figure_key = isempty(cell) ? nothing : (cell, i))
+            for (i, e) in enumerate(exprs)]
+end
 
 # Re-render a native (server-side, e.g. Makie) figure cell under a specific Slate PALETTE, for a themed
 # PDF export that OVERRIDES the notebook's live theme. Makie bakes its theme when the figure is built,
@@ -2970,6 +2978,7 @@ function tools()
         KaimonGate.GateTool("__slate_eval", __slate_eval),
         KaimonGate.GateTool("__slate_rerender_fig", __slate_rerender_fig),
         KaimonGate.GateTool("__slate_figure_vector", __slate_figure_vector),
+        KaimonGate.GateTool("__slate_export_figure", __slate_export_figure),
         KaimonGate.GateTool("__slate_running", __slate_running),
         KaimonGate.GateTool("__slate_run_chunks", __slate_run_chunks),
         KaimonGate.GateTool("__slate_chunk_status", __slate_chunk_status),

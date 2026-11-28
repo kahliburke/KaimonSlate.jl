@@ -22,7 +22,7 @@ include("slides_helpers.jl")
         dir = NS._build_slides_project(_mknb(src))
         before = try read(joinpath(dir, "doc.typ"), String) finally rm(dir; recursive = true, force = true) end
         nb = _mknb(src)
-        nb.deck_template = (; hash = "h", source = tpl, settings = "[text]\nfont = [\"DejaVu Sans\"]\n", files)
+        nb.deck_template = (; hash = "h", source = tpl, settings = "[text]\nfont = [\"DejaVu Sans\"]\n", files, body_width = nothing)
         pdf = NS.export_pdf(nb; layout = "slides")
         t = text(pdf)
         @test occursin("TPL layout=\"center\"", t) && occursin("title=Shown", t) && occursin("name=tomlvalue", t)
@@ -32,7 +32,7 @@ include("slides_helpers.jl")
         # A template that wraps the base `slide` calls it as `base-slide`: the base page, title and fit stay.
         wnb = _mknb(src)
         wrap = "#let slide(body, layout: none, title: none, n: none) = base-slide([WRAP #body], layout: layout, title: title, n: n)\n"
-        wnb.deck_template = (; hash = "w", source = wrap, settings = "", files = Dict{String,Vector{UInt8}}())
+        wnb.deck_template = (; hash = "w", source = wrap, settings = "", files = Dict{String,Vector{UInt8}}(), body_width = nothing)
         wt = text(NS.export_pdf(wnb; layout = "slides"))
         @test occursin("Shown", wt) && occursin("WRAP", wt) && occursin("body text", wt)
 

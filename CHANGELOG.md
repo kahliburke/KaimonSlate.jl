@@ -28,6 +28,9 @@ were written when they went out. They are marked.
 - Slate finds the kind of each markdown block once and writes an element around it: `<slate-key-message>`, `<slate-caption>`,
   `<slate-admonition>`, `<slate-figure>`, `<slate-table>`. They make no box outside a slide, and a slide stylesheet selects them.
   The base preamble has `base-draw`, one function for each kind. A template replaces one with `#let draw = (caption: it => …)`.
+- `SlateExtensionsBase.slate_export_figure(io, mime, x, ctx)` lets a package draw its figures for the Typst PDF export, as PDF, SVG, or
+  PNG, on the worker, with no open tab. `ctx` (`FigureContext`) gives the width, figure cap, scale, palette, `text_size`, and colour
+  `roles`. A throw gives an export warning. `provide_deck_template!(…; body_width)` gives the body width in `u`.
 
 ### Changed
 
@@ -66,6 +69,7 @@ were written when they went out. They are marked.
 - An admonition on a slide is a box with a left bar and a bold heading on both decks. Article and report PDFs draw the box too.
 - PDF figures have `figures.radius` corners.
 - A `Markdown.MD` value of a code cell (`md"…"`, `@doc`) renders as a markdown cell, not as Julia's HTML.
+- An output with no picture in the PDF export prints a note, in documents too. A figure-hook picture has its live size.
 
 ### Fixed
 

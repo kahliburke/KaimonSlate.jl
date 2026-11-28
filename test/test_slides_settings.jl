@@ -186,7 +186,7 @@ include("slides_helpers.jl")
     @testset "a deck setting moves the measured text size in the PDF; an old template keeps its own" begin
         function size(src, set)
             nb = _mknb("#%% md id=a\n## A\n\nbody text\n")
-            nb.deck_template = (; hash = "h", source = src, settings = set, files = Dict{String,Vector{UInt8}}())
+            nb.deck_template = (; hash = "h", source = src, settings = set, files = Dict{String,Vector{UInt8}}(), body_width = nothing)
             @test isempty(NS.notebook_deck_settings(nb).warnings)
             dir = NS._build_slides_project(nb)
             try

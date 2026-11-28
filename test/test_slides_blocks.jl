@@ -61,7 +61,7 @@ include("slides_helpers.jl")
         # The records of a slides project of `src` with the deck template source `tpl`.
         function records(tpl)
             nb = _mknb(src)
-            nb.deck_template = (; hash = "h", source = tpl, settings = "", files = Dict{String,Vector{UInt8}}())
+            nb.deck_template = (; hash = "h", source = tpl, settings = "", files = Dict{String,Vector{UInt8}}(), body_width = nothing)
             dir = NS._build_slides_project(nb)
             try
                 q(label) = NS._typst_query(joinpath(dir, "doc.typ"), label)
