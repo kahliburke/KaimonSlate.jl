@@ -136,6 +136,109 @@ _announce_carrier(nb, c) = try
 catch
 end
 
+# ── Who opened each page socket, on a hosted hub ─────────────────────────────────────────────────
+# A page socket is let in by the knowledge base's check when it opens, and then stays open. So the hub
+# keeps who opened each (the `X-Zemi-User` the check gave, and the hub's cookie they came with), and
+# closes their sockets when their access ends: when the knowledge base says so (`access-ended`, with
+# the secret the two share), or when the hub, asking the knowledge base's check again with their
+# cookie every few minutes, is refused.
+
+const _SOCKET_PEOPLE = IdDict{Any,NamedTuple}()   # page socket → (; user, cookie)
+const _SOCKET_PEOPLE_LOCK = ReentrantLock()
+
+"The close code of a page socket whose person no longer reaches the hosted hub's project."
+const COLLAB_ACCESS_ENDED = 4403
+
+"Note who opened page socket `conn` (request `req`), on a hosted hub."
+function collab_socket_person!(conn, req)
+    collab_hosted() || return nothing
+    user = HTTP.header(req, "X-Zemi-User", "")
+    isempty(user) && return nothing
+    cookie = something(match(r"(?:^|;\s*)zemi_hosted=([^;]*)", HTTP.header(req, "Cookie", "")), (; captures = [""])).captures[1]
+    lock(() -> (_SOCKET_PEOPLE[conn] = (; user, cookie = String(cookie))), _SOCKET_PEOPLE_LOCK)
+    return nothing
+end
+
+"Page socket `conn` has closed."
+collab_socket_gone!(conn) = (lock(() -> delete!(_SOCKET_PEOPLE, conn), _SOCKET_PEOPLE_LOCK); nothing)
+
+"""
+    collab_end_people!(users, why; close = conn -> …) -> Int
+
+Close the page sockets opened by `users` (the knowledge base's account ids, as strings), telling
+each page `why`. Returns how many closed.
+"""
+function collab_end_people!(users, why::AbstractString; close = conn -> _close_socket(conn, why))
+    ends = lock(_SOCKET_PEOPLE_LOCK) do
+        [conn for (conn, p) in _SOCKET_PEOPLE if p.user in users]
+    end
+    foreach(close, ends)
+    return length(ends)
+end
+
+_close_socket(conn, why) = try
+    HTTP.WebSockets.close(conn.ws, HTTP.WebSockets.CloseFrameBody(COLLAB_ACCESS_ENDED, why))
+catch
+end
+
+"""
+    collab_access_ended(req) -> HTTP.Response
+
+`POST /api/collab/access-ended` `{users}`: the knowledge base says these people's access to the
+hosted hub's project ended. Refused (403) without the secret the two share, `KAIMONSLATE_HOSTED_SECRET`.
+"""
+function collab_access_ended(req)
+    secret = get(ENV, "KAIMONSLATE_HOSTED_SECRET", "")
+    given = HTTP.header(req, "X-Zemi-Hub-Secret", "")
+    (collab_hosted() && !isempty(secret) && length(given) == length(secret) && _same_secret(given, secret)) ||
+        return HTTP.Response(403, "Not the knowledge base")
+    users = Set{String}(string(u) for u in get(_body(req), "users", Any[]))
+    n = collab_end_people!(users, "You are no longer a member of this notebook's project")
+    return _json(Dict("closed" => n))
+end
+
+# Compared in time that does not depend on where they first differ.
+_same_secret(a::AbstractString, b::AbstractString) = (x = codeunits(a); y = codeunits(b); length(x) == length(y) && reduce(|, x .⊻ y; init = 0x00) == 0x00)
+
+"""
+    collab_recheck_sockets!(check; ask = …) -> Int
+
+Ask the knowledge base's check (`KAIMONSLATE_HOSTED_CHECK`, e.g.
+`https://slate.example.org/.zemi/check`) about each page socket's person again, with the cookie they
+came with, and close the sockets of those it refuses. Returns how many closed.
+"""
+function collab_recheck_sockets!(check::AbstractString; ask = cookie -> _ask_check(check, cookie),
+                                 close = conn -> _close_socket(conn, "You are no longer a member of this notebook's project"))
+    people = lock(() -> collect(_SOCKET_PEOPLE), _SOCKET_PEOPLE_LOCK)
+    verdict = Dict{String,Bool}()
+    ends = [conn for (conn, p) in people if !get!(() -> ask(p.cookie), verdict, p.cookie)]
+    foreach(close, ends)
+    return length(ends)
+end
+
+# Whether the check still lets in whoever holds `cookie`; an answer other than a refusal keeps them.
+function _ask_check(check, cookie)
+    isempty(cookie) && return false
+    r = try
+        HTTP.get(check, ["Cookie" => "zemi_hosted=$cookie", "Accept" => "application/json"]; status_exception = false,
+                 retry = false, redirect = false, request_timeout = 10)
+    catch
+        return true
+    end
+    return !(r.status in (401, 403))
+end
+
+const _FOLLOWING_SOCKETS = Ref{Any}(nothing)
+
+"On a hosted hub with a check to ask, ask it about the open page sockets every `seconds` (once per process)."
+function collab_follow_sockets!(; seconds::Real = 120)
+    check = get(ENV, "KAIMONSLATE_HOSTED_CHECK", "")
+    (collab_hosted() && !isempty(check) && _FOLLOWING_SOCKETS[] === nothing) || return _FOLLOWING_SOCKETS[]
+    return _FOLLOWING_SOCKETS[] = Timer(seconds; interval = seconds) do _
+        try; collab_recheck_sockets!(check); catch e; @warn "Checking hosted page sockets failed" exception = e; end
+    end
+end
+
 # ── The room's changes, applied here ─────────────────────────────────────────────────────────────
 # What the others in the room changed in the notebook reaches this hub as operations on its cells.
 # None runs anything: another person's code runs on this machine only when its owner runs it. A cell

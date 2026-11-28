@@ -2901,6 +2901,8 @@ function _make_router(h::Hub)
         b = _body(req); _collab_json(() -> collab_run_granted(nb, String(get(b, "cell", ""))))
     end))
     HTTP.register!(router, "POST", "/api/{id}/collab/leave", req -> _withnb(h, req, nb -> (collab_hub_leave!(nb); _json(Dict("ok" => true)))))
+    # A hosted hub's knowledge base, saying whose access to its project ended (collab.jl).
+    HTTP.register!(router, "POST", "/api/collab/access-ended", collab_access_ended)
     HTTP.register!(router, "POST", "/api/{id}/collab/signin", req -> _withnb(h, req, nb -> begin
         kb = _bib_origin(String(strip(get(_body(req), "kb", ""))))
         callback = "http://" * HTTP.header(req, "Host", "127.0.0.1") * "/bib/signin/callback"
@@ -4441,6 +4443,7 @@ function _ws_calls(stream, nb::LiveNotebook; app::Bool = false)
         c = _wsconn(1024)
         c.ws = ws                                # the drain task is a plain function of the connection
         _ws_register!(nb, c)
+        collab_socket_person!(c, stream.message)
         # The backlog drain. Only frames that could NOT take the fast path arrive here — a burst, or a
         # client slow enough to have a queue. It takes the same lock as the fast path (a WS cannot
         # interleave sends) and empties everything currently queued before parking again, so a backlog
@@ -4513,6 +4516,7 @@ function _ws_calls(stream, nb::LiveNotebook; app::Bool = false)
         finally
             _ws_unregister!(nb, c)
             collab_conn_closed!(nb, c)           # its page, if in the room, is no longer
+            collab_socket_gone!(c)
             close(c.out)                         # ends the writer task
             _ws_release_pending!(c)              # what it still held will not be sent
         end
@@ -4594,6 +4598,7 @@ function start_hub(; host = "127.0.0.1", port = 8765, app::Bool = false,
     # Function-body edits land without a restart when Revise is reachable and this is a checkout.
     # No-op otherwise (an app, a depot install, no Revise) — see `_start_revise!`.
     app || (try; _start_revise!(); catch e; @debug "Revise setup failed" exception = e; end)
+    app || collab_follow_sockets!()                 # a hosted hub asks again about its open page sockets
     _HUB_STARTED[] = time()                  # `/status` reports uptime from here
     _APP_PROCESS[] = app                     # process-wide app flag, for the paths with no hub in hand
     # Creating a blank notebook for a path that HAS history is the signature of a file that was

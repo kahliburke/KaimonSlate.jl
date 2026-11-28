@@ -47,7 +47,9 @@
     } catch (_) {}
   }
 
+  let ended = null;                       // why the hub ended this page's socket for good, once it has
   function connect() {
+    if (ended) return Promise.reject(new Error(ended));
     if (ready) return ready;
     ready = new Promise((resolve, reject) => {
       let sock;
@@ -94,7 +96,19 @@
         progressCbs.clear();                                  // no more progress can arrive on a dead socket
         scheduleReconnect();                                  // the socket must stay live for the emit stream
       };
-      sock.onclose = drop;
+      sock.onclose = ev => {
+        // The hub closed it because this page's person no longer reaches its project (a hosted hub,
+        // collab.jl): nothing to reconnect to.
+        if (ev.code === 4403) {
+          ended = ev.reason || 'You can no longer use this notebook';
+          if (ws === sock) { ws = null; ready = null; }
+          for (const [, p] of pending) p.reject(new Error(ended));
+          pending.clear(); progressCbs.clear();
+          try { window.toast && window.toast(ended, 600000, 'error'); } catch (_) {}
+          return;
+        }
+        drop();
+      };
       sock.onerror = () => { try { sock.close(); } catch (_) {} };   // → onclose → drop → reconnect
     });
     return ready;

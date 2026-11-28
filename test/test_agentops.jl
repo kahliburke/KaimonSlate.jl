@@ -1197,6 +1197,78 @@ end
     end
 end
 
+# A hosted hub's page sockets are let in by the knowledge base when they open, and stay open; when a
+# person's access ends, the knowledge base says so with the secret the two share, and the hub closes
+# that person's sockets alone, with a reason the page shows. Asking the knowledge base's check again
+# with each socket's cookie does the same for anyone it now refuses.
+@testset "a hosted hub closes the page sockets of people whose access ended" begin
+    HTTP, JSON = NS.HTTP, NS.JSON
+    nbp = tempname() * ".jl"; write(nbp, "#%% code id=a\na = 1\n")
+    withenv("KAIMONSLATE_HOSTED" => "zemi", "KAIMONSLATE_HOSTED_SECRET" => "s3cret") do
+        with_hub() do hub
+            id = NS.open_notebook!(hub, nbp; autorun = false)
+            url = "ws://127.0.0.1:$(hub.port)/api/$id/ws"
+            # A page of person `user`, in the room as `page`: what it was told, and how its socket ended.
+            function page(f, user, page)
+                heard, ended = Channel{Any}(32), Channel{Any}(1)
+                t = @async try
+                    HTTP.WebSockets.open(url; headers = ["X-Zemi-User" => user, "Cookie" => "zemi_hosted=c-$user"]) do ws
+                        HTTP.WebSockets.send(ws, JSON.json(Dict("t" => "room", "page" => page, "in" => true)))
+                        r = @async try
+                            for msg in ws
+                                m = JSON.parse(String(msg))
+                                get(m, "t", "") == "carrier" && put!(heard, (m["page"], m["pages"]))
+                            end
+                            # The loop can end quietly when the socket closes before it reads the close
+                            # frame; the frame is kept on the socket.
+                            cb = ws.closebody
+                            put!(ended, cb === nothing ? (1000, "") : (cb.code, cb.reason))
+                        catch e
+                            put!(ended, e isa HTTP.WebSockets.WebSocketError ? (e.message.code, e.message.reason) : e)
+                        end
+                        f(heard, ended)
+                        wait(r)
+                    end
+                catch
+                end
+                return t
+            end
+            next(ch) = (t = Timer(_ -> close(ch), 10); v = try; take!(ch); catch; :timeout; end; close(t); v)
+            post(headers, users) = HTTP.post("http://127.0.0.1:$(hub.port)/api/collab/access-ended",
+                                             ["Content-Type" => "application/json", headers...], JSON.json(Dict("users" => users));
+                                             status_exception = false)
+            a_heard, a_ended, b_heard, b_ended = Channel{Any}(1), Channel{Any}(1), Channel{Any}(1), Channel{Any}(1)
+            done = Channel{Any}(2)
+            page("4", "A") do heard, ended; put!(a_heard, heard); put!(a_ended, ended); take!(done); end
+            ah = take!(a_heard); @test next(ah) == ("A", 1)
+            page("5", "B") do heard, ended; put!(b_heard, heard); put!(b_ended, ended); take!(done); end
+            bh = take!(b_heard); ae, be = take!(a_ended), take!(b_ended)
+            @test timedwait(() -> length(NS._SOCKET_PEOPLE) == 2, 5.0) == :ok
+            # Without the secret, or with another, nothing closes.
+            @test post([], ["4"]).status == 403
+            @test post(["X-Zemi-Hub-Secret" => "nope!!"], ["4"]).status == 403
+            @test !isready(ae) && !isready(be)
+            # With it: person 4's socket closes and says why; 5's stays, and its page now carries.
+            r = post(["X-Zemi-Hub-Secret" => "s3cret"], ["4"])
+            @test r.status == 200 && JSON.parse(String(r.body))["closed"] == 1
+            @test next(ae) == (NS.COLLAB_ACCESS_ENDED, "You are no longer a member of this notebook's project")
+            @test ("B", 1) in (next(bh), next(bh), next(bh))
+            @test !isready(be)
+            @test timedwait(() -> length(NS._SOCKET_PEOPLE) == 1, 5.0) == :ok
+            # Asking the check again: a cookie it refuses closes that socket.
+            @test NS.collab_recheck_sockets!("unused"; ask = cookie -> cookie != "c-5") == 1
+            @test next(be)[1] == NS.COLLAB_ACCESS_ENDED
+            @test timedwait(() -> isempty(NS._SOCKET_PEOPLE), 5.0) == :ok
+            put!(done, 1); put!(done, 1)
+        end
+    end
+    # Not a hosted hub: the route refuses whatever is sent.
+    withenv("KAIMONSLATE_HOSTED" => nothing, "KAIMONSLATE_HOSTED_SECRET" => "s3cret") do
+        req = NS.HTTP.Request("POST", "/api/collab/access-ended", ["X-Zemi-Hub-Secret" => "s3cret"], """{"users":["4"]}""")
+        @test NS.collab_access_ended(req).status == 403
+    end
+end
+
 @testset "a client is behind only when its queue has waited, not when a burst is queued" begin
     # A fast reply arrives as a burst of small messages, queued faster than the page's writer is
     # scheduled. That is not a slow client, and the burst goes through whole.

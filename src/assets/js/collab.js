@@ -128,10 +128,11 @@
 
   // ── The room: signaling, direct connections and the relay ───────────────────────────────────────
   class Room {
-    constructor(SY, { ws, room, doc, awareness, mode, onChange }) {
-      Object.assign(this, { SY, url: ws, room, relayTopic: room + '#relay', doc, awareness, mode, onChange });
+    constructor(SY, { ws, room, doc, awareness, mode, onChange, onEnded }) {
+      Object.assign(this, { SY, url: ws, room, relayTopic: room + '#relay', doc, awareness, mode, onChange, onEnded });
       this.me = Math.random().toString(36).slice(2, 12);
       this.peers = new Map();
+      this.removed = new Set();          // pages the knowledge base took out of the room: never met again
       this.closed = false; this.sock = null; this.sockState = 'connecting'; this.retry = 0;
       this._onUpdate = (u, origin) => { if (origin !== this) this.broadcast(this.encUpdate(u)); };
       this._onAware = ({ added, updated, removed }, origin) => {
@@ -164,17 +165,22 @@
       sock.onmessage = ev => {
         let m; try { m = JSON.parse(ev.data); } catch (_) { return; }
         if (m.type === 'publish') this.onPublish(m.topic, m.data);
+        // From the knowledge base itself (the others' messages reach here only as `publish`): pages whose
+        // person no longer reaches the project, dropped with any direct connection to them.
+        else if (m.type === 'removed' && Array.isArray(m.ids)) for (const id of m.ids) { this.removed.add(id); this.drop(id); }
       };
-      sock.onclose = () => {
+      sock.onclose = ev => {
         if (this.sock !== sock) return;
         this.sockState = 'closed'; this.onChange();
+        // This page's person no longer reaches the project: no coming back.
+        if (ev.code === 4403) { this.close(); this.onEnded && this.onEnded(ev.reason || 'You can no longer write here'); return; }
         if (!this.closed) setTimeout(() => this.connect(), Math.min(30000, 1000 * 2 ** this.retry++));
       };
     }
     sendSig(m) { if (this.sock && this.sock.readyState === 1) this.sock.send(JSON.stringify(m)); }
     publish(topic, data) { this.sendSig({ type: 'publish', topic, data }); }
     onPublish(topic, data) {
-      if (!data || data.from === this.me || (data.to && data.to !== this.me)) return;
+      if (!data || data.from === this.me || (data.to && data.to !== this.me) || this.removed.has(data.from)) return;
       const known = this.peers.get(data.from);
       if (known) known.heard = Date.now();
       if (topic === this.room) {
@@ -970,7 +976,8 @@
     S = { SY, doc, awareness, order: doc.getArray('order'), meta: doc.getMap('meta'), texts: doc.getMap('text'),
           committed: doc.getMap('committed'), bound: new Map(), unshared: new Set(), runs: new Map(), asking: new Map(), base: null, applying: false, pref: color,
           kb, project, mode, room: t.room, name: t.name, others: t.rooms || [], started: Date.now() };
-    S.provider = new Room(SY, { ws: t.ws, room: t.room, doc, awareness, mode, onChange: () => { decorate(); ui.render(); } });
+    S.provider = new Room(SY, { ws: t.ws, room: t.room, doc, awareness, mode, onChange: () => { decorate(); ui.render(); },
+                                onEnded: why => { leave(); ui.say(why); window.toast && window.toast(why, 10000, 'error'); } });
     inRoom(true);
     sessionStorage.setItem(inRoomKey(), JSON.stringify({ kb, project, mode }));
     S.hubTimer = setInterval(pollHubs, 3000);
