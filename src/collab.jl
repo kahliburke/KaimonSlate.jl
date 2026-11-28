@@ -60,14 +60,23 @@ end
 
 collab_hosted() = get(ENV, "KAIMONSLATE_HOSTED", "") == "zemi"
 
-"Stamp the page's viewer and room into the notebook page of a hosted hub; the page as it is otherwise."
-function _inject_hosted(html::AbstractString, req, nb)
-    collab_hosted() || return String(html)
+"""
+An id for hub `h` while it runs. Its pages put it in the room, so the pages of one hub (several people
+on a hosted hub, or one person's tabs) can choose one of them to carry the hub's changes to the room.
+"""
+_hub_run_id(h) = string(hash((gethostname(), getpid(), objectid(h))); base = 36)
+
+"""
+Stamp into a notebook page its hub's run id and, on a hosted hub, the page's viewer and room.
+"""
+function _inject_collab(html::AbstractString, h, req, nb)
+    html = replace(String(html), "window.__SLATE_HUB__=null;" => "window.__SLATE_HUB__=\"$(_hub_run_id(h))\";"; count = 1)
+    collab_hosted() || return html
     who = HTTP.header(req, "X-Zemi-Name", "")
-    isempty(who) && return String(html)
+    isempty(who) && return html
     d = Dict("name" => who, "user" => HTTP.header(req, "X-Zemi-User", ""), "project" => HTTP.header(req, "X-Zemi-Project", ""),
              "document" => _ensure_docid!(nb))
-    return replace(String(html), "window.__SLATE_HOSTED__=null;" => "window.__SLATE_HOSTED__=" * replace(JSON.json(d), "</" => "<\\/") * ";"; count = 1)
+    return replace(html, "window.__SLATE_HOSTED__=null;" => "window.__SLATE_HOSTED__=" * replace(JSON.json(d), "</" => "<\\/") * ";"; count = 1)
 end
 
 # ── The room's changes, applied here ─────────────────────────────────────────────────────────────

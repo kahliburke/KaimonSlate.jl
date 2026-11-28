@@ -178,6 +178,9 @@ function _persist!(nb::LiveNotebook; source::AbstractString = "browser", label::
     _write_notebook(nb.path, s)                   # this write must recognize it as OURS, not external
     nb.version += 1                               # every in-app commit advances the version (CAS basis)
     _history!(nb; source = source, label = label)
+    # The page that made the change has the new state in its reply; the notebook's other pages (another
+    # person on a shared hub, another tab) pull it on this.
+    try; _broadcast(nb, string(nb.version)); catch; end
     return nb
 end
 

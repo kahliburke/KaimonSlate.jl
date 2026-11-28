@@ -1068,6 +1068,51 @@ end
     end
 end
 
+# Several pages of one notebook: two people on a shared hub, or one person's tabs. A change made from
+# one reaches the others, which pull the new state on its version; a page shown cells the others lack
+# would act on a notebook that is not the hub's.
+@testset "a change made from one page is announced to the notebook's other pages" begin
+    RE = KaimonSlate.ReportEngine
+    p = joinpath(mktempdir(), "nb.jl"); write(p, "#%% code id=a\na = 1\n")
+    nb = NS.LiveNotebook("pages", p, RE.parse_report(read(p, String)),
+        RE.InProcessKernel(), 1, String[], String[], ReentrantLock(), Channel{String}[],
+        ReentrantLock(), "", false, Dict{String,String}())
+    other = NS.SseClient(256)
+    push!(nb.listeners, other)
+    heard() = (got = String[]; while isready(other.ch); push!(got, take!(other.ch)); end; got)
+    NS.add_cell!(nb, "a", "code")
+    @test heard() == [string(nb.version)]
+    id = nb.report.cells[end].id
+    NS.delete_cell!(nb, id)
+    @test heard() == [string(nb.version)]
+    @test NS.collab_apply!(nb, [Dict("op" => "insert", "id" => "b", "kind" => "code", "source" => "b = 2", "after" => "a")]) == 1
+    @test heard() == [string(nb.version)]
+    # The room's changes again, as a second page would carry them: nothing changes, twice over.
+    @test NS.collab_apply!(nb, [Dict("op" => "insert", "id" => "b", "kind" => "code", "source" => "b = 2", "after" => "a")]) == 0
+    @test NS.collab_apply!(nb, [Dict("op" => "delete", "id" => "gone")]) == 0
+    @test [c.id for c in nb.report.cells] == ["a", "b"]
+end
+
+# A hub behind a web server that serves it over https (a hub a knowledge base hosts): the page's
+# Origin is https while the hub speaks http. Its socket is let in by the hub's allowed hosts, as every
+# other request is, and a page from elsewhere is still refused.
+@testset "a page served over https by a web server in front of the hub opens its socket" begin
+    nbp = tempname() * ".jl"; write(nbp, "#%% code id=a\na = 1\n")
+    status(port, id, host, origin) = let s = Sockets.connect("127.0.0.1", port)
+        write(s, "GET /api/$id/ws HTTP/1.1\r\nHost: $host\r\nOrigin: $origin\r\n" *
+                 "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n" *
+                 "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n")
+        line = readline(s); close(s); parse(Int, split(line)[2])
+    end
+    with_hub() do hub
+        id = NS.open_notebook!(hub, nbp; autorun = false)
+        withenv("KAIMONSLATE_ALLOWED_HOSTS" => "slate.example.org") do
+            @test status(hub.port, id, "slate.example.org", "https://slate.example.org") == 101
+            @test status(hub.port, id, "slate.example.org", "https://elsewhere.example.org") == 403
+        end
+    end
+end
+
 @testset "a client is behind only when its queue has waited, not when a burst is queued" begin
     # A fast reply arrives as a burst of small messages, queued faster than the page's writer is
     # scheduled. That is not a slow client, and the burst goes through whole.

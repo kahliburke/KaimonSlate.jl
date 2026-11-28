@@ -404,6 +404,29 @@
     S.base = { order, meta };
   }
 
+  // Pages of one hub share its notebook: several people on a hosted hub, or one person's tabs. Each
+  // sees the hub's changes, whoever made them, so one of them carries the hub's changes to the room and
+  // the room's to the hub: the one in the room with the lowest client id. Were each to carry them, a new
+  // cell would be put in the room twice, the second time with a fresh text in place of the one being
+  // typed into. The others keep `base` at what the room and the hub both have, ready to carry on.
+  const HUB = window.__SLATE_HUB__ || null;
+  function carrier() {
+    if (!S || !HUB) return true;
+    const me = S.awareness.clientID;
+    let first = me;
+    S.awareness.getStates().forEach((st, c) => { if (st && st.hub === HUB && c < first) first = c; });
+    return first === me;
+  }
+  function follow() {
+    const R = roomNb(), here = new Set(cells().map(c => c.id));
+    const order = R.order.filter(id => here.has(id)), meta = {};
+    for (const id of order) meta[id] = R.meta[id];
+    S.base = { order, meta };
+    bindAll();
+    decorate();
+    ui.render();
+  }
+
   let pending = null;
   function reconcileSoon() {
     if (!S || !S.base) return;
@@ -414,6 +437,7 @@
   async function reconcile() {
     if (!S || !S.base) return;
     if (S.applying) { S.again = true; return; }
+    if (!carrier()) return follow();
     const L = localNb(), B = S.base;
     // What was done here goes to the room.
     S.doc.transact(() => {
@@ -485,7 +509,7 @@
   // Another's commit of cell `id`, committed here: a markdown cell is rendered (as Shift-Enter does),
   // any other cell's text is saved without running it.
   async function applyCommit(id) {
-    if (!S) return;
+    if (!S || !carrier()) return;
     const src = S.committed.get(id);
     const c = cells().find(x => x.id === id);
     if (typeof src !== 'string' || !c || srcEq(src, c.source || '')) return;
@@ -835,10 +859,16 @@
         if (gone || undo || !S || !S.texts.has(id)) return;
         const SY = S.SY, yt = S.texts.get(id);
         const text = yt.toString(), cur = view.state.doc.toString();
+        // Typed here before the cell reached the room: the room's text is still the hub's, and takes what was typed.
+        const c = cells().find(x => x.id === id), hub = c ? c.source || '' : null;
+        if (cur !== text && hub !== null && srcEq(text, hub) && !srcEq(cur, hub)) {
+          S.doc.transact(() => { yt.delete(0, yt.length); yt.insert(0, cur); }, 'local');
+        }
         undo = new SY.Y.UndoManager(yt);
+        const shared = yt.toString();
         // One transaction: the editor takes the shared text, and the binding starts on it.
         view.dispatch({
-          changes: cur === text ? undefined : { from: 0, to: cur.length, insert: text },
+          changes: cur === shared ? undefined : { from: 0, to: cur.length, insert: shared },
           effects: comp.reconfigure([SY.yCollab(yt, S.awareness, { undoManager: undo }), Prec.high(keymap.of(SY.yUndoManagerKeymap))]),
           annotations: Transaction.addToHistory.of(false),
         });
@@ -889,10 +919,17 @@
   // most a few seconds otherwise (the relay takes over a peer not reached directly after five).
   function whenSynced(done) {
     const t0 = Date.now();
+    // Everyone else here a page of this hub: none of them has a copy of its own to wait for.
+    const ownHubOnly = () => {
+      if (!HUB) return false;
+      let others = 0, mine = 0;
+      S.awareness.getStates().forEach((st, c) => { if (c !== S.awareness.clientID && st && st.user) { others++; if (st.hub === HUB) mine++; } });
+      return others > 0 && others === mine;
+    };
     const check = () => {
       if (!S) return;
       const waited = Date.now() - t0, peers = S.provider.peers.size;
-      if (S.order.length > 0 || (peers === 0 && waited > 2000) || waited > 9000) done();
+      if (S.order.length > 0 || (peers === 0 && waited > 2000) || (waited > 1500 && ownHubOnly()) || waited > 9000) done();
       else setTimeout(check, 200);
     };
     check();
@@ -928,6 +965,7 @@
     const chosen = localStorage.getItem('slateCollabColor');
     const color = chosen && COLORS.includes(chosen) ? chosen : COLORS[nameHash % COLORS.length];
     awareness.setLocalStateField('user', { name: t.name || 'Someone', color, colorLight: color + '33', since: Date.now() });
+    if (HUB) awareness.setLocalStateField('hub', HUB);
     S = { SY, doc, awareness, order: doc.getArray('order'), meta: doc.getMap('meta'), texts: doc.getMap('text'),
           committed: doc.getMap('committed'), bound: new Map(), unshared: new Set(), runs: new Map(), asking: new Map(), base: null, applying: false, pref: color,
           kb, project, mode, room: t.room, name: t.name, others: t.rooms || [], started: Date.now() };
@@ -935,6 +973,12 @@
     sessionStorage.setItem(inRoomKey(), JSON.stringify({ kb, project, mode }));
     S.hubTimer = setInterval(pollHubs, 3000);
     awareness.on('change', recolor);
+    S.carrying = null;
+    awareness.on('change', () => {
+      if (!S || !S.base) return;
+      const now = carrier();
+      if (now !== S.carrying) { S.carrying = now; if (now) reconcileSoon(); }
+    });
     S.committed.observe(ev => { if (!ev.transaction.local && S.base) for (const id of ev.keysChanged) applyCommit(id); });
     S.texts.observeDeep(() => { if (S.hubs && ((S.hubs.granted || []).length || (S.hubs.received || []).length)) computeSoon(); });
     S.texts.observeDeep(evs => {
@@ -946,8 +990,10 @@
     S.order.observe(roomChanged);
     S.meta.observe(roomChanged);
     ui.say('Joining ' + t.room + '…');
-    whenSynced(() => {
+    whenSynced(function begin() {
       if (!S) return;
+      // An empty room is started by the carrier among this hub's pages; the others take it from there.
+      if (S.order.length === 0 && !carrier()) { setTimeout(begin, 200); return; }
       const started = seed();
       if (!started) adopt();
       ui.say(started ? 'You started the room from this copy.' : '');

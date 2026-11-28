@@ -2186,8 +2186,8 @@ function _make_router(h::Hub)
         # posture + presentation defaults into the shell, so the page knows which UI to build
         # before its first paint (a page that painted the authoring chrome and then tore it down
         # would flash every control app mode exists to hide).
-        _html(_inject_hosted(_inject_kinds(_inject_app(_inject_imports(read(_ASSET, String), _effective_imports(nb)), h, nb;
-                                                       preview = _app_preview(req.target))), req, nb))
+        _html(_inject_collab(_inject_kinds(_inject_app(_inject_imports(read(_ASSET, String), _effective_imports(nb)), h, nb;
+                                                       preview = _app_preview(req.target))), h, req, nb))
     end)
     # A job cell's scheduler options, read and written as a MAP rather than as header tags: half of
     # what a scheduler accepts cannot survive a header (`--licenses=ansys@srv` loses its `=` to the
@@ -4434,7 +4434,10 @@ function _ws_calls(stream, nb::LiveNotebook; app::Bool = false)
     if !HTTP.WebSockets.isupgrade(stream.message)
         HTTP.setstatus(stream, 426); HTTP.startwrite(stream); return nothing
     end
-    HTTP.WebSockets.upgrade(stream) do ws
+    # The hub has checked the page's Origin against its allowed hosts before routing (`_request_allowed`).
+    # HTTP's own rule also wants the Origin's scheme and port to be the hub's, which a page served over
+    # https by a web server in front of this hub never has.
+    HTTP.WebSockets.upgrade(stream; check_origin = _ -> true) do ws
         c = _wsconn(1024)
         c.ws = ws                                # the drain task is a plain function of the connection
         _ws_register!(nb, c)
