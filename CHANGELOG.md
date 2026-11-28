@@ -19,6 +19,12 @@ were written when they went out. They are marked.
   after the default preamble, so a `#let slide` replaces the default.
   The template files go into the Typst project, and a `fonts` directory gets `--font-path`. The export refuses a template file that has
   the name of a file that Slate writes (`doc.typ`, `media.json`, `code-dark.tmTheme`).
+- Deck settings: one set of content values for the live deck and the PDF deck. The base file
+  `src/assets/deck-settings.toml` lists every key. A template adds a partial file with `provide_deck_template!(…; settings)`,
+  and the notebook setting **Deck settings (TOML)** (`decksettings`) adds a second. The hub merges the layers key by key.
+  A bad key, unit, or value gives a warning in the setting and the export dialog. A colour is a hex value, a `[palette]` name,
+  or `slate.<name>`. Each value is a `--deck-*` custom property, and a slides export writes `deck-settings.typ` into the project.
+  The setting `text.list-marker` sets the bullet colour (`accent`).
 
 ### Changed
 
@@ -39,6 +45,10 @@ were written when they went out. They are marked.
 - The PDF column gap is 56 u and code is 0.62 em (was 8.5 pt). Wide display math shrinks to 0.4.
 - On the live deck, a cell that held only the slide heading is not drawn. A markdown output of a code cell is at body size (was 0.7 em).
 - A slide that does not fit at the smallest text size gives a warning in the export dialog and the deck print.
+- PDF body text is 34 u (was 19 pt), as live. The row gap is 48 u.
+- Inter 4.1 is the base font on both decks (the PDF used New Computer Modern). Slate ships it (OFL, 1.7 MB). The live base CSS reads the deck settings.
+- The slides PDF takes the Theme picker palette (`light`: Daylight, `dark`: Midnight). Text is no longer black.
+- A template with `figures.slate-palette` fixes the figure palette in the PDF, deck print, live charts, and captures. The export dialog says so.
 
 ### Fixed
 

@@ -156,13 +156,15 @@ include("slides_helpers.jl")
             # no `width` takes its share of the rest.
             @test NS._column_width_typst("min-width=50%") == "none" && NS._column_width_typst(".column width=30") == "30%"
             # The columns start where the widths say: on a 16:9 page 1 u is 720 pt / 1920, the margins
-            # are 121 u and the gutter is 56 u, in a row of cells too.
+            # are 121 u, and the gutter is the deck setting `columns.gap`. A row of cells has the gutter
+            # `columns.row-gap`.
             xs(label) = [p["x"] for p in NS._typst_query(joinpath(dir, "doc.typ"), label)]
             u = 720 / 1920
-            left, row, gap = 121u, 720 - 242u, 56u
+            left, row, gap = 121u, 720 - 242u, NS.deck_settings("", "").values["columns"]["gap"].value * u
             @test xs("<colx>") ≈ [left, left + 0.4row + gap] atol = 1       # `width="40%"` and the rest
             @test xs("<eqx>") ≈ [left, left + (row - gap) / 2 + gap] atol = 1   # equal columns
-            @test xs("<rowx>") ≈ [left, left + (row - gap) / 2 + gap] atol = 1   # the `column=2` row
+            rowgap = NS.deck_settings("", "").values["columns"]["row-gap"].value * u
+            @test xs("<rowx>") ≈ [left, left + (row - rowgap) / 2 + rowgap] atol = 1   # the `column=2` row
         finally
             rm(dir; recursive = true, force = true)
         end

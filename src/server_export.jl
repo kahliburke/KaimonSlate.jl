@@ -1842,10 +1842,7 @@ _has_esm_frontend(nb) = any(e -> e.esm, _frontend_scripts(nb))
 # A palette is light when its page background is (`SLATE_PALETTES`, slate_look.jl), so a new palette needs no entry here.
 function _export_is_light(name::AbstractString)
     p = get(ReportEngine.SLATE_PALETTES, String(name), nothing)
-    p === nothing && return false
-    h = lstrip(p.bg, '#')
-    r, g, b = (parse(Int, h[i:i+1]; base = 16) for i in (1, 3, 5))
-    return (0.299r + 0.587g + 0.114b) / 255 >= 0.5
+    return p !== nothing && _hex_is_light(p.bg)
 end
 # Resolve an export `theme` arg to a Slate palette NAME: back-compat "dark"/"light" → the canonical
 # midnight/daylight, and any real palette name (charttheme: "nord", "daylight", …) passes through.

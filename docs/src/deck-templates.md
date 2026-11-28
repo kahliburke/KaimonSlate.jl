@@ -26,13 +26,13 @@ end
 
 The first argument is the Typst source, as text. The keyword `files` maps a file name to its bytes: the layout catalogue, the art, and the fonts that your source reads. A later call replaces the template.
 
-A file name is a relative POSIX path. A name that is absolute or has a `..` segment throws an `ArgumentError`. The export refuses the name of a file that Slate writes into the project: `doc.typ`, `media.json`, and `code-dark.tmTheme`.
+A file name is a relative POSIX path. A name that is absolute or has a `..` segment throws an `ArgumentError`. The export refuses the name of a file that Slate writes into the project: `doc.typ`, `deck-settings.typ`, `media.json`, and `code-dark.tmTheme`.
 
 Slate writes each file into the Typst project directory, which is the `--root` of the compile. Put fonts under `fonts/`: Slate then passes `--font-path fonts` to Typst. To rebuild a bundle export, run `typst compile --font-path fonts doc.typ`. The source stays inline in `doc.typ`, so use `#import`, not `#include`, for code in `files`.
 
 ### How the hub gets the template
 
-The extension manifest carries a hash of the template as `deck_template_hash` (see [`extension_manifest`](@ref)). The hub asks the worker for the bytes only when the hash changes, so a large template does not cross the gate on every run. A notebook that pins an older SEB has no hash and no template. [`deck_template`](@ref) returns the declared template as a named tuple with the fields `hash`, `source`, and `files`, or `nothing`.
+The extension manifest carries a hash of the template as `deck_template_hash` (see [`extension_manifest`](@ref)). The hub asks the worker for the bytes only when the hash changes, so a large template does not cross the gate on every run. A notebook that pins an older SEB has no hash and no template. [`deck_template`](@ref) returns the declared template as a named tuple with the fields `hash`, `source`, `settings`, and `files`, or `nothing`.
 
 `source` and each value of `files` can be a [`PkgAsset`](@ref), which `@pkg_asset` returns. A `PkgAsset` is a string that remembers its path. Slate reads the file again when its modification time changes. An edit reaches the next export with no run and no worker restart. A value that is plain bytes does not follow edits.
 
@@ -60,3 +60,68 @@ The base deck draws each `:::: columns` group with `slidecols`. A template can r
 The preamble also defines `SLIDE_H` and the slide unit `u`. One `u` is 1/1920 of the page width at 16:9 and 16:10, and 1/1440 at 4:3. This is the unit of the live canvas, so `120 * u` takes the same share of the slide as 120 CSS px on the live deck.
 
 `fit` records its result for each slide as metadata under the label `<slate>`: `(kind: "fit", slide, s, f, at_floor, size)`. `s` is the text scale and `f` is the figure scale. `at_floor` is true when the slide does not fit at the smallest text scale. The export dialog warns about each such slide. A slide that skips `fit` gives no record.
+
+## Deck settings
+
+Deck settings are the content values of the deck: text sizes, spacing, colours, and the paint of each block. The live deck and the PDF deck read the same values. The base file `src/assets/deck-settings.toml` lists every key with its unit and its base value.
+
+### Layers
+
+Slate merges three layers, key by key. The first is the base file. The second is the settings of the deck template. The third is the notebook setting **Deck settings (TOML)**, with the key `decksettings`. A layer is a partial file with the same groups and keys. A key that a layer does not set keeps the value below it.
+
+A template gives its layer with the keyword `settings` of [`provide_deck_template!`](@ref). The value is TOML text or bytes, or a `PkgAsset` that follows edits:
+
+```julia
+provide_deck_template!(@pkg_asset("typst/deck.typ"); settings = @pkg_asset("typst/deck.toml"))
+```
+
+This fragment of `deck.toml` sets the roles of a light template and its body text:
+
+```toml
+[roles]
+surface = "#ffffff"
+fg = "#1b1b1b"
+strong = "#000000"
+dim = "#5a5a5a"
+accent = "#e4002b"
+
+[text]
+font = ["Brand Sans"]
+size = "30u"
+```
+
+The hash of the template covers the settings. `deck_template` returns them in a `settings` field.
+
+### Value forms
+
+A length is a string with a unit: `"18u"` is 18 slide units, and `"0.55em"` is 0.55 of the body text size. The base file fixes the unit of each key. A ratio is a plain number. A colour is a hex value, a name from `[palette]`, a role name, or `"slate.<name>"`. A paint can also be `"none"`. A font is a list of family names.
+
+### Colour roles and Slate palette names
+
+The group `[roles]` has seven roles: `fg`, `strong`, `dim`, `accent`, `accent2`, `surface`, and `ink`. Other keys name a role in place of a colour, so one change in `[roles]` repaints the deck.
+
+`slate.<name>` is a colour of the Slate palette in force, for example `slate.bg2`. The base file lists the names. In the slides PDF, the Theme picker of the export dialog chooses the palette. With no choice, `theme=light` gives Daylight and `theme=dark` gives Midnight.
+
+A template with fixed brand colours sets `roles.surface` to a hex value. Then set each text role and each admonition accent that still follows the Slate palette. Slate warns about the ones that you leave.
+
+Set `figures.slate-palette` to the name of a Slate palette to fix the colours of the figures. The Theme picker then does not change them. When no other value follows the Slate palette, the export dialog says that the template fixes the colours.
+
+### Checks and warnings
+
+Slate checks each key and value of the template layer and of the notebook layer. A check that fails gives one warning, and the value of the layer below stays. A warning never stops a deck or an export. The notebook shows the warnings under its setting, and the export dialog shows them.
+
+The groups `rhythm`, `fit`, and `columns` are base keys. So are the structure keys of `[table]`: `text-size`, `line-height`, `pad-x`, `header-pad-y`, `body-pad-y`, and `full-width`. A template that sets one gets a warning. The notebook can set them with no warning.
+
+### Custom properties on the live deck
+
+The hub writes each value as a CSS custom property named `--deck-<group>-<key>`, for example `--deck-text-size`. The roles are `--deck-fg`, `--deck-strong`, and so on, and the font is `--deck-font`.
+
+The roles, the font, and the palette are on the deck root, `.deck`. Every other value is on each slide, `.deck-slide`. The rules use `:where(…)`, so any rule in your stylesheet wins. A rule that overrides a value other than a role or the font must match `.deck-slide`, not `.deck`.
+
+### deck-settings.typ
+
+A slides export writes `deck-settings.typ` into the Typst project. It defines `SLIDE_W`, `SLIDE_H`, `u`, and `settings`, a dictionary with one dictionary for each group. A length is a Typst length, and a colour is an `rgb` value. The preamble imports the file, so your source reads `settings.roles.accent` directly. A file in `files` cannot have this name.
+
+### Inter
+
+The base font of the deck is Inter 4.1, under the SIL Open Font License. Slate ships its TTF files. A font list of the settings can name Inter. The export then copies the files into `fonts/` of the Typst project. To use another font, set `text.font`, ship the files under `fonts/` with `files`, and load the same font in your CSS.

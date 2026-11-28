@@ -1,7 +1,8 @@
 // The live deck and the PDF deck fit a slide with one search: the text scale `s` first, then the
 // figure scale `f`, with `f >= (1 + s) / 2` above the text floor. The real `FIT` and `_fitSearch`
-// are extracted from slides.js and run on a model slide, and `FIT` is compared with the numbers of
-// the Typst `fit` (export_typst.jl `_FIT_TYPST`).
+// are extracted from slides.js and run on a model slide. The text floor and the figure cap are deck
+// settings, and the figure floor and the math floor are fixed in deck_settings.jl: the live deck
+// reads all four from the custom properties of the slide, and the slides PDF from its `FIT`.
 //
 //   node test/js/fit_search.mjs      # exit 0 = pass, 1 = mismatch, 2 = extraction failure
 import { readFileSync } from 'node:fs';
@@ -10,7 +11,8 @@ import { dirname, join } from 'node:path';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(here, '..', '..', 'src', 'assets', 'js', 'slides.js'), 'utf8');
-const typ = readFileSync(join(here, '..', '..', 'src', 'export_typst.jl'), 'utf8');
+const jl = readFileSync(join(here, '..', '..', 'src', 'deck_settings.jl'), 'utf8');
+const toml = readFileSync(join(here, '..', '..', 'src', 'assets', 'deck-settings.toml'), 'utf8');
 
 let bad = 0;
 const ok = (cond, m) => { if (!cond) { console.error('fit_search: ' + m); bad++; } };
@@ -20,9 +22,14 @@ const code = grab(src, /\n  const FIT = [^\n]*/, 'slides.js')[0] + grab(src, /\n
 const { FIT, _fitSearch } = (0, eval)('(function () {' + code + '\nreturn { FIT, _fitSearch }; })')();
 
 // ── the same numbers as the PDF deck ──
-const t = grab(typ, /_FIT_TYPST = "\(text-floor: ([\d.]+), fig-floor: ([\d.]+), fig-cap: ([\d.]+), math-floor: ([\d.]+)\)"/, 'export_typst.jl');
-ok(+t[1] === FIT.textFloor && +t[2] === FIT.figFloor && +t[3] === FIT.figCap && +t[4] === FIT.mathFloor,
-   'FIT differs from _FIT_TYPST: ' + JSON.stringify(FIT) + ' vs ' + t.slice(1).join(', '));
+// The text floor and the figure cap of the deck settings, the figure floor and the math floor of
+// deck_settings.jl. The live deck reads all four from the deck CSS.
+const fit = grab(toml, /\n\[fit\]\ntext-floor = ([\d.]+)\nfigure-cap = ([\d.]+)\n/, 'deck-settings.toml');
+FIT.textFloor = +fit[1]; FIT.figCap = +fit[2];
+const fixed = grab(jl, /\nconst _FIT_FIG_FLOOR = ([\d.]+)\nconst _FIT_MATH_FLOOR = ([\d.]+)\n/, 'deck_settings.jl');
+FIT.figFloor = +fixed[1]; FIT.mathFloor = +fixed[2];
+ok(['text-floor', 'figure-floor', 'figure-cap', 'math-floor'].every(k => src.includes(`getPropertyValue('--deck-fit-${k}')`)),
+   'slides.js does not read the fit parameters');
 
 // A model slide: text `T` tall at s = 1 and figures `F` tall at f = 1, stacked (or side by side) in
 // a body `R` tall. `over` returns the overflow, as `_fitBody` does.

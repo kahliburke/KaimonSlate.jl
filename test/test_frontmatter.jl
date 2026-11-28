@@ -1045,13 +1045,14 @@ x = 1
             NS._refresh_extensions!(nb)                          # no template declared: nothing to pull
             @test NS.notebook_deck_template(nb) === nothing && k.pulls[] == 0
 
-            # After a run drain the hub holds the hash and the bytes.
-            SEB.provide_deck_template!("#let slide(b) = b"; files)
+            # After a run drain the hub holds the hash and the bytes, and the settings of the template
+            # reach the merged deck settings. The SlateExtensionsBase tests cover a template from files.
+            SEB.provide_deck_template!("#let slide(b) = b"; settings = "[text]\nsize = \"36u\"\n", files)
             NS._refresh_extensions!(nb)
             t = NS.notebook_deck_template(nb)
             @test t.hash == SEB.deck_template().hash
             @test t.source == "#let slide(b) = b" && t.files == files
-            @test k.pulls[] == 1
+            @test k.pulls[] == 1 && NS.notebook_deck_settings(nb).values["text"]["size"].value == 36
 
             # The same hash: the next drain makes no byte transfer.
             NS._refresh_extensions!(nb); NS._refresh_extensions!(nb)
@@ -1066,8 +1067,9 @@ x = 1
 
             # A manifest without the field clears the template.
             SEB._DECK_TEMPLATE[] = nothing
+            n = k.pulls[]
             NS._refresh_extensions!(nb)
-            @test NS.notebook_deck_template(nb) === nothing && k.pulls[] == 2
+            @test NS.notebook_deck_template(nb) === nothing && k.pulls[] == n
         finally
             SEB._DECK_TEMPLATE[] = nothing
         end
@@ -1082,7 +1084,7 @@ x = 1
         try
             SEB._DECK_TEMPLATE[] = nothing
             @test RE.deck_template_wire() == Dict{String,Any}("ok" => false)
-            SEB.provide_deck_template!("#let slide(b) = b"; files)
+            SEB.provide_deck_template!("#let slide(b) = b"; settings = "[text]\nsize = \"36u\"\n", files)
             m = wire(RE.extension_manifest_wire(RE.inprocess_extension_manifest()))
             @test m["deck_template_hash"] == SEB.deck_template().hash
             @test !occursin("#let slide", JSON.json(m))           # the manifest has no bytes
@@ -1090,6 +1092,7 @@ x = 1
             w = wire(RE.deck_template_wire())
             t = RE._decode_deck_template(w)
             @test t.hash == m["deck_template_hash"] && t.source == "#let slide(b) = b" && t.files == files
+            @test t.settings == "[text]\nsize = \"36u\"\n"
 
             for bad in ("/etc/passwd", "../x.typ", "a/../../x", "a//b", "a\\b", "C:/x")
                 hostile = copy(w)

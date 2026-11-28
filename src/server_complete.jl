@@ -491,6 +491,7 @@ function _acp_models()
     models
 end
 
+include("deck_settings.jl")  # deck settings: base file, merge, checks, the CSS and Typst outputs
 include("export_typst.jl")   # export_pdf(nb) — publication-quality PDF via Typst (uses types defined above)
 include("bib_remote.jl")     # a bibliography named by its address: fetched, cached, revalidated
 include("memostore.jl")      # MemoStore (server-side copy — stateless, root passed explicitly): pack/unpack
@@ -1239,6 +1240,15 @@ function _make_router(h::Hub)
         (occursin('/', f) || occursin('\\', f) || occursin("..", f) || !endswith(f, ".json")) && return HTTP.Response(404)
         p = joinpath(dirname(_JS_DIR), "maps", f)
         isfile(p) ? HTTP.Response(200, ["Content-Type" => "application/json",
+                                        "Cache-Control" => "public, max-age=31536000, immutable"], read(p)) :
+                    HTTP.Response(404)
+    end)
+    # The base deck font (Inter 4.1, OFL, `assets/fonts/inter`): the `@font-face` rules of notebook.css.
+    HTTP.register!(router, "GET", "/assets/fonts/inter/{file}", req -> begin
+        f = HTTP.getparam(req, "file")
+        (occursin('/', f) || occursin('\\', f) || occursin("..", f) || !endswith(f, ".ttf")) && return HTTP.Response(404)
+        p = joinpath(_INTER_DIR, f)
+        isfile(p) ? HTTP.Response(200, ["Content-Type" => "font/ttf",
                                         "Cache-Control" => "public, max-age=31536000, immutable"], read(p)) :
                     HTTP.Response(404)
     end)

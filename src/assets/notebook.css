@@ -2499,9 +2499,11 @@ body.dag-open.dag-bottom .page { padding-bottom:calc(var(--dagh, 42vh) + 40px); 
 .cfgbadge.global { color:var(--text); }
 .cfgbadge.default { color:var(--dim); }
 .cfgctl { display:flex; align-items:center; gap:6px; flex-shrink:0; }
-.cfgctl select, .cfgctl input.cfgtext, .cfgctl input.cfgnum { background:var(--bg3); color:var(--text); border:1px solid var(--border);
+.cfgctl select, .cfgctl input.cfgtext, .cfgctl input.cfgnum, .cfgctl textarea.cfgarea { background:var(--bg3); color:var(--text); border:1px solid var(--border);
   border-radius:6px; padding:3px 7px; font-size:.82rem; }
 .cfgctl input.cfgtext { width:170px; font-family:'Cascadia Code',monospace; }
+.cfgctl textarea.cfgarea { width:260px; font-family:'Cascadia Code',monospace; resize:vertical; }
+.cfgsub.cfgwarn { color:var(--gold); }
 .cfgctl input.cfgnum { width:56px; }
 .cfgctl select:focus, .cfgctl input:focus { outline:none; border-color:var(--accent); }
 .cfgclear { background:none; border:1px solid var(--bg3); color:var(--dim); border-radius:6px; padding:2px 7px; cursor:pointer; font-size:.78rem; }
@@ -3187,21 +3189,26 @@ body.presenting > .topbar, body.presenting > .page, body.presenting > .hydbanner
 body.presenting > .srcbanner, body.presenting > #selcount, body.presenting > #doclauncher { display: none !important; }
 body.presenting { overflow: hidden; }
 
+/* The base deck font, Inter 4.1 (OFL), shipped by Slate. The family name is "Slate Inter": the deck
+   settings write `"Inter", "Slate Inter"`, so a machine that has Inter uses its own, with all its
+   weights. The regular and the bold files cover the weight ranges below. */
+@font-face { font-family: "Slate Inter"; font-style: normal; font-weight: 100 500; font-display: swap;
+  src: url("/assets/fonts/inter/Inter-Regular.ttf") format("truetype"); }
+@font-face { font-family: "Slate Inter"; font-style: italic; font-weight: 100 500; font-display: swap;
+  src: url("/assets/fonts/inter/Inter-Italic.ttf") format("truetype"); }
+@font-face { font-family: "Slate Inter"; font-style: normal; font-weight: 600 900; font-display: swap;
+  src: url("/assets/fonts/inter/Inter-Bold.ttf") format("truetype"); }
+@font-face { font-family: "Slate Inter"; font-style: italic; font-weight: 600 900; font-display: swap;
+  src: url("/assets/fonts/inter/Inter-BoldItalic.ttf") format("truetype"); }
 .deck { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center;
   background: #000; }
-/* The deck palette, shared by the deck, the presenter's previews of it, the sheet and the print. */
-.deck, .pp-frame, .deck-sheet, .deck-print {
-  --deck-fg: var(--text); --deck-strong: var(--strong, var(--text)); --deck-dim: var(--dim);
-  --deck-accent: var(--accent); --deck-accent2: #b392f0; --deck-surface: var(--bg);
-  --deck-ink: #ff4d6d;
-  --deck-font: "Inter", "SF Pro Display", -apple-system, "Segoe UI", system-ui, sans-serif; }
 .deck-stage { position: relative; width: 100%; height: 100%; display: flex;
   align-items: center; justify-content: center; overflow: hidden; }
 
 .deck-slide { --u: 1px; --shrink: 1; position: relative; overflow: hidden; flex: none;
   box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-start;
   padding: calc(var(--u) * 84) calc(var(--u) * 120) calc(var(--u) * 72);
-  font-size: calc(var(--u) * 34 * var(--shrink)); line-height: 1.45;
+  font-size: calc(var(--deck-text-size) * var(--shrink)); line-height: var(--deck-text-line-height);
   background: var(--deck-surface); color: var(--deck-fg); font-family: var(--deck-font);
   view-transition-name: deck-slide; transition: opacity .3s ease, transform .3s ease; }
 .slide-bg { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
@@ -3220,7 +3227,7 @@ body.presenting { overflow: hidden; }
 .slide-title + .slide-body > .cell:first-child .md > :first-child > :first-child { margin-top: 0; }
 .slide-title.role-title + .slide-body > .cell:first-child .md > :is(h2, h3):first-child { margin-top: .08em; }
 .slide-body { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: flex-start;
-  gap: calc(var(--u) * 18); overflow: hidden; }
+  gap: var(--deck-rhythm-cell-gap); overflow: hidden; }
 .slide-body.scroll { overflow-y: auto; }
 .slide-num { position: absolute; z-index: 2; right: calc(var(--u) * 44); bottom: calc(var(--u) * 30);
   font-size: calc(var(--u) * 20); color: var(--deck-dim); font-variant-numeric: tabular-nums; opacity: .7; }
@@ -3263,7 +3270,7 @@ html.deck-print-mode, html.deck-print-mode body { background: var(--deck-print-u
   box-shadow: none !important; max-width: none !important; width: auto !important; }
 .deck-slide .cellhead, .deck-slide .cellmove, .deck-slide .addcell, .deck-slide .cellfoot { display: none !important; }
 .deck-slide .cell.selected, .deck-slide .cell.multisel, .deck-slide .cell.dep-focus { outline: none !important; }
-.deck-slide .cell-row { display: flex; gap: calc(var(--u) * 48); align-items: flex-start; }
+.deck-slide .cell-row { display: flex; gap: var(--deck-columns-row-gap); align-items: flex-start; }
 .deck-slide .cell-row > .cell { flex: 1 1 0; min-width: 0; }
 /* Text beside a figure sits level with the figure's middle. */
 .deck-slide .cell-row:has(> .cell.md) { align-items: center; }
@@ -3273,7 +3280,7 @@ html.deck-print-mode, html.deck-print-mode body { background: var(--deck-print-u
 .deck-slide:not(.show-code) .cell.cell-blank, .deck-slide .cell.cell-blank.codehidden { display: none !important; }
 .deck-slide .controls, .deck-slide .binds { user-select: none; font-size: .6em; }
 .deck-slide.show-code .cm-editor, .deck-slide.show-code .cm-editor .cm-content,
-.deck-slide.show-code .srcedit { font-size: .62em; line-height: 1.5; }
+.deck-slide.show-code .srcedit { font-size: var(--deck-code-size); line-height: 1.5; }
 .deck-slide.show-code .cell.slide-split { display: grid; align-items: start;
   grid-template-columns: minmax(0, 44%) minmax(0, 1fr); grid-template-rows: repeat(20, auto); column-gap: calc(var(--u) * 32); }
 .deck-slide.show-code .cell.slide-split > .srchost,
@@ -3295,7 +3302,7 @@ html.deck-print-mode, html.deck-print-mode body { background: var(--deck-print-u
    the fit pass (slides.js `_fitBody`) gives a picture so that the slide fits. Only a picture that has
    `--fitw` takes `!important`, so an inline or package `max-width` applies to the others. */
 .deck-slide .output img, .deck-slide .md img, .deck-slide .md video {
-  max-height: var(--figcap); height: auto; border-radius: calc(var(--u) * 10); }
+  max-height: var(--figcap); height: auto; border-radius: var(--deck-figures-radius); }
 .deck-slide :is(.output, .md, .snap) :is(img, video) { max-width: 100%; }
 .deck-slide :is(.output, .md, .snap) :is(img, video)[style*="--fitw"] { max-width: min(100%, var(--fitw)) !important; }
 /* `--fitk` is the scale the fit pass gives an HTML figure (a Plotly plot, a widget), `--fith` its
@@ -3311,14 +3318,14 @@ html.deck-print-mode, html.deck-print-mode body { background: var(--deck-print-u
 .deck-slide .md { font-size: 1em; color: var(--deck-fg); max-width: none; }
 .deck-slide .slide-body .md { padding-block: 0; }
 .deck-slide :is(.md, .markdown) :is(p, li) { font-size: 1em; }
-.deck-slide :is(.md, .markdown) p { margin: 0 0 .55em; }
-.deck-slide :is(.md, .markdown) :is(ul, ol) { margin: .2em 0 .6em; padding-left: 1.2em; }
-.deck-slide :is(.md, .markdown) li { margin: .28em 0; }
+.deck-slide :is(.md, .markdown) p { margin: 0 0 var(--deck-text-paragraph-after); }
+.deck-slide :is(.md, .markdown) :is(ul, ol) { margin: .2em 0 .6em; padding-left: var(--deck-text-list-indent); }
+.deck-slide :is(.md, .markdown) li { margin: var(--deck-text-list-item-after) 0; }
 /* A loose list puts each item in a paragraph: the item margin is the spacing, as in a tight list. */
 .deck-slide :is(.md, .markdown) li > p { margin: 0; }
-.deck-slide .md li::marker { color: var(--deck-accent); }
+.deck-slide .md li::marker { color: var(--deck-text-list-marker); }
 .deck-slide .md h1, .deck-slide .md h2, .deck-slide .md h3 { font-family: var(--deck-font); color: var(--deck-strong);
-  letter-spacing: -.02em; line-height: 1.1; border: none; margin: 0 0 .45em; }
+  letter-spacing: -.02em; line-height: 1.1; border: none; margin: 0 0 var(--deck-rhythm-heading-below); }
 /* Headings are as wide as their text: a heading that morphs between slides is animated as a box, and
    a full-width box on one slide against a text-width one on the next stretches the text. */
 .deck-slide .md h1, .deck-slide .md h2, .deck-slide .md h3 { width: fit-content; max-width: 100%; }
@@ -3331,15 +3338,15 @@ html.deck-print-mode, html.deck-print-mode body { background: var(--deck-print-u
 /* `class=serif`: a book face for the slide's headings, for a title or a quieter section. */
 .deck-slide.serif .md :is(h1, h2, h3) { font-family: "Iowan Old Style", "Charter", "Source Serif 4", Georgia, serif;
   font-weight: 600; letter-spacing: -.01em; }
-.deck-slide .md h1 { font-size: 2.6em; font-weight: 800; }
-.deck-slide .md h2 { font-size: 1.85em; font-weight: 750; }
-.deck-slide .md h3 { font-size: 1.2em; font-weight: 650; color: var(--deck-accent); }
+.deck-slide .md h1 { font-size: var(--deck-heading-h1); font-weight: 800; }
+.deck-slide .md h2 { font-size: var(--deck-heading-h2); font-weight: 750; }
+.deck-slide .md h3 { font-size: var(--deck-heading-h3); font-weight: 650; color: var(--deck-accent); }
 .deck-slide .md h2::after { content: ""; display: block; width: 2.2em; height: calc(var(--u) * 6); margin-top: .32em;
   border-radius: calc(var(--u) * 99); background: linear-gradient(90deg, var(--deck-accent), var(--deck-accent2)); }
 .deck-slide .md strong { color: var(--deck-strong); }
 .deck-slide .md code { font-size: .85em; }
-.deck-slide .md pre { font-size: .62em; }
-.deck-slide .md .columns { display: flex; gap: calc(var(--u) * 56); align-items: flex-start; }
+.deck-slide .md pre { font-size: var(--deck-code-size); }
+.deck-slide .md .columns { display: flex; gap: var(--deck-columns-gap); align-items: flex-start; }
 .deck-slide .md .columns > .column { flex: 1 1 0; min-width: 0; }
 #nb .md .columns { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
 #nb .md .columns > .column { flex: 1 1 240px; min-width: 0; }
