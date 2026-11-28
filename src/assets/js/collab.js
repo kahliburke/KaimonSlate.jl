@@ -898,12 +898,24 @@
     check();
   }
 
+  // A hub a knowledge base hosts (collab.jl): the page's viewer is the knowledge base's, and the page
+  // asks it for their ticket, under the hub's own address.
+  const HOSTED = window.__SLATE_HOSTED__ || null;
+  async function hostedTicket() {
+    const r = await fetch('/.zemi/ticket', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                             body: JSON.stringify({ document: HOSTED.document }) });
+    const t = await r.json().catch(() => ({}));
+    return r.ok ? { ok: true, ws: t.ws, room: t.room, name: t.name, rooms: t.rooms || [] }
+                : { ok: false, status: r.status, error: t.error || 'The knowledge base gave no ticket' };
+  }
+
   async function join({ kb, project, mode }) {
     if (S) leave();
-    localStorage.setItem('slateCollab', JSON.stringify({ kb, project, mode }));
-    ui.say('Asking ' + kb + ' for a ticket…');
+    if (HOSTED) { kb = ''; project = HOSTED.project; }
+    else localStorage.setItem('slateCollab', JSON.stringify({ kb, project, mode }));
+    ui.say(HOSTED ? 'Joining…' : 'Asking ' + kb + ' for a ticket…');
     let t;
-    try { t = await api('POST', '/api/collab/ticket', { kb, project }); }
+    try { t = HOSTED ? await hostedTicket() : await api('POST', '/api/collab/ticket', { kb, project }); }
     catch (e) { ui.say('The hub did not answer'); return; }
     if (!t.ok) { ui.say(t.error || 'No ticket', t.signin ? kb : null, t.status === 401 || t.status === 403 ? { kb, project, mode } : null); return; }
     let SY;
@@ -999,7 +1011,7 @@
   // A hub that restarted has left the room while this page stayed in it: a ticket asked for again
   // (which the hub takes as joining) puts it back.
   async function pollHubs() {
-    if (!S) return;
+    if (!S || HOSTED) return;
     try {
       S.hubs = await api('GET', '/api/collab/hubs');
       if (S && S.base && S.hubs && S.hubs.room !== S.room && !S.rejoiningHub) {
@@ -1111,6 +1123,7 @@
         if (r && r.to) window.open(r.to, '_blank'); else this.say((r && r.error) || 'Signing in failed');
         return;
       }
+      if (HOSTED) return join({ mode: this.field('mode') || 'auto' });
       const kb = this.field('kb').replace(/\/+$/, ''), project = this.field('project').toUpperCase(), mode = this.field('mode') || 'auto';
       if (!kb || !project) return this.say('Give the knowledge base and the project');
       join({ kb, project, mode });
@@ -1121,6 +1134,11 @@
 
   // A tab in a room goes back into it after a reload, once the notebook has loaded; Leave stops that.
   (function rejoin() {
+    if (HOSTED) {
+      const loaded = () => cells().length > 0 && typeof api === 'function';
+      const go = () => (loaded() ? join({ mode: 'auto' }) : setTimeout(go, 300));
+      return go();
+    }
     let r = null;
     try { r = JSON.parse(sessionStorage.getItem(inRoomKey()) || 'null'); } catch (_) {}
     if (!r || !r.kb || !r.project) return;

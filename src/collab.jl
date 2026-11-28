@@ -51,6 +51,25 @@ function collab_ticket(nb, kb::AbstractString, project::AbstractString)
             rooms = get(t, "rooms", Any[]), origin, project = key, hub_key, hub_keys = get(t, "hub_keys", Any[]))
 end
 
+# ── Hosted by a knowledge base ───────────────────────────────────────────────────────────────────
+# A hub a knowledge base hosts (Zemi's hosted_slate.jl) is reached through its web server, which asks
+# the knowledge base about every request and passes on who is asking as `X-Zemi-*` headers. Such a hub
+# listens on this machine alone and is started with `KAIMONSLATE_HOSTED=zemi`; the web server drops
+# any `X-Zemi-*` a browser sends. The notebook page is told who its viewer is and which room is its
+# notebook's, and joins it as that person with a ticket from the knowledge base (`/.zemi/ticket`).
+
+collab_hosted() = get(ENV, "KAIMONSLATE_HOSTED", "") == "zemi"
+
+"Stamp the page's viewer and room into the notebook page of a hosted hub; the page as it is otherwise."
+function _inject_hosted(html::AbstractString, req, nb)
+    collab_hosted() || return String(html)
+    who = HTTP.header(req, "X-Zemi-Name", "")
+    isempty(who) && return String(html)
+    d = Dict("name" => who, "user" => HTTP.header(req, "X-Zemi-User", ""), "project" => HTTP.header(req, "X-Zemi-Project", ""),
+             "document" => _ensure_docid!(nb))
+    return replace(String(html), "window.__SLATE_HOSTED__=null;" => "window.__SLATE_HOSTED__=" * replace(JSON.json(d), "</" => "<\\/") * ";"; count = 1)
+end
+
 # ── The room's changes, applied here ─────────────────────────────────────────────────────────────
 # What the others in the room changed in the notebook reaches this hub as operations on its cells.
 # None runs anything: another person's code runs on this machine only when its owner runs it. A cell
