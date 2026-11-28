@@ -273,7 +273,7 @@ mean(data)
         end
         @test r["ok"] == false && !occursin("unknown op", r["message"])
         @test RE._pkg_parent_now("frobnicate", ["Foo"], parent)["message"] == "unknown op 'frobnicate'"
-        @test Base.active_project() == before
+        @test realpath(Base.active_project()) == realpath(before)   # macOS gives /var as /private/var
     end
 
     @testset "a load that waits for environment work waits until it ends" begin
