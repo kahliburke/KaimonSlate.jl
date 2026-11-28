@@ -368,8 +368,9 @@ end
 """
     collab_hubs(nb) -> Vector{NamedTuple}
 
-The hubs notebook `nb`'s hub has met in its room: `(; id, name, state, local, remote, rtt_ms)`,
-`local` and `remote` the selected candidates' types (`host`, `srflx`, `prflx`, `relay`).
+The hubs notebook `nb`'s hub has met in its room, `peers`: `(; id, name, state, local, remote, rtt_ms,
+key, vouched)`, `local` and `remote` the selected candidates' types (`host`, `srflx`, `prflx`, `relay`).
+With them the cells granted each way (`collab_grants`).
 """
 function collab_hubs(nb)
     l = lock(() -> get(HUB_LINKS, nb.id, nothing), HUB_LINKS_LOCK)
@@ -379,8 +380,8 @@ function collab_hubs(nb)
         (; id = p.id, name = p.name, state = String(p.state), var"local" = p.pair[1], remote = p.pair[2], rtt_ms = p.rtt_ms,
            key = p.key, vouched = p.vouched === nothing ? "" : p.vouched.name)
     end
-    received = lock(() -> [(; cell = c, from = g.name, hash = g.hash) for (c, g) in l.received], l.lock)
-    return (; room = l.room, connected = l.ws !== nothing, peers, key = l.key, vouched_keys = length(l.authority.keys), received)
+    g = collab_grants(nb, l)
+    return (; room = l.room, connected = l.ws !== nothing, peers, key = l.key, vouched_keys = length(l.authority.keys), g...)
 end
 
 """

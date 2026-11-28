@@ -80,6 +80,27 @@
   color:#111;font:700 10.5px/1 system-ui,sans-serif;font-style:normal;box-shadow:0 0 0 2px var(--bg,#0d1120)}
 #cowrite-status i:first-of-type{margin-left:0}
 #cowrite-status i.me{outline:1px solid color-mix(in srgb,var(--text,#d4d8e8) 50%,transparent);outline-offset:1px}
+.collab-compute{display:inline-flex;gap:4px;margin-left:8px;vertical-align:middle}
+.collab-compute .cw-tag{padding:0 7px;font:10.5px/16px system-ui,sans-serif;white-space:nowrap;cursor:pointer;color:var(--c);border-radius:9px;
+  border:1px solid color-mix(in srgb,var(--c) 55%,transparent);background:color-mix(in srgb,var(--c) 12%,transparent)}
+.collab-compute .cw-grant{--c:var(--accent,#7aa2f7)} .collab-compute .cw-run{--c:var(--green,#56d364)}
+.collab-compute .cw-tag.stale{--c:var(--gold,#ffd700);border-style:dashed}
+.collab-compute .cw-grant.add{opacity:0;transition:opacity .15s} .cell:hover .collab-compute .cw-grant.add{opacity:1}
+#cw-grantmenu{position:absolute;z-index:1000;min-width:220px;padding:6px;background:var(--bg2,#141826);color:var(--text,#d4d8e8);
+  border:1px solid var(--border,#2a2e40);border-radius:8px;box-shadow:0 8px 24px #0008;font:12px system-ui,sans-serif}
+#cw-grantmenu .cw-mh{padding:3px 6px 6px;color:var(--dim,#6a7090);font-size:11px}
+#cw-grantmenu label{display:flex;align-items:center;gap:7px;padding:4px 6px;border-radius:5px;cursor:pointer}
+#cw-grantmenu label:hover{background:var(--bg3,#1a1e2e)} #cw-grantmenu label.off{opacity:.5;cursor:default}
+#cw-grantmenu small{color:var(--dim,#6a7090)}
+#cw-grantmenu button{margin:6px 6px 2px;font:12px system-ui,sans-serif}
+.collab-run{margin:6px 0 2px;border:1px solid color-mix(in srgb,var(--green,#56d364) 40%,transparent);border-radius:6px;
+  background:color-mix(in srgb,var(--green,#56d364) 5%,transparent);font-size:12.5px}
+.collab-run .cw-rh{display:flex;align-items:center;gap:8px;padding:4px 8px;color:var(--dim,#6a7090);font-size:11px;
+  border-bottom:1px solid color-mix(in srgb,var(--green,#56d364) 25%,transparent)}
+.collab-run .cw-rh b{color:var(--text,#d4d8e8);font-weight:600} .collab-run .cw-rh .x{margin-left:auto;cursor:pointer;background:none;border:0;color:inherit}
+.collab-run pre{margin:0;padding:6px 8px;white-space:pre-wrap;font:12px/1.4 var(--mono,ui-monospace,monospace)}
+.collab-run pre.err{color:var(--red,#e57575)} .collab-run pre.val{color:var(--text,#d4d8e8)}
+.collab-run img{display:block;max-width:100%;margin:6px 8px} .collab-run iframe{display:block;width:100%;border:0;background:#fff}
 .md[data-collab-preview]{outline:1px dashed color-mix(in srgb,var(--gold,#ffd700) 60%,transparent);outline-offset:4px}`;
   document.head.appendChild(style);
 
@@ -530,6 +551,137 @@
     };
     for (const [id, users] of Object.entries(by)) tag(id, users.map(u => `<span class="cw-tag" style="--c:${esc(u.color)}">✎ ${esc(u.name)}</span>`).join(''));
     for (const id of S.unshared) tag(id, '<span class="cw-tag unshared" title="In this copy, not in the room">not shared</span>');
+    compute();
+  }
+
+  // ── Compute: cells run on another participant's worker (collab_peer.jl) ────────────────────────
+  // A code cell's header carries what is granted each way: ⇄ the hubs this one lets run it, ▶ the
+  // participant whose worker runs it for this one. What such a run gives back is shown under the cell,
+  // apart from the cell's own output, with whose worker it came from.
+  function compute() {
+    document.querySelectorAll('.collab-compute').forEach(el => el.remove());
+    const h = S && S.hubs;
+    if (!h) { document.querySelectorAll('.collab-run').forEach(el => el.remove()); return; }
+    const granted = new Map((h.granted || []).map(g => [g.cell, g]));
+    const received = new Map((h.received || []).map(r => [r.cell, r]));
+    const offer = h.can_grant && (h.peers || []).some(x => x.state === 'open');
+    document.querySelectorAll('.cell.code').forEach(cell => {
+      const id = cell.dataset.cid, head = cell.querySelector('.cellhead');
+      if (!id || !head) return;
+      const g = granted.get(id), r = received.get(id);
+      let html = '';
+      if (g) {
+        const names = g.to.map(t => t.name).join(', ');
+        html += `<button class="cw-tag cw-grant${g.current ? '' : ' stale'}" data-grant="${esc(id)}" title="${esc(g.current
+          ? 'Your worker runs this cell for ' + names : 'Changed since you granted it: ' + names + ' cannot run it until you grant it again')}">⇄ ${esc(names)}${g.current ? '' : ' · changed'}</button>`;
+      } else if (offer) {
+        html += `<button class="cw-tag cw-grant add" data-grant="${esc(id)}" title="Let another hub in the room run this cell on your worker">⇄</button>`;
+      }
+      if (r) {
+        const busy = S.runs.get(id) && S.runs.get(id).busy;
+        html += `<button class="cw-tag cw-run${r.current ? '' : ' stale'}" data-run="${esc(id)}" title="${esc(r.current
+          ? 'Run this cell on ' + r.from + "'s worker" : 'Changed since ' + r.from + ' granted it: their worker runs only the source they granted')}">` +
+          `${busy ? '…' : '▶'} on ${esc(r.from)}</button>`;
+      }
+      if (!html) return;
+      const span = document.createElement('span');
+      span.className = 'collab-compute';
+      span.innerHTML = html;
+      span.querySelectorAll('[data-grant]').forEach(b => b.onclick = e => { e.stopPropagation(); grantMenu(b, b.dataset.grant); });
+      span.querySelectorAll('[data-run]').forEach(b => b.onclick = e => { e.stopPropagation(); runOn(b.dataset.run); });
+      head.appendChild(span);
+    });
+    // Results: kept while the page lives, drawn again only when a run changes them.
+    document.querySelectorAll('.collab-run').forEach(el => { const x = S.runs.get(el.dataset.cell); if (!x || !x.result || String(x.v) !== el.dataset.v) el.remove(); });
+    for (const [id, x] of S.runs) {
+      if (!x.result) continue;
+      const cell = document.getElementById('cell-' + id);
+      if (!cell || cell.querySelector(`.collab-run[data-v="${x.v}"]`)) continue;
+      const box = runBox(id, x);
+      const out = cell.querySelector('.output');
+      out ? out.before(box) : cell.appendChild(box);
+    }
+  }
+
+  function runBox(id, x) {
+    const r = x.result, box = document.createElement('div');
+    box.className = 'collab-run';
+    box.dataset.cell = id; box.dataset.v = String(x.v);
+    const ms = r.duration_ms != null ? ` · ${Number(r.duration_ms) < 1 ? '<1' : Math.round(r.duration_ms)} ms` : '';
+    box.innerHTML = `<div class="cw-rh"><span>${r.error ? 'Not run' : 'Ran'} on <b>${esc(x.from)}</b>'s worker${esc(ms)}` +
+      ` · ${esc(new Date(x.at).toLocaleTimeString())}</span><button class="x" title="Put away">✕</button></div>`;
+    const pre = (text, cls) => { if (!text) return; const p = document.createElement('pre'); if (cls) p.className = cls; p.textContent = text; box.appendChild(p); };
+    pre(r.error, 'err');
+    pre(r.stdout);
+    pre(r.stderr, 'err');
+    pre(r.exception, 'err');
+    const shown = new Set();
+    for (const d of r.displays || []) {
+      if (/^image\/(png|jpeg|gif|svg\+xml)$/.test(d.mime)) {
+        const img = document.createElement('img');
+        img.src = `data:${d.mime};base64,${d.data}`;          // an image runs no script, svg included
+        box.appendChild(img); shown.add('image');
+      } else if (d.mime === 'text/html' && !shown.has('html')) {
+        // Another's HTML: a frame that runs no script, sized to what it shows.
+        const f = document.createElement('iframe');
+        f.setAttribute('sandbox', 'allow-same-origin');
+        f.srcdoc = new TextDecoder().decode(fromB64(d.data));
+        f.onload = () => { try { f.style.height = (f.contentDocument.documentElement.scrollHeight + 4) + 'px'; } catch (_) {} };
+        box.appendChild(f); shown.add('html');
+      }
+    }
+    if (!shown.size && r.value && r.value !== 'nothing') pre(r.value, 'val');
+    box.querySelector('.x').onclick = () => { S.runs.delete(id); box.remove(); };
+    return box;
+  }
+
+  async function runOn(id) {
+    const r = ((S.hubs && S.hubs.received) || []).find(x => x.cell === id);
+    if (!r || (S.runs.get(id) || {}).busy) return;
+    S.runs.set(id, { ...(S.runs.get(id) || {}), busy: true });
+    compute();
+    let result;
+    try { result = await api('POST', '/api/collab/run-granted', { cell: id }); }
+    catch (e) { result = { error: 'The hub did not answer' }; }
+    if (!S) return;
+    S.runs.set(id, { busy: false, result, from: result.ran_on || r.from, at: Date.now(), v: (S.runV = (S.runV || 0) + 1) });
+    compute();
+  }
+
+  function closeMenu() { const m = document.getElementById('cw-grantmenu'); if (m) m.remove(); document.removeEventListener('click', closeMenu); }
+
+  function grantMenu(anchor, id) {
+    closeMenu();
+    const h = S.hubs || {}, g = (h.granted || []).find(x => x.cell === id);
+    const to = new Map(((g && g.to) || []).map(t => [t.peer, t]));
+    const m = document.createElement('div');
+    m.id = 'cw-grantmenu';
+    const rows = (h.peers || []).filter(x => x.state === 'open').map(x => {
+      const ok = !!x.vouched, on = to.has(x.id);
+      return `<label class="${ok || on ? '' : 'off'}" title="${esc(ok ? "The knowledge base vouches for this hub's key as " + x.vouched + "'s"
+        : 'The knowledge base does not vouch for this hub\'s key')}"><input type="checkbox" data-peer="${esc(x.id)}"${on ? ' checked' : ''}${ok || on ? '' : ' disabled'}>` +
+        `${esc(x.name || x.id)}${ok ? '' : ' <small>key not vouched</small>'}</label>`;
+    });
+    for (const t of to.values()) if (!t.here) rows.push(`<label><input type="checkbox" data-peer="${esc(t.peer)}" checked>${esc(t.name)}</label>`);
+    m.innerHTML = `<div class="cw-mh">${h.can_grant ? 'Who may run this cell on your worker' : esc(h.why_not || 'Your worker cannot run cells for others')}</div>` +
+      (rows.join('') || '<div class="cw-mh">No other hub in the room</div>') +
+      (g && !g.current ? '<button class="cw-btn go" data-again>Grant the changed cell again</button>' : '');
+    document.body.appendChild(m);
+    const rc = anchor.getBoundingClientRect();
+    m.style.left = Math.max(8, Math.min(rc.left + scrollX, scrollX + innerWidth - m.offsetWidth - 8)) + 'px';
+    m.style.top = (rc.bottom + scrollY + 4) + 'px';
+    m.onclick = e => e.stopPropagation();
+    const say = res => { if (res && res.error) { const d = document.createElement('div'); d.className = 'cw-mh'; d.style.color = 'var(--red,#e57575)'; d.textContent = res.error; m.appendChild(d); } };
+    m.querySelectorAll('[data-peer]').forEach(b => b.onchange = async () => {
+      say(await api('POST', b.checked ? '/api/collab/grant' : '/api/collab/revoke', { cell: id, peer: b.dataset.peer }));
+      await pollHubs();
+    });
+    const again = m.querySelector('[data-again]');
+    if (again) again.onclick = async () => {
+      for (const t of to.values()) if (t.here) say(await api('POST', '/api/collab/grant', { cell: id, peer: t.peer }));
+      await pollHubs(); closeMenu();
+    };
+    setTimeout(() => document.addEventListener('click', closeMenu), 0);
   }
 
   // A cell's editor (markdown or code; not a web cell's panes), bound to the cell's text in the room.
@@ -623,7 +775,7 @@
     const color = COLORS[nameHash % COLORS.length];
     awareness.setLocalStateField('user', { name: t.name || 'Someone', color, colorLight: color + '33' });
     S = { SY, doc, awareness, order: doc.getArray('order'), meta: doc.getMap('meta'), texts: doc.getMap('text'),
-          committed: doc.getMap('committed'), bound: new Map(), unshared: new Set(), base: null, applying: false,
+          committed: doc.getMap('committed'), bound: new Map(), unshared: new Set(), runs: new Map(), base: null, applying: false,
           kb, project, mode, room: t.room, name: t.name, others: t.rooms || [], started: Date.now() };
     S.provider = new Room(SY, { ws: t.ws, room: t.room, doc, awareness, mode, onChange: () => { decorate(); ui.render(); } });
     sessionStorage.setItem(inRoomKey(), JSON.stringify({ kb, project, mode }));
@@ -684,6 +836,7 @@
         try { await api('POST', '/api/collab/ticket', { kb: S.kb, project: S.project }); } finally { if (S) S.rejoiningHub = false; }
       }
       ui.render();
+      compute();
     } catch (_) {}
   }
 

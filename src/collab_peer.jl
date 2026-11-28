@@ -150,6 +150,34 @@ function collab_revoke!(nb, cell::AbstractString, peer::AbstractString)
     return (; cell = String(cell))
 end
 
+_cell_hash(nb, cell) = (i = findfirst(x -> x.id == cell, nb.report.cells); i === nothing ? "" : bytes2hex(SHA.sha256(nb.report.cells[i].source)))
+
+"""
+    collab_grants(nb, link) -> NamedTuple
+
+What the page shows of grants: `granted`, the cells this hub lets others run (`(; cell, to, current)`,
+`to` the hubs as `(; peer, name, here)`), and `received`, the cells others let it run (`(; cell, from,
+hash, current)`). `current` is false once the cell's source here differs from the source granted.
+`can_grant` says whether this notebook's worker can run cells for others, `why_not` why it cannot.
+"""
+function collab_grants(nb, l)
+    peers = lock(() -> collect(values(l.peers)), l.lock)
+    byid = Dict{String,Vector{NamedTuple}}()
+    for (key, cells) in lock(() -> deepcopy(get(_GRANTS, nb.id, Dict{String,Dict{String,NamedTuple}}())), _GRANTS_LOCK)
+        i = findfirst(p -> p.key == key, peers)
+        to = i === nothing ? (; peer = key, name = "a hub that left", here = false) : (; peer = peers[i].id, name = peers[i].name, here = true)
+        for (c, v) in cells
+            push!(get!(Vector{NamedTuple}, byid, c), (; to..., hash = v.hash))
+        end
+    end
+    granted = [(; cell = c, to = [(; peer = t.peer, name = t.name, here = t.here) for t in ts],
+                current = all(t -> t.hash == _cell_hash(nb, c), ts)) for (c, ts) in byid]
+    received = lock(() -> [(; cell = c, from = g.name, hash = g.hash) for (c, g) in l.received], l.lock)
+    received = [(; r..., current = r.hash == _cell_hash(nb, r.cell)) for r in received]
+    why_not = try _grantable_worker(nb); "" catch e; sprint(showerror, e) end
+    return (; granted, received, can_grant = isempty(why_not), why_not)
+end
+
 # ── Running, on the grantee's hub ────────────────────────────────────────────────────────────────
 
 """
