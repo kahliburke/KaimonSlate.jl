@@ -558,6 +558,28 @@
   // A code cell's header carries what is granted each way: ⇄ the hubs this one lets run it, ▶ the
   // participant whose worker runs it for this one. What such a run gives back is shown under the cell,
   // apart from the cell's own output, with whose worker it came from.
+  // The SHA-256 of a cell's text in the room as it stands now, typed but not yet run included: what a
+  // grant's hash is compared with, so the chips follow the editor. `undefined` until it is worked out.
+  const liveHashes = new Map();
+  function liveHash(id) {
+    const yt = S && S.texts.get(id);
+    if (!yt || !(window.crypto && crypto.subtle)) return undefined;
+    const text = yt.toString(), c = liveHashes.get(id);
+    if (c && c.text === text) return c.hash;
+    if (!c || c.asked !== text) {
+      liveHashes.set(id, { ...(c || {}), asked: text });
+      crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)).then(b => {
+        liveHashes.set(id, { text, hash: [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('') });
+        compute();
+      });
+    }
+    return undefined;
+  }
+  // A grant holds while the cell's text is the source granted: as the hub has it, and as it is typed.
+  const holds = (id, grant) => { const h = liveHash(id); return grant.current && (h === undefined || h === grant.hash); };
+  let computeTimer = null;
+  const computeSoon = () => { clearTimeout(computeTimer); computeTimer = setTimeout(compute, 250); };
+
   function compute() {
     document.querySelectorAll('.collab-compute').forEach(el => el.remove());
     const h = S && S.hubs;
@@ -568,7 +590,9 @@
     document.querySelectorAll('.cell.code').forEach(cell => {
       const id = cell.dataset.cid, head = cell.querySelector('.cellhead');
       if (!id || !head) return;
-      const g = granted.get(id), r = received.get(id);
+      let g = granted.get(id), r = received.get(id);
+      if (g) g = { ...g, current: holds(id, g) };
+      if (r) r = { ...r, current: holds(id, r) };
       let html = '';
       if (g) {
         const names = g.to.map(t => t.name).join(', ');
@@ -638,6 +662,12 @@
   async function runOn(id) {
     const r = ((S.hubs && S.hubs.received) || []).find(x => x.cell === id);
     if (!r || (S.runs.get(id) || {}).busy) return;
+    if (!holds(id, r)) {
+      // Their worker would run the source they granted, which is not what this cell shows.
+      S.runs.set(id, { busy: false, from: r.from, at: Date.now(), v: (S.runV = (S.runV || 0) + 1),
+                       result: { error: `This cell has changed since ${r.from} granted it, and their worker runs only the source granted. Ask them to grant it again.` } });
+      return compute();
+    }
     S.runs.set(id, { ...(S.runs.get(id) || {}), busy: true });
     compute();
     let result;
@@ -781,6 +811,7 @@
     sessionStorage.setItem(inRoomKey(), JSON.stringify({ kb, project, mode }));
     S.hubTimer = setInterval(pollHubs, 3000);
     S.committed.observe(ev => { if (!ev.transaction.local && S.base) for (const id of ev.keysChanged) applyCommit(id); });
+    S.texts.observeDeep(() => { if (S.hubs && ((S.hubs.granted || []).length || (S.hubs.received || []).length)) computeSoon(); });
     S.texts.observeDeep(evs => {
       if (!S.base || evs.every(e => e.transaction.local)) return;
       for (const e of evs) { const id = e.path && e.path[0]; if (typeof id === 'string') previewSoon(id); }
@@ -792,12 +823,24 @@
     ui.say('Joining ' + t.room + '…');
     whenSynced(() => {
       if (!S) return;
+      settleColor();
       const started = seed();
       if (!started) adopt();
       ui.say(started ? 'You started the room from this copy.' : '');
       bindAll();
       reconcile();
     });
+  }
+
+  // A person keeps the colour their name gives them unless someone else in the room has it: then the
+  // one with the higher client id takes a colour nobody there has.
+  function settleColor() {
+    const me = S.awareness.clientID, mine = S.awareness.getLocalState().user;
+    const others = [...S.awareness.getStates()].filter(([c, st]) => c !== me && st && st.user && st.user.name !== mine.name);
+    if (!others.some(([c, st]) => st.user.color === mine.color && c < me)) return;
+    const used = new Set(others.map(([, st]) => st.user.color));
+    const color = COLORS.find(c => !used.has(c));
+    if (color) S.awareness.setLocalStateField('user', { ...mine, color, colorLight: color + '33' });
   }
 
   function leave() {

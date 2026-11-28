@@ -155,7 +155,7 @@ _cell_hash(nb, cell) = (i = findfirst(x -> x.id == cell, nb.report.cells); i ===
 """
     collab_grants(nb, link) -> NamedTuple
 
-What the page shows of grants: `granted`, the cells this hub lets others run (`(; cell, to, current)`,
+What the page shows of grants: `granted`, the cells this hub lets others run (`(; cell, hash, to, current)`,
 `to` the hubs as `(; peer, name, here)`), and `received`, the cells others let it run (`(; cell, from,
 hash, current)`). `current` is false once the cell's source here differs from the source granted.
 `can_grant` says whether this notebook's worker can run cells for others, `why_not` why it cannot.
@@ -170,7 +170,7 @@ function collab_grants(nb, l)
             push!(get!(Vector{NamedTuple}, byid, c), (; to..., hash = v.hash))
         end
     end
-    granted = [(; cell = c, to = [(; peer = t.peer, name = t.name, here = t.here) for t in ts],
+    granted = [(; cell = c, hash = first(ts).hash, to = [(; peer = t.peer, name = t.name, here = t.here) for t in ts],
                 current = all(t -> t.hash == _cell_hash(nb, c), ts)) for (c, ts) in byid]
     received = lock(() -> [(; cell = c, from = g.name, hash = g.hash) for (c, g) in l.received], l.lock)
     received = [(; r..., current = r.hash == _cell_hash(nb, r.cell)) for r in received]
