@@ -12,6 +12,14 @@ were written when they went out. They are marked.
 
 ## [Unreleased]
 
+### Added
+
+- A package can declare a Typst deck template with `provide_deck_template!` (`SlateExtensionsBase` 0.11.4, now required). The manifest
+  carries a hash, and the hub asks the worker for the bytes only when the hash changes. The PDF deck export puts the template source
+  after the default preamble, so a `#let slide` replaces the default.
+  The template files go into the Typst project, and a `fonts` directory gets `--font-path`. The export refuses a template file that has
+  the name of a file that Slate writes (`doc.typ`, `media.json`, `code-dark.tmTheme`).
+
 ### Changed
 
 - The PDF deck reads the layout tag and title of each slide from the slide model of the live deck. The preamble defines `SLIDE_W` and `fit(body)`.

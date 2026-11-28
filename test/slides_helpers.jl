@@ -1,6 +1,7 @@
 # The setup that the slide deck test files (`test_slides*.jl`) share. Each file includes it into its
 # own module.
 using ReTest
+using Poppler_jll
 import JSON
 using KaimonSlate
 const NS = KaimonSlate.NotebookServer
