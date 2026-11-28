@@ -75,6 +75,7 @@
 .collab-who .cw-tag{padding:0 7px;font-size:10.5px;white-space:nowrap;color:var(--c);border-radius:9px;
   border:1px solid color-mix(in srgb,var(--c) 55%,transparent);background:color-mix(in srgb,var(--c) 12%,transparent)}
 .collab-who .cw-tag.unshared{--c:var(--dim,#6a7090);border-style:dashed}
+.collab-who .cw-tag.cw-by{--c:var(--dim,#6a7090);border-color:transparent}
 #cowrite-status{display:inline-flex;align-items:center;gap:0;padding-right:8px}
 #cowrite-status .cw-dot{width:7px;height:7px;margin-right:7px;border-radius:50%;background:var(--dim,#6a7090)}
 #cowrite-status .cw-dot.ok{background:var(--green,#56d364)} #cowrite-status .cw-dot.wait{background:var(--gold,#ffd700)}
@@ -374,12 +375,14 @@
     return { order, meta };
   }
 
-  // Put cell `id` into the room after `after` (first when not in the room).
-  function roomInsert(id, meta, source, after) {
+  // Who added a cell first, as this hub's person has it (their notebook's sidecar), else unknown.
+  const addedBy = id => (S.provenance && S.provenance[id]) || '';
+  // Put cell `id` into the room after `after` (first when not in the room), with who added it (`by`).
+  function roomInsert(id, meta, source, after, by) {
     const { Y } = S.SY;
     const at = after == null ? -1 : S.order.toArray().indexOf(after);
     S.order.insert(at + 1, [id]);
-    S.meta.set(id, meta);
+    S.meta.set(id, by ? { ...meta, by } : meta);
     S.texts.set(id, new Y.Text(source));
     S.committed.set(id, source);
   }
@@ -394,7 +397,7 @@
     if (S.order.length > 0) return false;
     S.doc.transact(() => {
       let prev = null;
-      for (const c of cells()) { roomInsert(c.id, metaOf(c), c.source || '', prev); prev = c.id; }
+      for (const c of cells()) { roomInsert(c.id, metaOf(c), c.source || '', prev, addedBy(c.id)); prev = c.id; }
     }, 'local');
     S.base = roomNb();
     return true;
@@ -455,7 +458,7 @@
         if (id in B.meta || id in R.meta) return;
         let after = null;
         for (let j = i - 1; j >= 0; j--) if (L.order[j] in R.meta) { after = L.order[j]; break; }
-        roomInsert(id, L.meta[id], L.source[id], after);
+        roomInsert(id, L.meta[id], L.source[id], after, addedBy(id) || S.name);
         R = roomNb();
       });
       for (const id of B.order) if (!(id in L.meta) && id in R.meta) roomDelete(id);
@@ -474,7 +477,10 @@
         for (const r of rest) if (!placed.has(r)) next.push(r);
         if (!listEq(next, R.order)) { S.order.delete(0, S.order.length); S.order.insert(0, next); }
       }
-      for (const id of common) if (!metaEq(L.meta[id], B.meta[id]) && !metaEq(L.meta[id], R.meta[id])) S.meta.set(id, L.meta[id]);
+      for (const id of common) if (!metaEq(L.meta[id], B.meta[id]) && !metaEq(L.meta[id], R.meta[id])) {
+        const by = (S.meta.get(id) || {}).by;
+        S.meta.set(id, by ? { ...L.meta[id], by } : L.meta[id]);
+      }
     }, 'local');
     bindAll();                         // an editor opened before its cell was in the room binds now
     // What the others did comes here.
@@ -606,6 +612,7 @@
     };
     for (const [id, users] of Object.entries(by)) tag(id, users.map(u => `<span class="cw-tag" style="--c:${esc(u.color)}">✎ ${esc(u.name)}</span>`).join(''));
     for (const id of S.unshared) tag(id, '<span class="cw-tag unshared" title="In this copy, not in the room">not shared</span>');
+    S.order.toArray().forEach(id => { const m = S.meta.get(id); if (m && m.by) tag(id, `<span class="cw-tag cw-by" title="${esc(m.by)} added this cell">＋ ${esc(m.by)}</span>`); });
     compute();
   }
 
@@ -940,6 +947,14 @@
     awareness.on('change', recolor);
     S.committed.observe(ev => { if (!ev.transaction.local && S.base) for (const id of ev.keysChanged) applyCommit(id); });
     if (!HOSTED) api('GET', '/api/collab/runs-on').then(r => { if (S && r && !r.error) { S.runsOn = r; compute(); } }).catch(() => {});
+    // Who added each cell: kept by this hub too, so it outlasts the room.
+    S.provenance = {};
+    if (!HOSTED) api('GET', '/api/collab/provenance').then(r => { if (S && r && !r.error) { S.provenance = { ...r, ...S.provenance }; decorate(); } }).catch(() => {});
+    S.meta.observe(ev => {
+      const add = {};
+      for (const id of ev.keysChanged) { const by = (S.meta.get(id) || {}).by; if (by && !S.provenance[id]) add[id] = S.provenance[id] = by; }
+      if (Object.keys(add).length && !HOSTED) api('POST', '/api/collab/provenance', { cells: add }).catch(() => {});
+    });
     S.texts.observeDeep(evs => {
       if (!S.base || evs.every(e => e.transaction.local)) return;
       for (const e of evs) { const id = e.path && e.path[0]; if (typeof id === 'string') previewSoon(id); }

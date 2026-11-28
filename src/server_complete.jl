@@ -2879,8 +2879,8 @@ function _make_router(h::Hub)
         _json(r)
     end))
     # Running a cell on another participant's worker, answering their asks to run on this one's, taking
-    # back what someone was allowed, and where this hub's person runs each cell (collab_peer.jl).
-    # Bodies {cell, peer, source}, {peer, cell, answer}, {key}, {cell, key, name}.
+    # back what someone was allowed, where this hub's person runs each cell, and who added each cell
+    # (collab_peer.jl). Bodies {cell, peer, source}, {peer, cell, answer}, {key}, {cell, key, name}, {cells}.
     _collab_json(f) = try _json(f()) catch e
         HTTP.Response(400, ["Content-Type" => "application/json"], JSON.json(Dict("error" => sprint(showerror, e))))
     end
@@ -2895,6 +2895,11 @@ function _make_router(h::Hub)
     HTTP.register!(router, "POST", "/api/{id}/collab/disallow", req -> _withnb(h, req, nb ->
         _collab_json(() -> collab_disallow!(String(get(_body(req), "key", ""))))))
     HTTP.register!(router, "GET", "/api/{id}/collab/runs-on", req -> _withnb(h, req, nb -> _json(runs_on(nb))))
+    HTTP.register!(router, "GET", "/api/{id}/collab/provenance", req -> _withnb(h, req, nb -> _json(provenance(nb))))
+    HTTP.register!(router, "POST", "/api/{id}/collab/provenance", req -> _withnb(h, req, nb -> begin
+        c = get(_body(req), "cells", nothing)
+        _collab_json(() -> provenance!(nb, c isa AbstractDict ? c : Dict{String,Any}()))
+    end))
     HTTP.register!(router, "POST", "/api/{id}/collab/runs-on", req -> _withnb(h, req, nb -> begin
         b = _body(req)
         _collab_json(() -> runs_on!(nb, String(get(b, "cell", "")), String(get(b, "key", "")), String(get(b, "name", ""))))

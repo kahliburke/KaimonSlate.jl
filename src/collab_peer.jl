@@ -285,3 +285,21 @@ function runs_on!(nb, cell::AbstractString, key::AbstractString, name::AbstractS
     SlateHistory.write_side!(nbdoc(nb), "runs_on", r)
     return r
 end
+
+"""
+    provenance(nb) -> Dict{String,Any}
+
+Who added each of notebook `nb`'s cells first, as its room said: cell id → their name. Kept in the
+notebook's sidecar, so it outlasts the room.
+"""
+provenance(nb) = something(SlateHistory.read_side(nbdoc(nb), "provenance"), Dict{String,Any}())
+
+"Record who added cells first (`cells`, id → name). A cell keeps the first name recorded for it."
+function provenance!(nb, cells::AbstractDict)
+    p = provenance(nb)
+    for (id, name) in cells
+        name isa AbstractString && !isempty(name) && !haskey(p, String(id)) && (p[String(id)] = first(String(name), 100))
+    end
+    SlateHistory.write_side!(nbdoc(nb), "provenance", p)
+    return p
+end

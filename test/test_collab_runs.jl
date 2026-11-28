@@ -5,6 +5,7 @@ using ReTest
 using KaimonSlate
 const NS = KaimonSlate.NotebookServer
 import SHA, TOML
+include(joinpath(@__DIR__, "freeport.jl"))
 
 # A hub channel that keeps what is sent on it.
 struct SentChannel
@@ -153,5 +154,30 @@ end
         @test_throws ErrorException NS.collab_answer!(r.nb, "bea1", "c1", "once")
     finally
         done!(r)
+    end
+end
+
+@testset "where each cell runs and who added it are the person's own, kept by their hub" begin
+    hub = NS.start_hub(; port = freeport())
+    try
+        nbp = tempname() * ".jl"
+        write(nbp, "#%% code id=a\nx = 1\n#%% code id=b\ny = 2\n")
+        nb = hub.notebooks[NS.open_notebook!(hub, nbp; autorun = false)]
+        base = "http://127.0.0.1:$(hub.port)/api/$(nb.id)/collab"
+        get_json(path) = NS.JSON.parse(String(NS.HTTP.get(base * path).body))
+        post(path, body) = NS.JSON.parse(String(NS.HTTP.post(base * path, ["Content-Type" => "application/json"], NS.JSON.json(body)).body))
+
+        @test isempty(get_json("/runs-on"))
+        post("/runs-on", Dict("cell" => "a", "key" => "K"^40, "name" => "Ada"))
+        @test get_json("/runs-on")["a"] == Dict("key" => "K"^40, "name" => "Ada")
+        post("/runs-on", Dict("cell" => "a", "key" => "", "name" => ""))       # back to here
+        @test isempty(get_json("/runs-on"))
+
+        post("/provenance", Dict("cells" => Dict("a" => "Ada", "b" => "Bea")))
+        post("/provenance", Dict("cells" => Dict("a" => "Rowan")))            # the first name recorded stays
+        @test get_json("/provenance") == Dict("a" => "Ada", "b" => "Bea")
+        @test NS.provenance(nb) == Dict("a" => "Ada", "b" => "Bea")
+    finally
+        NS.stop_hub(hub)
     end
 end
