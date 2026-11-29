@@ -2841,7 +2841,8 @@ function _make_router(h::Hub)
     # project}), and signing in there for it, with the scope contributing to a project needs.
     HTTP.register!(router, "POST", "/api/{id}/collab/ticket", req -> _withnb(h, req, nb -> begin
         b = _body(req)
-        t = collab_ticket(nb, String(get(b, "kb", "")), String(get(b, "project", "")))
+        ms = get(b, "members", nothing)
+        t = collab_ticket(nb, String(get(b, "kb", "")), String(get(b, "project", "")); members = ms isa AbstractVector ? ms : nothing)
         t.ok && try collab_hub_join!(nb, t) catch e
             @warn "slate collab: the hub could not join the room" exception = e
         end
@@ -2971,6 +2972,12 @@ function _make_router(h::Hub)
         _json(Dict("answer" => kb_knock_answer(get(q, "kb", ""), get(q, "id", ""))))
     end)
     HTTP.register!(router, "GET", "/api/{id}/collab/projects", req -> _withnb(h, req, nb -> _json(collab_projects_here(nb))))
+    HTTP.register!(router, "GET", "/api/kbs/projects", _ -> _json(kbs_projects()))
+    HTTP.register!(router, "GET", "/api/{id}/collab/members", req -> _withnb(h, req, nb -> _json(collab_members(nb))))
+    HTTP.register!(router, "POST", "/api/{id}/collab/members", req -> _withnb(h, req, nb -> begin
+        ms = get(_body(req), "members", Any[])
+        _json(ms isa AbstractVector ? collab_members!(nb, ms) : Dict("error" => "members is a list of account ids"))
+    end))
     HTTP.register!(router, "POST", "/api/kbs/signin", req -> begin
         kb = _bib_origin(String(strip(get(_body(req), "kb", ""))))
         callback = "http://" * HTTP.header(req, "Host", "127.0.0.1") * "/bib/signin/callback"

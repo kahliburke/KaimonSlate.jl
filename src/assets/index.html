@@ -354,6 +354,7 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
 .nb:hover,.ritem:hover{transform:translateX(2px);box-shadow:0 4px 18px rgba(0,0,0,.28);}
 /* Featured "Sites" strip (published local sites), full-width under the header. Collapses when empty. */
 .sitesband{max-width:1160px;margin:0 0 26px;}.sitesband:empty{display:none;}
+.nnproj select{width:100%;background:#0d1120;color:#d4d8e8;border:1px solid #2c3250;border-radius:6px;padding:5px 8px;font:inherit}.imrow label.nnwho{display:flex;align-items:center;gap:6px;margin:4px 0;font-size:.85rem;color:#c8cce0;text-transform:none;letter-spacing:normal;font-weight:400}.nnpeople{margin-left:20px;max-height:160px;overflow:auto}
 .workingband{max-width:1160px;margin:0 0 26px;}.workingband:empty{display:none;}
 .wkcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;}
 .wkcard{background:#141826;border:1px solid #262b40;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:5px;}
@@ -594,6 +595,8 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
     </div>
   </div>
   <div class="nnhint" id="nnhint"></div>
+  <div class="imrow" id="nnprojrow" style="display:none"><label>For project</label>
+    <div class="nnproj"><select id="nnproj"><option value="">None: yours alone</option></select><div id="nnwho"></div></div></div>
   <div class="row"><button id="nncancel">Cancel</button><button id="nncreate" class="primary">Create &amp; open</button></div>
 </div></div>
 <div class="modal-bg" id="importbg"><div class="modal importmodal">
@@ -653,7 +656,11 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
       '. Opening it updates it to format '+u.current+':\n'+(u.changes||[]).map(function(c){return '•  '+c.replace(/`/g,'');}).join('\n')+
       '\n\nA copy of the original is saved beside it as '+u.backup+'.';
     return modal(msg,[{label:'Don\u2019t open',value:false},{label:'Update and open',value:true,cls:'primary'}]);}
-  function openPath(p, runon, update){p=(p||'').trim();if(!p)return;
+  // `share`: a notebook made for a project ({kb, project, members}), joined to its room once it opens.
+  function _shareQuery(share){ if(!share) return '';
+    return 'collab_kb='+encodeURIComponent(share.kb)+'&collab_project='+encodeURIComponent(share.project)+
+      (share.members&&share.members.length?'&collab_members='+share.members.join(','):''); }
+  function openPath(p, runon, update, share){p=(p||'').trim();if(!p)return;
     if(runon===undefined) runon=_runonOf('openrunon');
     var launchEl=document.getElementById('openlaunch'), launch=launchEl?launchEl.checked:true;
     try{localStorage.setItem('slateLastDir', window.PLATFORM.dirOf(p));}catch(e){}   // remember the directory
@@ -661,9 +668,10 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
     fetch('/api/open',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:p,runon:runon,autorun:true,inactive:!launch,update:!!update})})
       .then(function(r){
         if(r.status===409) return r.json().then(function(u){hideLoading();
-          return askFormatUpdate(u).then(function(yes){if(yes) openPath(p, runon, true); return null;});});
+          return askFormatUpdate(u).then(function(yes){if(yes) openPath(p, runon, true, share); return null;});});
         return r.ok?r.json():r.text().then(function(t){return Promise.reject(t);});})
-      .then(function(d){if(!d)return;pushRecent(d.path||p);location.href=d.url;}).catch(function(e){hideLoading();alertDark('Open failed: '+e);});}
+      .then(function(d){if(!d)return;pushRecent(d.path||p);
+        var q=_shareQuery(share); location.href=q?d.url+(d.url.indexOf('?')<0?'?':'&')+q:d.url;}).catch(function(e){hideLoading();alertDark('Open failed: '+e);});}
   // ── Import a self-contained .jl (one carrying a Slate.bundle footer) ─────────
   var importBg=document.getElementById('importbg'),imSrc=document.getElementById('imsrc'),
       imTarget=document.getElementById('imtarget'),imLog=document.getElementById('imlog'),
@@ -838,7 +846,7 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
   function openNewNb(){
     var dir='';try{dir=localStorage.getItem('slateLastDir')||'';}catch(e){}
     if(!dir) dir='~'+window.PLATFORM.sep;
-    nnSetHint('');nnPath.value=dir;newNbBg.classList.add('show');
+    nnSetHint('');nnPath.value=dir;newNbBg.classList.add('show');nnLoadProjects();
     nnSuggest(dir).then(function(p){
       nnPath.value=p;nnSetHint('Creates <code>'+esc(p)+'</code>');nnPath.focus();
       try{nnPath.setSelectionRange(dir.length,p.length-3);}catch(e){nnPath.select();}   // select the stem, not .jl
@@ -863,7 +871,38 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
     if(info.isfile){    // an existing file isn't an error — offer the open it clearly wants to be
       if(!await confirmDark('“'+baseName(p)+'” already exists. Open it instead?','Open'))return;
       closeNewNb();_dispatchOpen(p,info);return;}
-    closeNewNb();openPath(p);
+    var share=nnShare();
+    closeNewNb();openPath(p, undefined, undefined, share);
+  }
+  // For a project: the projects of the knowledge bases this hub is signed in to (Settings → Knowledge
+  // bases), and who of the project it is shared with: everyone in it, or chosen people.
+  var _nnOpts=[];
+  function nnLoadProjects(){
+    var row=document.getElementById('nnprojrow'), sel=document.getElementById('nnproj');
+    fetch('/api/kbs/projects').then(function(r){return r.json();}).then(function(r){
+      var kbs=(r&&r.kbs)||[];
+      _nnOpts=[];kbs.forEach(function(k){(k.projects||[]).forEach(function(p){_nnOpts.push({kb:k.url,p:p,multi:kbs.length>1});});});
+      if(!_nnOpts.length){row.style.display='none';return;}
+      sel.innerHTML='<option value="">None: yours alone</option>'+_nnOpts.map(function(o,i){
+        return '<option value="'+i+'">'+esc(o.p.name)+' ('+esc(o.p.key)+')'+(o.multi?' · '+esc(o.kb.replace(/^https?:\/\//,'')):'')+'</option>';}).join('');
+      sel.onchange=nnDrawWho; nnDrawWho(); row.style.display='';
+    }).catch(function(){row.style.display='none';});
+  }
+  function nnDrawWho(){
+    var box=document.getElementById('nnwho'), v=document.getElementById('nnproj').value;
+    if(v===''){box.innerHTML='';return;}
+    var ms=_nnOpts[+v].p.members||[];
+    box.innerHTML='<label class="nnwho"><input type="radio" name="nnwho" value="all" checked> Everyone in the project</label>'+
+      '<label class="nnwho"><input type="radio" name="nnwho" value="some"> Chosen people</label>'+
+      '<div class="nnpeople" hidden>'+ms.map(function(m){return '<label class="nnwho"><input type="checkbox" value="'+m.user_id+'"> '+esc(m.name)+
+        ' <span style="color:#7a82a4">'+esc(m.role)+'</span></label>';}).join('')+'</div>';
+    box.querySelectorAll('[name="nnwho"]').forEach(function(r){r.onchange=function(){box.querySelector('.nnpeople').hidden=(r.value==='all'&&r.checked);};});
+  }
+  function nnShare(){
+    var v=document.getElementById('nnproj').value; if(v==='')return null;
+    var o=_nnOpts[+v], some=document.querySelector('#nnwho [name="nnwho"][value="some"]');
+    var members=some&&some.checked?Array.prototype.map.call(document.querySelectorAll('#nnwho .nnpeople input:checked'),function(x){return +x.value;}):[];
+    return {kb:o.kb,project:o.p.key,members:members};
   }
   var nnComp0=makeCompleter(nnPath, nnComp, nnSubmit);
   // Say what Create will do, so the implicit ".jl" and the directory-vs-file distinction are

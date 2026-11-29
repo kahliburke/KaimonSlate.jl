@@ -673,3 +673,39 @@ end
         empty!(NS._KBS_MEM)
     end
 end
+
+@testset "a notebook shared with chosen people says so to its knowledge base, and its owner changes who" begin
+    get_, post, persist = NS._BIB_GET[], NS._BIB_POST[], NS._KBS_PERSIST[]
+    NS._KBS_PERSIST[] = nothing; empty!(NS._KBS_MEM)
+    p = joinpath(mktempdir(), "chosen.jl"); write(p, "#%% code id=a\na = 1\n")
+    rep = RE.parse_report(read(p, String))
+    nb = NS.LiveNotebook("chosen", p, rep, RE.InProcessKernel(), 1, String[], String[], ReentrantLock(),
+                         Channel{String}[], ReentrantLock(), "", false, Dict{String,String}())
+    sent = Any[]
+    try
+        NS.kb_add!("https://kb.example.org")
+        NS.publish_secret_set!(NS.bib_token_ref("https://kb.example.org"), "tok")
+        NS._BIB_POST[] = (url, headers, body) -> begin
+            push!(sent, (url, NS.JSON.parse(body)))
+            endswith(url, "/collab/ticket") ?
+                NS.HTTP.Response(200, NS.JSON.json(Dict("ticket" => "t", "room" => "RF/x", "path" => "/api/collab", "name" => "Ada"))) :
+                NS.HTTP.Response(200, NS.JSON.json(Dict("owner" => 1, "members" => [3], "everyone" => false, "may_change" => true)))
+        end
+        NS._BIB_GET[] = (url, headers) -> NS.HTTP.Response(200, NS.JSON.json(Dict("owner" => 1, "members" => [2], "everyone" => false, "may_change" => true)))
+
+        @test haskey(NS.collab_members(nb), "error")                          # shared in no room yet
+        t = NS.collab_ticket(nb, "https://kb.example.org", "RF"; members = [2])
+        @test t.ok && last(only(sent))["members"] == [2]
+        NS.collab_ticket(nb, "https://kb.example.org", "RF")
+        @test !haskey(last(last(sent)), "members")                           # no choice: left as it is
+        NS.collab_shared!(nb, t.origin, t.project)
+        @test NS.collab_members(nb)["members"] == [2]
+        r = NS.collab_members!(nb, [3])
+        url, body = last(sent)
+        @test r["members"] == [3] && url == "https://kb.example.org/api/projects/RF/collab/members" && body["members"] == [3]
+        @test body["document"] == nb.report.meta["docid"]
+    finally
+        NS._BIB_GET[], NS._BIB_POST[], NS._KBS_PERSIST[] = get_, post, persist
+        empty!(NS._KBS_MEM)
+    end
+end

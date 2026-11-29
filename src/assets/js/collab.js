@@ -118,6 +118,7 @@
 .cw-ask-toast .cw-diff .add{color:var(--green,#56d364)} .cw-ask-toast .cw-diff .del{color:var(--red,#e57575)}
 .cw-ask-toast .cw-row{display:flex;gap:6px;justify-content:flex-end;padding:2px 4px}
 .cw-err{color:var(--red,#e57575)!important}
+#cw-grantmenu .cw-mpeople{max-height:180px;overflow:auto;margin-left:18px}#cw-grantmenu .cw-mperson small{margin-left:auto}
 #cw-grantmenu.cw-memenu select{font:12px system-ui,sans-serif;color:inherit;background:var(--bg,#0d1120);border:1px solid var(--border,#2a2e40);border-radius:5px;padding:2px 4px}#cw-grantmenu.cw-memenu a{color:var(--accent,#569cd6);text-decoration:none}#cw-grantmenu.cw-memenu a:hover{text-decoration:underline}#cw-grantmenu.cw-memenu .cw-btn{padding:4px 12px}#cw-grantmenu.cw-memenu{min-width:280px;max-width:360px;padding:8px}#cw-grantmenu .cw-mtitle{display:flex;align-items:center;gap:8px;padding:4px 6px 8px;font-weight:600;font-size:13px}#cw-grantmenu .cw-msec{padding:8px 6px 3px;color:var(--dim,#6a7090);font-size:10.5px;text-transform:uppercase;letter-spacing:.05em}#cw-grantmenu .cw-mrow{display:flex;align-items:center;gap:8px;padding:3px 6px}#cw-grantmenu .cw-mrow button{margin:2px 0}#cw-grantmenu .cw-mhost{flex:1;overflow-wrap:anywhere}#cw-grantmenu .cw-mrow select{margin-left:auto;max-width:220px}#cw-grantmenu .cw-mtitle i,#cowrite-status i.anon{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--c,#3a3f55);color:#fff;font:600 9.5px system-ui,sans-serif;font-style:normal}#cowrite-status i.anon{background:var(--bg3,#2a2e40);color:var(--dim,#9aa3c0)}
 #setkbs{flex-direction:column;align-items:stretch;gap:6px}#setkbs .kbrow{display:flex;align-items:center;gap:10px}#setkbs .kburl{flex:1;overflow-wrap:anywhere}#setkbs .kbadd{display:flex;gap:8px}#setkbs .kbadd input{flex:1}#setkbs .kbmsg:empty{display:none}
 .md[data-collab-preview]{outline:1px dashed color-mix(in srgb,var(--gold,#ffd700) 60%,transparent);outline-offset:4px}`;
@@ -680,13 +681,17 @@
       h += (pick.p.codebase ? `<div class="cw-mh">This notebook's repository is ${esc(pick.p.name)}'s codebase.</div>` : '') +
         `<label class="cw-mrow">Project <select data-project>${opts.map((o, i) => `<option value="${i}"${o === pick ? ' selected' : ''}>` +
           `${esc(o.p.name)} (${esc(o.p.key)})${o.multi ? ' · ' + esc(host(o.kb)) : ''}${o.p.codebase ? ' · this repository' : ''}</option>`).join('')}</select></label>` +
-        '<div class="cw-mrow"><button class="cw-btn go" data-share title="Its people can join it, as each of them chooses to be seen and joined">Share with its people</button></div>';
+        '<div data-who></div>' +
+        '<div class="cw-mrow"><button class="cw-btn go" data-share title="They can join it, as each of them chooses to be seen and joined">Share</button></div>';
       m._opts = opts;
-    } else if (signedIn.length) {
-      h += '<div class="cw-mh">You write notebooks in none of your knowledge bases\' projects yet.</div>';
-    } else {
-      h += '<div class="cw-mh">Sign in to a knowledge base to share this notebook with a project\'s people.</div>';
     }
+    if (S && !HOSTED) {
+      h += '<div data-who></div>';
+    }
+    // Nothing to offer: no project to share it with yet, or no knowledge base signed in to.
+    if (!S && !HOSTED && !(rec && rec.kb) && !(here && (here.kbs || []).some(k => (k.projects || []).length)))
+      h += signedIn.length ? '<div class="cw-mh">You write notebooks in none of your knowledge bases\' projects yet.</div>'
+                           : '<div class="cw-mh">Sign in to a knowledge base to share this notebook with a project\'s people.</div>';
     const busy = ((working && working.kbs) || []).filter(w => w.people > 0);
     if (busy.length) h += '<div class="cw-msec">Working now</div>' + busy.map(w => `<div class="cw-mrow"><a href="${esc(w.page)}" target="_blank" rel="noopener">` +
       `${w.people === 1 ? '1 person' : w.people + ' people'} in ${w.notebooks === 1 ? '1 notebook' : w.notebooks + ' notebooks'}</a>` +
@@ -705,12 +710,48 @@
     const lv = m.querySelector('[data-leave]'); if (lv) lv.onclick = () => { closeMenu(); leave(); };
     const rj = m.querySelector('[data-recjoin]'); if (rj) rj.onclick = () => { closeMenu(); join({ kb: m._rec.kb, project: m._rec.project, mode: 'auto' }); };
     const hj = m.querySelector('[data-hjoin]'); if (hj) hj.onclick = () => { closeMenu(); join({ mode: 'auto' }); };
-    const sh = m.querySelector('[data-share]');
-    if (sh) sh.onclick = () => {
-      const o = m._opts[+m.querySelector('[data-project]').value];
-      closeMenu();
-      join({ kb: o.kb, project: o.p.key, mode: 'auto' });
+    // Who it is shared with: everyone in the project, or chosen people of it.
+    const who = m.querySelector('[data-who]');
+    const drawWho = (members, chosen, editable) => {
+      if (!who) return;
+      const all = !chosen.length;
+      who.innerHTML = `<label class="cw-mrow"><input type="radio" name="cw-who" value="all"${all ? ' checked' : ''}${editable ? '' : ' disabled'}>Everyone in the project</label>` +
+        `<label class="cw-mrow"><input type="radio" name="cw-who" value="some"${all ? '' : ' checked'}${editable ? '' : ' disabled'}>Chosen people</label>` +
+        `<div class="cw-mpeople"${all ? ' hidden' : ''}>` + members.map(p => `<label class="cw-mrow cw-mperson"><input type="checkbox" value="${p.user_id}"` +
+          `${chosen.includes(p.user_id) ? ' checked' : ''}${editable ? '' : ' disabled'}>${esc(p.name)} <small>${esc(p.role)}</small></label>`).join('') + '</div>';
+      who.querySelectorAll('[name="cw-who"]').forEach(r => r.onchange = () => { who.querySelector('.cw-mpeople').hidden = r.value === 'all' && r.checked; });
     };
+    const chosenNow = () => who && who.querySelector('[name="cw-who"][value="some"]').checked
+      ? [...who.querySelectorAll('.cw-mpeople input:checked')].map(x => +x.value) : [];
+    const sh = m.querySelector('[data-share]');
+    if (sh) {
+      const sel = m.querySelector('[data-project]');
+      const redraw = () => drawWho(m._opts[+sel.value].p.members || [], [], true);
+      sel.onchange = redraw; redraw();
+      sh.onclick = () => {
+        const o = m._opts[+sel.value], members = chosenNow();
+        closeMenu();
+        join({ kb: o.kb, project: o.p.key, mode: 'auto', members });
+      };
+    }
+    if (S && !HOSTED && who) {
+      // In the room: as its knowledge base says; its owner (or a maintainer) may change it.
+      Promise.all([api('GET', '/api/collab/members').catch(() => null), api('GET', '/api/collab/projects').catch(() => null)]).then(([a, ps]) => {
+        if (!a || a.error || !document.body.contains(m)) return;
+        const proj = ((ps && ps.kbs) || []).flatMap(k => k.url === S.kb ? (k.projects || []) : []).find(p => p.key === S.project);
+        drawWho((proj && proj.members) || [], a.members || [], !!a.may_change);
+        if (a.may_change) {
+          const save = document.createElement('div'); save.className = 'cw-mrow';
+          save.innerHTML = '<button class="cw-btn">Save who it is shared with</button>';
+          who.appendChild(save);
+          save.querySelector('button').onclick = async () => {
+            const r = await api('POST', '/api/collab/members', { members: chosenNow() });
+            if (r && r.error) window.toast && window.toast(r.error, 5000, 'error'); else closeMenu();
+          };
+        }
+        place();
+      });
+    }
   }
   window.slateMeMenu = () => { const el = document.getElementById('cowrite-status'); if (el) meMenu(el); };
 
@@ -1158,14 +1199,16 @@
                 : { ok: false, status: r.status, error: t.error || 'The knowledge base gave no ticket' };
   }
 
-  async function join({ kb, project, mode }) {
+  async function join({ kb, project, mode, members }) {
     if (S) leave();
     if (HOSTED) { kb = ''; project = HOSTED.project; }
     else localStorage.setItem('slateCollab', JSON.stringify({ kb, project, mode }));
     ui.say(HOSTED ? 'Joining…' : 'Asking ' + kb + ' for a ticket…');
     let t;
-    try { t = HOSTED ? await hostedTicket() : await api('POST', '/api/collab/ticket', { kb, project }); }
+    // `members`: shared with chosen people of the project from the start (account ids).
+    try { t = HOSTED ? await hostedTicket() : await api('POST', '/api/collab/ticket', Array.isArray(members) ? { kb, project, members } : { kb, project }); }
     catch (e) { ui.say('The hub did not answer'); return; }
+    if (!t.ok && window.toast) window.toast(t.error || 'No ticket', 6000, 'error');
     if (!t.ok) { ui.say(t.error || 'No ticket', t.signin ? kb : null, t.status === 401 || t.status === 403 ? { kb, project, mode } : null); return; }
     let SY;
     try { SY = await loadBundle(); } catch (e) { ui.say(String(e.message || e)); return; }
@@ -1442,7 +1485,9 @@
     if (q.get('collab_kb') && q.get('collab_project')) {
       fromLink = true;
       r = { kb: q.get('collab_kb'), project: q.get('collab_project'), mode: 'auto' };
-      q.delete('collab_kb'); q.delete('collab_project');
+      // A notebook made for a project's chosen people (the front page's New notebook): who they are.
+      if (q.has('collab_members')) r.members = q.get('collab_members').split(',').filter(Boolean).map(Number);
+      q.delete('collab_kb'); q.delete('collab_project'); q.delete('collab_members');
       history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash);
     }
     // A copy opened to join a room starts empty: it waits for the page, not for a cell of its own.

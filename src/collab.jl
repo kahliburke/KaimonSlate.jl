@@ -43,7 +43,7 @@ ws, room, name, expires, rooms, origin, project, hub_key, hub_keys)`, `ws` the W
 them, `hub_key` this hub's CURVE public key and `hub_keys` the keys the knowledge base vouches for
 in the room; or `(; ok = false, status, signin, error)`, `signin` when signing in there would help.
 """
-function collab_ticket(nb, kb::AbstractString, project::AbstractString)
+function collab_ticket(nb, kb::AbstractString, project::AbstractString; members = nothing)
     origin = _bib_origin(String(strip(kb)))
     isempty(origin) && return (; ok = false, status = 400, signin = false, error = "A knowledge base's address starts with http:// or https://")
     key = uppercase(strip(project))
@@ -51,8 +51,11 @@ function collab_ticket(nb, kb::AbstractString, project::AbstractString)
     # The hub's CURVE public key goes with it: the knowledge base keeps it as this person's hub's,
     # and answers with the keys it vouches for in the room (see collab_keys.jl).
     hub_key = try first(hub_keypair()) catch; "" end
-    body = JSON.json(Dict("document" => _ensure_docid!(nb), "hub_key" => hub_key, "hub_label" => gethostname(),
-                          "notebook" => collab_notebook_card(nb; hub = "own")))
+    d = Dict{String,Any}("document" => _ensure_docid!(nb), "hub_key" => hub_key, "hub_label" => gethostname(),
+                         "notebook" => collab_notebook_card(nb; hub = "own"))
+    # Shared with chosen people of the project from the start (account ids; empty: everyone in it).
+    members isa AbstractVector && (d["members"] = Int[Int(m) for m in members])
+    body = JSON.json(d)
     url = origin * "/api/projects/" * key * "/collab/ticket"
     ask(token) = _BIB_POST[](url, ["Content-Type" => "application/json", "Accept" => "application/json",
                                    (isempty(token) ? Pair{String,String}[] : ["Authorization" => "Bearer " * token])...], body)
@@ -612,6 +615,28 @@ end
 "This hub's person left notebook `nb`'s room: it no longer goes back in when opened. Its file still says which room it is."
 collab_left!(nb) = (SlateHistory.write_side!(nbdoc(nb), "collab", Dict("joined" => false)); nothing)
 
+"""
+    collab_members(nb) -> Dict
+    collab_members!(nb, members) -> Dict
+
+Who notebook `nb`'s room is shared with, as its knowledge base says (`owner`, `members`, `everyone`,
+`may_change`); and sharing it with `members` (account ids, empty for everyone in the project).
+The room is the one its file names (`collab_kb`, `collab_project`).
+"""
+function collab_members(nb)
+    kb, project = String(get(nb.report.meta, "collab_kb", "")), String(get(nb.report.meta, "collab_project", ""))
+    (isempty(kb) || isempty(project)) && return Dict{String,Any}("error" => "This notebook is shared in no room")
+    r = _kb_get(kb, "/api/projects/" * HTTP.escapeuri(project) * "/collab/members?document=" * HTTP.escapeuri(_ensure_docid!(nb)))
+    return r isa AbstractDict ? r : Dict{String,Any}("error" => r.error)
+end
+function collab_members!(nb, members)
+    kb, project = String(get(nb.report.meta, "collab_kb", "")), String(get(nb.report.meta, "collab_project", ""))
+    (isempty(kb) || isempty(project)) && return Dict{String,Any}("error" => "This notebook is shared in no room")
+    r = _kb_post(kb, "/api/projects/" * HTTP.escapeuri(project) * "/collab/members",
+                 Dict("document" => _ensure_docid!(nb), "members" => Int[Int(m) for m in members]))
+    return r isa AbstractDict ? r : Dict{String,Any}("error" => r.error)
+end
+
 "Send `bytes`, an image (`type`) of notebook `nb`'s latest figure, to its knowledge base for its card."
 collab_push_shot(nb, bytes::AbstractVector{UInt8}, type::AbstractString) =
     _room_kb_post(nb, "/collab/shot?document=" * HTTP.escapeuri(_ensure_docid!(nb)), bytes, type)
@@ -709,8 +734,10 @@ The projects notebook `nb` could be shared with, at each knowledge base this hub
 `remote`, the notebook folder's repository, and `kbs`, each `url` with its `projects` (those whose
 codebase is that repository first, see the knowledge base's `/api/collab/projects`) or an `error`.
 """
-function collab_projects_here(nb)
-    remote = notebook_remote(nb)
+collab_projects_here(nb) = kbs_projects(notebook_remote(nb))
+
+"The projects this hub's person writes notebooks in, at each knowledge base it is signed in to, those whose codebase is repository `remote` first (see [`collab_projects_here`](@ref))."
+function kbs_projects(remote::AbstractString = "")
     q = isempty(remote) ? "" : "?remote=" * HTTP.escapeuri(remote)
     kbs = Dict{String,Any}[]
     for k in kbs_status()
