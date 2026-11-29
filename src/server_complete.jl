@@ -2870,6 +2870,19 @@ function _make_router(h::Hub)
     # The hubs this one has met in the room and how each is reached; a probe of a channel's speed
     # (body {peer, bytes}); and leaving the room.
     HTTP.register!(router, "GET", "/api/{id}/collab/hubs", req -> _withnb(h, req, nb -> _json(collab_hubs(nb))))
+    # The notebook's card at its knowledge base: its own choices (body {show, drop_in}, sent again too
+    # when the page asks with no body), and its latest figure (an image body) (collab.jl).
+    HTTP.register!(router, "POST", "/api/{id}/collab/card", req -> _withnb(h, req, nb -> begin
+        b = _body(req)
+        _collab_json(() -> haskey(b, "show") || haskey(b, "drop_in") ?
+            collab_set_card!(nb; show = String(get(b, "show", get(nb.report.meta, "collab_show", ""))),
+                                 drop_in = String(get(b, "drop_in", get(nb.report.meta, "collab_drop_in", "")))) :
+            collab_push_card(nb))
+    end))
+    HTTP.register!(router, "GET", "/api/{id}/collab/card", req -> _withnb(h, req, nb ->
+        _json(Dict("show" => get(nb.report.meta, "collab_show", ""), "drop_in" => get(nb.report.meta, "collab_drop_in", "")))))
+    HTTP.register!(router, "POST", "/api/{id}/collab/shot", req -> _withnb(h, req, nb ->
+        _collab_json(() -> collab_push_shot(nb, Vector{UInt8}(req.body), HTTP.header(req, "Content-Type", "")))))
     # Joining a notebook's room from a knowledge base's link: the page saying what it means, and the press
     # on it that opens this hub's copy (collab.jl).
     HTTP.register!(router, "GET", "/collab/join", req -> _html(collab_join_page(h, HTTP.queryparams(HTTP.URI(req.target)))))

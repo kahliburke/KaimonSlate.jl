@@ -405,11 +405,18 @@ function ReportEngine.eval_capture(k::PeerKernel, report::ReportEngine.Report, s
     p = _open_peer(k.nb, k.key)
     p === nothing && return _peer_output("$(k.name) has left the room")
     ReportEngine._rlog("collab: asking $(k.name)'s hub to run $cell")
-    r = try
+    # The run ends when their hub leaves: it cannot finish there, and waiting for it to time out would
+    # hold the cell. Its next run goes where it runs while they are away.
+    t = Threads.@spawn try
         collab_run_on(k.nb, cell, p.id, source)
     catch e
         Dict{String,Any}("error" => sprint(showerror, e))
     end
+    while !istaskdone(t)
+        p.state == :open || return _peer_output("$(k.name) left the room during the run. Run it again to run it here while they are away.")
+        sleep(0.25)
+    end
+    r = fetch(t)
     haskey(r, "error") && return _peer_output(string(r["error"]))
     display = ReportEngine.MimeChunk[]
     for d in get(r, "displays", Any[])

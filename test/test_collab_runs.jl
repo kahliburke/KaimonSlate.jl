@@ -314,6 +314,51 @@ end
     end
 end
 
+@testset "a run on another's worker ends when their hub leaves, and the next runs here" begin
+    nb, r = peer_notebook("#%% code id=a\nx = 20\n#%% code id=b\ny = x + 1\n")
+    try
+        NS.runs_on!(nb, "b", r.p.key, "Bea")
+        # Bea's hub is asked and never answers; she leaves while the run waits.
+        @async (sleep(1.0); r.p.state = :closed)
+        t0 = time()
+        NS._eval!(nb; wait_all = true)
+        b = nb.report.cells[2]
+        @test occursin("left the room during the run", b.output.exception) && time() - t0 < 20
+        RE.force_stale!(b)
+        NS._eval!(nb; wait_all = true)
+        @test b.output.value_repr == "21"
+    finally
+        done!(r)
+    end
+end
+
+@testset "a notebook's own choices and its figure go to its knowledge base" begin
+    nb, r = peer_notebook("#%% md id=t\n# Reef survey\n## Data\n#%% code id=a\nx = 1\n")
+    sent = Any[]
+    was = NS._BIB_POST[]
+    NS._BIB_POST[] = (url, headers, body) -> (push!(sent, (url, Dict(headers), body)); NS.HTTP.Response(200, "{}"))
+    try
+        @test !NS.collab_push_card(nb).ok                                  # no room yet: nothing sent
+        @test isempty(sent)
+        NS._room_kb!(nb, "https://kb.example.org", "WT")
+        @test NS.collab_set_card!(nb; show = "visible", drop_in = "ask").ok
+        url, headers, body = only(sent)
+        card = NS.JSON.parse(body)
+        @test url == "https://kb.example.org/api/projects/WT/collab/notebook"
+        @test card["title"] == "Reef survey" && card["outline"] == ["Data"] && card["show"] == "visible" && card["drop_in"] == "ask"
+        @test card["document"] == nb.report.meta["docid"] && nb.report.meta["collab_show"] == "visible"
+        @test_throws ErrorException NS.collab_set_card!(nb; show = "loud")
+        NS.collab_set_card!(nb)                                            # back to its people's choices
+        @test !haskey(nb.report.meta, "collab_show") && NS.JSON.parse(sent[end][3])["show"] == ""
+        @test NS.collab_push_shot(nb, UInt8[1, 2, 3], "image/jpeg").ok
+        url, headers, body = sent[end]
+        @test startswith(url, "https://kb.example.org/api/projects/WT/collab/shot?document=") && headers["Content-Type"] == "image/jpeg" && body == UInt8[1, 2, 3]
+    finally
+        NS._BIB_POST[] = was
+        done!(r)
+    end
+end
+
 @testset "what another's worker shows runs no script on this page" begin
     html(c) = String(copy(c.data))
     @test NS._peer_display("image/png", UInt8[1, 2]).mime == "image/png"

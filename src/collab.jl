@@ -74,6 +74,7 @@ function collab_ticket(nb, kb::AbstractString, project::AbstractString)
                 error = isempty(said) ? "$(origin) refused the ticket: HTTP $(resp.status)" : said)
     end
     t = JSON.parse(String(resp.body))
+    _room_kb!(nb, origin, key)
     ws = replace(origin, r"^http"i => "ws") * String(t["path"]) * "?ticket=" * String(t["ticket"])
     return (; ok = true, ws, room = String(t["room"]), name = String(get(t, "name", "")), expires = String(get(t, "expires", "")),
             rooms = get(t, "rooms", Any[]), origin, project = key, hub_key, hub_keys = get(t, "hub_keys", Any[]))
@@ -510,3 +511,52 @@ function collab_join!(h, q::AbstractDict)
     end
     return "/n/$(nb.id)?collab_kb=" * HTTP.escapeuri(p.kb) * "&collab_project=" * HTTP.escapeuri(p.project)
 end
+
+
+# ── The notebook's card at its knowledge base ────────────────────────────────────────────────────
+# What the knowledge base shows of the notebook (Working now) is sent with its ticket, and again when
+# its own choices change, when its page asks (the carrier page does now and then, so its title and
+# outline keep up), and with its latest figure.
+
+"Each notebook's room at its knowledge base, by notebook id, as its last ticket gave it: `(; origin, key)`."
+const _ROOM_KB = Dict{String,NamedTuple}()
+const _ROOM_KB_LOCK = ReentrantLock()
+
+_room_kb!(nb, origin, key) = lock(() -> (_ROOM_KB[nb.id] = (; origin = String(origin), key = String(key))), _ROOM_KB_LOCK)
+
+# A POST to notebook `nb`'s knowledge base, at `path` under its project, with this hub's token there.
+function _room_kb_post(nb, path::AbstractString, body, ctype::AbstractString)
+    w = lock(() -> get(_ROOM_KB, nb.id, nothing), _ROOM_KB_LOCK)
+    w === nothing && return (; ok = false, error = "This notebook is in no knowledge base's room")
+    token = bib_access_token(w.origin)
+    r = _BIB_POST[](w.origin * "/api/projects/" * w.key * path,
+                    ["Content-Type" => ctype, "Accept" => "application/json",
+                     (isempty(token) ? Pair{String,String}[] : ["Authorization" => "Bearer " * token])...], body)
+    return (; ok = r.status == 200, status = Int(r.status))
+end
+
+"Send notebook `nb`'s card (title, outline, its own choices) to its knowledge base again."
+collab_push_card(nb) =
+    _room_kb_post(nb, "/collab/notebook", JSON.json(merge(collab_notebook_card(nb; hub = "own"), Dict("document" => _ensure_docid!(nb)))),
+                  "application/json")
+
+"""
+    collab_set_card!(nb; show, drop_in) -> NamedTuple
+
+Set how notebook `nb` may be seen and joined, for everyone in it (`\"\"` leaves it to its people), and
+tell its knowledge base.
+"""
+function collab_set_card!(nb; show::AbstractString = "", drop_in::AbstractString = "")
+    show in ("", "off", "visible", "details") || error("Being seen is off, visible or details, or empty")
+    drop_in in ("", "no", "ask", "open") || error("Being joined is no, ask or open, or empty")
+    lock(nb.lock) do
+        isempty(show) ? delete!(nb.report.meta, "collab_show") : (nb.report.meta["collab_show"] = show)
+        isempty(drop_in) ? delete!(nb.report.meta, "collab_drop_in") : (nb.report.meta["collab_drop_in"] = drop_in)
+        _persist!(nb; label = "how it may be seen and joined")
+    end
+    return collab_push_card(nb)
+end
+
+"Send `bytes`, an image (`type`) of notebook `nb`'s latest figure, to its knowledge base for its card."
+collab_push_shot(nb, bytes::AbstractVector{UInt8}, type::AbstractString) =
+    _room_kb_post(nb, "/collab/shot?document=" * HTTP.escapeuri(_ensure_docid!(nb)), bytes, type)

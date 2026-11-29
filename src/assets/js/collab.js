@@ -104,6 +104,8 @@
   font:12px/1.45 var(--mono,ui-monospace,monospace);white-space:pre}
 #cw-grantmenu .cw-diff .add{color:var(--green,#56d364)} #cw-grantmenu .cw-diff .del{color:var(--red,#e57575)}
 #cw-grantmenu .cw-row{display:flex;gap:6px;justify-content:flex-end}
+#collabpanel .cw-card{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12px}
+#collabpanel .cw-card select{font:12px system-ui,sans-serif;background:var(--bg,#0d1120);color:inherit;border:1px solid var(--border,#2a2e40);border-radius:5px;padding:2px 4px}
 #cw-asks{position:fixed;right:16px;bottom:64px;z-index:1001;display:flex;flex-direction:column;gap:8px;max-width:min(560px,calc(100vw - 32px))}
 .cw-ask-toast{padding:8px;background:var(--bg2,#141826);color:var(--text,#d4d8e8);border:1px solid var(--gold,#ffd700);border-radius:8px;
   box-shadow:0 8px 28px rgba(0,0,0,.45);font:12.5px system-ui,sans-serif}
@@ -771,6 +773,41 @@
     setTimeout(() => t.remove(), 300000);              // the ask lapses at the knowledge base by then
   }
 
+  // The notebook's latest figure, small, as a JPEG: the last image or canvas among its cells' outputs.
+  async function latestFigure() {
+    const outs = [...document.querySelectorAll('.cell .output img, .cell .output canvas')]
+      .filter(el => (el.naturalWidth || el.width) >= 120 && (el.naturalHeight || el.height) >= 80);
+    const el = outs[outs.length - 1];
+    if (!el) return null;
+    const w = el.naturalWidth || el.width, h = el.naturalHeight || el.height, k = Math.min(1, 640 / w);
+    const c = document.createElement('canvas');
+    c.width = Math.round(w * k); c.height = Math.round(h * k);
+    const g = c.getContext('2d');
+    g.fillStyle = getComputedStyle(document.body).backgroundColor || '#0d1117';
+    g.fillRect(0, 0, c.width, c.height);
+    try { g.drawImage(el, 0, 0, c.width, c.height); } catch (_) { return null; }
+    return await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.8));
+  }
+  async function sendCard() {
+    if (!S || !S.base || !carrier()) return;
+    api('POST', '/api/collab/card', {}).catch(() => {});
+    try {
+      const blob = await latestFigure();
+      if (!blob || blob.size > 300000) return;
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      let h = 7; for (let i = 0; i < bytes.length; i += 97) h = (h * 31 + bytes[i]) >>> 0;
+      if (h === S.shotHash) return;
+      S.shotHash = h;
+      await fetch(_apipath('/api/collab/shot'), { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
+    } catch (_) {}
+  }
+  async function setCard(field, value) {
+    if (!S) return;
+    const r = await api('POST', '/api/collab/card', { ...(S.card || {}), [field]: value });
+    if (r && r.error) ui.say(r.error);
+    S.card = { ...(S.card || {}), [field]: value };
+  }
+
   // Each ask also stands in a corner of the page until it is answered, wherever its cell is scrolled to.
   function askToasts() {
     const asks = (S && S.hubs && S.hubs.asks) || [];
@@ -988,6 +1025,13 @@
     inRoom(true);
     sessionStorage.setItem(inRoomKey(), JSON.stringify({ kb, project, mode }));
     S.hubTimer = setInterval(pollHubs, 3000);
+    // The carrier page keeps the notebook's card at the knowledge base current: its title and outline,
+    // and its latest figure when it has a new one (see collab.jl's collab_push_card).
+    if (!HOSTED) {
+      api('GET', '/api/collab/card').then(c => { if (S && c && !c.error) { S.card = c; ui.render(); } }).catch(() => {});
+      S.cardTimer = setInterval(sendCard, 60000);
+      setTimeout(sendCard, 8000);
+    }
     awareness.on('change', recolor);
     S.committed.observe(ev => { if (!ev.transaction.local && S.base) for (const id of ev.keysChanged) applyCommit(id); });
     if (!HOSTED) api('GET', '/api/collab/runs-on').then(r => { if (S && r && !r.error) { S.runsOn = r; compute(); document.dispatchEvent(new CustomEvent('slate:regions')); } }).catch(() => {});
@@ -1056,6 +1100,7 @@
     bindAll();                         // editors let go of the shared texts
     s.provider.close();
     clearInterval(s.hubTimer);
+    if (s.cardTimer) clearInterval(s.cardTimer);
     api('POST', '/api/collab/leave').catch(() => {});
     s.awareness.destroy();
     s.doc.destroy();
@@ -1175,6 +1220,12 @@
           `<div class="cw-field"><span class="cw-label">Your colour</span><div class="cw-swatches">` +
           COLORS.map(c => `<button type="button" data-color="${c}" style="--c:${c}"${c === S.pref ? ' class="on"' : ''}></button>`).join('') +
           '</div></div>' +
+          (HOSTED ? '' : `<div class="cw-field"><span class="cw-label">This notebook on ${esc(S.kb)}</span><div class="cw-card">` +
+            `<label>Seen <select data-card="show">${[['', 'as its people choose'], ['off', 'not listed'], ['visible', 'visible'], ['details', 'with details']]
+              .map(([v, l]) => `<option value="${v}"${((S.card || {}).show || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>` +
+            `<label>Joined <select data-card="drop_in">${[['', 'as its people choose'], ['no', 'no'], ['ask', 'ask first'], ['open', 'open']]
+              .map(([v, l]) => `<option value="${v}"${((S.card || {}).drop_in || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>` +
+            '</div></div>') +
           (elsewhere.length ? `<div class="cw-msg warn" title="A copy with another document id is another room">In another copy's room: ${esc(elsewhere.join(', '))}</div>` : '') +
           '<table class="cw-peers"><tr><th>Peer</th><th>Reached</th><th class="n" title="Messages received directly / through the relay">Msgs</th></tr>' +
           rows + '</table>' + hubRows() +
@@ -1187,6 +1238,7 @@
         this.render();
       });
       el.querySelectorAll('[data-act]').forEach(b => b.onclick = () => this.act(b.dataset.act));
+      el.querySelectorAll('[data-card]').forEach(x => x.onchange = () => setCard(x.dataset.card, x.value));
       el.querySelectorAll('[data-disallow]').forEach(b => b.onclick = async () => { await api('POST', '/api/collab/disallow', { key: b.dataset.disallow }); pollHubs(); });
     },
     field(f) { const i = this.el.querySelector(`[data-f="${f}"]`); return i ? i.value.trim() : ''; },
