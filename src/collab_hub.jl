@@ -150,7 +150,7 @@ function _hub_keys_watch(l::HubLink)
             p.key in gone && _hub_forget!(l, p)
         end
         # What the knowledge base no longer vouches for may run nothing here.
-        isempty(gone) || (lock(() -> foreach(k -> delete!(_ALLOWED, k), gone), _ALLOWED_LOCK); _push_policy_everywhere!())
+        isempty(gone) || (lock(() -> filter!(((k, _),) -> !(k[2] in gone), _ALLOWED), _ALLOWED_LOCK); _push_policy_everywhere!())
     end
 end
 
@@ -429,7 +429,7 @@ end
 # for `p`'s key and this hub's owner has allowed it something (collab_peer.jl), else closed.
 function _worker_tunnel_in!(l::HubLink, p::HubPeer, dc)
     wait_open(dc; timeout = HUB_TIMEOUT) || return
-    allowed = p.vouched !== nothing && lock(() -> haskey(_ALLOWED, p.key), _ALLOWED_LOCK)
+    allowed = p.vouched !== nothing && lock(() -> haskey(_ALLOWED, (l.room, p.key)), _ALLOWED_LOCK)
     w = allowed ? (try _WORKER_OF[](l.nb) catch; nothing end) : nothing
     m = w === nothing ? nothing : match(r"^tcp://([0-9.]+):(\d+)$", w.endpoint)
     m === nothing && return close(dc)

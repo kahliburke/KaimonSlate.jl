@@ -97,8 +97,10 @@ end
         ask!(r, "anything()"; id = "q2", cell = "c2")
         @test r.sent[end]["id"] == "q2" && r.sent[end]["ok"] === true
         @test only(NS.collab_allowances(r.nb, r.l).allowed).always
+        # Given in this notebook's room, for its worker: nothing in another notebook's.
+        @test !NS._allowed("WT/another-doc", "B"^40, "x") && isempty(TOML.parse(NS._policy_toml("WT/another-doc"))["keys"])
 
-        NS.collab_disallow!("B"^40)
+        NS.collab_disallow!(r.nb, "B"^40)
         @test isempty(policy(r)["keys"])
         @test isempty(NS.collab_allowances(r.nb, r.l).allowed)
         ask!(r, "anything()"; id = "q3", cell = "c2")
@@ -440,7 +442,7 @@ end
         @test talk(t.endpoint, "hello") == ""
         t.close()
 
-        lock(() -> (NS._ALLOWED[r.p.key] = NS.RunAllowance("Bea")), NS._ALLOWED_LOCK)
+        lock(() -> (NS._ALLOWED[(r.l.room, r.p.key)] = NS.RunAllowance("Bea")), NS._ALLOWED_LOCK)
         t = NS._worker_tunnel(asker)
         @test talk(t.endpoint, "hello") == "HELLO"
         @test talk(t.endpoint, "again") == "AGAIN"           # each connection a channel of its own

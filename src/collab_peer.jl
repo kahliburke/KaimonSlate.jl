@@ -94,7 +94,7 @@ end
 # ── What this hub's workers run for others, on the owner's hub ───────────────────────────────────
 
 """
-What another hub may run on this hub's workers, by its key: anything (`always`), code by its SHA-256
+What another hub may run on a notebook's worker here, given in its room: anything (`always`), code by its SHA-256
 (`hashes`), or code one time each (`once`, `(; id, hash, at)`, used up by the worker).
 """
 mutable struct RunAllowance
@@ -105,7 +105,7 @@ mutable struct RunAllowance
 end
 RunAllowance(name) = RunAllowance(name, false, Set{String}(), NamedTuple[])
 
-const _ALLOWED = Dict{String,RunAllowance}()            # by the other hub's key
+const _ALLOWED = Dict{Tuple{String,String},RunAllowance}()   # by room, and the other hub's key: given in a notebook's room, for its worker
 "The text each hub last ran of each cell here, by room (the notebook's document), `(room, key, cell) → source`: what a new ask is compared with."
 const _LAST_RUN = Dict{Tuple{String,String,String},String}()
 const _ALLOWED_LOCK = ReentrantLock()
@@ -129,11 +129,12 @@ end
 "How a notebook's worker is reached: `_shared_worker`, or a stand-in."
 const _WORKER_OF = Ref{Any}(_shared_worker)
 
-# The whole policy, as the worker takes it (see the worker's `__slate_peer_policy`).
-function _policy_toml()
+# Room `room`'s policy, as its notebook's worker takes it (see the worker's `__slate_peer_policy`).
+function _policy_toml(room::AbstractString)
     keys, allow = Dict{String,String}(), Dict{String,Any}()
     lock(_ALLOWED_LOCK) do
-        for (i, (key, a)) in enumerate(sort!(collect(_ALLOWED); by = first))
+        mine = sort!([(k[2], a) for (k, a) in _ALLOWED if k[1] == room]; by = first)
+        for (i, (key, a)) in enumerate(mine)
             filter!(o -> time() - o.at < RUN_ONCE_SECONDS, a.once)
             id = "p$i"
             keys[key] = id
@@ -144,17 +145,17 @@ function _policy_toml()
     return sprint(TOML.print, Dict("keys" => keys, "allow" => allow))
 end
 
-_push_policy!(w) = w.policy!(_policy_toml())
+_push_policy!(w, room::AbstractString) = w.policy!(_policy_toml(room))
 
 # Every worker of a notebook in a room takes the policy again: after an allowance is taken back.
 function _push_policy_everywhere!()
     for l in lock(() -> collect(values(HUB_LINKS)), HUB_LINKS_LOCK)
-        try _push_policy!(_WORKER_OF[](l.nb)) catch end
+        try _push_policy!(_WORKER_OF[](l.nb), l.room) catch end
     end
 end
 
-_allowed(key, hash) = lock(_ALLOWED_LOCK) do
-    a = get(_ALLOWED, key, nothing)
+_allowed(room, key, hash) = lock(_ALLOWED_LOCK) do
+    a = get(_ALLOWED, (String(room), String(key)), nothing)
     a !== nothing && (a.always || hash in a.hashes)
 end
 
@@ -169,10 +170,10 @@ function _run_asked!(l::HubLink, p::HubPeer, m)
     w = try _WORKER_OF[](l.nb) catch e; return no(sprint(showerror, e)) end
     # A hosted hub is its project's server: it runs what anyone the knowledge base vouches for in the
     # room sends (the project's contributors), with no one to ask.
-    collab_hosted() && lock(() -> (get!(() -> RunAllowance(p.name), _ALLOWED, p.key).always = true), _ALLOWED_LOCK)
-    if _allowed(p.key, hash)
+    collab_hosted() && lock(() -> (get!(() -> RunAllowance(p.name), _ALLOWED, (l.room, p.key)).always = true), _ALLOWED_LOCK)
+    if _allowed(l.room, p.key, hash)
         lock(() -> (_LAST_RUN[(l.room, p.key, cell)] = source), _ALLOWED_LOCK)
-        return _run_go!(p, id, w)
+        return _run_go!(p, id, w, l.room)
     end
     ReportEngine._rlog("collab: $(p.name) asks to run $cell; waiting for this hub's person")
     was = lock(() -> get(_LAST_RUN, (l.room, p.key, cell), ""), _ALLOWED_LOCK)
@@ -180,8 +181,8 @@ function _run_asked!(l::HubLink, p::HubPeer, m)
     _hubs_changed(l)
 end
 
-function _run_go!(p::HubPeer, id, w)
-    _push_policy!(w)
+function _run_go!(p::HubPeer, id, w, room::AbstractString)
+    _push_policy!(w, room)
     _hub_send(p, Dict("t" => "run_answer", "id" => id, "ok" => true, "server_key" => w.server_key))
 end
 
@@ -206,21 +207,23 @@ function collab_answer!(nb, peer::AbstractString, cell::AbstractString, answer::
     end
     w = _WORKER_OF[](nb)
     lock(_ALLOWED_LOCK) do
-        x = get!(() -> RunAllowance(a.name), _ALLOWED, a.key)
+        x = get!(() -> RunAllowance(a.name), _ALLOWED, (l.room, a.key))
         x.name = a.name
         answer == "always" ? (x.always = true) :
         answer == "code" ? push!(x.hashes, a.hash) :
         push!(x.once, (; id = bytes2hex(rand(UInt8, 8)), hash = a.hash, at = time()))
         _LAST_RUN[(l.room, a.key, a.cell)] = a.source
     end
-    _run_go!(p, a.id, w)
+    _run_go!(p, a.id, w, l.room)
     return (; cell = a.cell, answer)
 end
 
-"Take back what hub key `key` was allowed to run here."
-function collab_disallow!(key::AbstractString)
-    lock(() -> delete!(_ALLOWED, String(key)), _ALLOWED_LOCK)
-    _push_policy_everywhere!()
+"Take back what hub key `key` was allowed to run on notebook `nb`'s worker, in its room."
+function collab_disallow!(nb, key::AbstractString)
+    l = lock(() -> get(HUB_LINKS, nb.id, nothing), HUB_LINKS_LOCK)
+    l === nothing && error("This notebook is in no room")
+    lock(() -> delete!(_ALLOWED, (l.room, String(key))), _ALLOWED_LOCK)
+    try _push_policy!(_WORKER_OF[](nb), l.room) catch end
     return (; key = String(key))
 end
 
@@ -237,7 +240,7 @@ function collab_allowances(nb, l)
     asks = [(; a.peer, a.name, a.cell, a.hash, a.source, a.was)
             for a in sort!(lock(() -> collect(values(l.asks)), l.lock); by = a -> a.at) if a.peer in here]
     allowed = lock(_ALLOWED_LOCK) do
-        [(; key, a.name, a.always, codes = length(a.hashes)) for (key, a) in _ALLOWED if a.always || !isempty(a.hashes)]
+        [(; key = k[2], a.name, a.always, codes = length(a.hashes)) for (k, a) in _ALLOWED if k[1] == l.room && (a.always || !isempty(a.hashes))]
     end
     why_not = try _WORKER_OF[](nb); "" catch e; sprint(showerror, e) end
     return (; asks, allowed, can_share = isempty(why_not), why_not)

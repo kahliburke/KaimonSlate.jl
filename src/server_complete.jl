@@ -2914,7 +2914,7 @@ function _make_router(h::Hub)
         _collab_json(() -> collab_answer!(nb, String(get(b, "peer", "")), String(get(b, "cell", "")), String(get(b, "answer", ""))))
     end))
     HTTP.register!(router, "POST", "/api/{id}/collab/disallow", req -> _withnb(h, req, nb ->
-        _collab_json(() -> collab_disallow!(String(get(_body(req), "key", ""))))))
+        _collab_json(() -> collab_disallow!(nb, String(get(_body(req), "key", ""))))))
     HTTP.register!(router, "GET", "/api/{id}/collab/runs-on", req -> _withnb(h, req, nb -> _json(runs_on(nb))))
     HTTP.register!(router, "GET", "/api/{id}/collab/provenance", req -> _withnb(h, req, nb -> _json(provenance(nb))))
     HTTP.register!(router, "POST", "/api/{id}/collab/provenance", req -> _withnb(h, req, nb -> begin
