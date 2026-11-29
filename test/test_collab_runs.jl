@@ -269,6 +269,20 @@ end
     @test cell("v").state == RE.BLOCKED
 end
 
+@testset "what a notebook tells its project's people of itself is its title and headings, never its code" begin
+    nb, r = peer_notebook("#%% md id=intro\n# Reef survey\n\nNotes.\n#%% code id=a\n# a code comment, not a heading\nx = 1\n" *
+                          "#%% md id=m\n## Bootstrap\n### The interval\n")
+    try
+        nb.report.meta["collab_show"] = "visible"
+        c = NS.collab_notebook_card(nb; hub = "own")
+        @test c["outline"] == ["Reef survey", "Bootstrap", "The interval"]
+        @test c["hub"] == "own" && c["show"] == "visible" && c["drop_in"] == ""
+        @test !occursin("x = 1", NS.JSON.json(c))
+    finally
+        done!(r)
+    end
+end
+
 @testset "what another's worker shows runs no script on this page" begin
     html(c) = String(copy(c.data))
     @test NS._peer_display("image/png", UInt8[1, 2]).mime == "image/png"

@@ -8,6 +8,29 @@
 const COLLAB_SCOPE = "read tasks.view tasks.edit"
 
 """
+    collab_notebook_card(nb; hub) -> Dict
+
+What the knowledge base shows of notebook `nb` to the people of its project (Working now): its title,
+its outline (the headings of its markdown cells, never its code), its own choices of how it may be
+seen and joined (`collab_show`, `collab_drop_in` in its settings; empty leaves them to its people) and
+where it runs (`hub`, `own` or `hosted`).
+"""
+function collab_notebook_card(nb; hub::AbstractString)
+    r = nb.report
+    heads = String[]
+    for c in r.cells
+        is_prose(c.kind) || continue
+        for l in split(c.source, '\n')
+            m = match(r"^\s{0,3}#{1,3}\s+(.+?)\s*#*\s*$", l)
+            m === nothing || push!(heads, first(String(m.captures[1]), 120))
+        end
+        length(heads) >= 60 && break
+    end
+    return Dict("title" => String(r.title), "outline" => heads[1:min(end, 60)], "hub" => String(hub),
+                "show" => String(get(r.meta, "collab_show", "")), "drop_in" => String(get(r.meta, "collab_drop_in", "")))
+end
+
+"""
     collab_ticket(nb, kb, project) -> NamedTuple
 
 A ticket to notebook `nb`'s room in `project` at knowledge base `kb` (its address): `(; ok = true,
@@ -24,7 +47,8 @@ function collab_ticket(nb, kb::AbstractString, project::AbstractString)
     # The hub's CURVE public key goes with it: the knowledge base keeps it as this person's hub's,
     # and answers with the keys it vouches for in the room (see collab_keys.jl).
     hub_key = try first(hub_keypair()) catch; "" end
-    body = JSON.json(Dict("document" => _ensure_docid!(nb), "hub_key" => hub_key, "hub_label" => gethostname()))
+    body = JSON.json(Dict("document" => _ensure_docid!(nb), "hub_key" => hub_key, "hub_label" => gethostname(),
+                          "notebook" => collab_notebook_card(nb; hub = "own")))
     url = origin * "/api/projects/" * key * "/collab/ticket"
     ask(token) = _BIB_POST[](url, ["Content-Type" => "application/json", "Accept" => "application/json",
                                    (isempty(token) ? Pair{String,String}[] : ["Authorization" => "Bearer " * token])...], body)
