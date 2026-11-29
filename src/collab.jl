@@ -321,6 +321,10 @@ hub not at all, so nothing of them outlasts the person's access.
 """
 _output_cache() = collab_hosted() ? "private, no-store" : "public, max-age=31536000, immutable"
 
+"Whether any notebook open on hub `h` is running a cell, so the knowledge base does not stop its container."
+hosted_busy(h) = any(nb -> any(c -> c.state == ReportEngine.RUNNING || c.run !== nothing, nb.report.cells),
+                     lock(() -> collect(values(h.notebooks)), h.lock))
+
 "Who has notebook `nbid` open now on this hosted hub, by name."
 hosted_viewers(nbid::AbstractString) = lock(_SOCKET_PEOPLE_LOCK) do
     sort!(unique(String[p.name for p in values(_SOCKET_PEOPLE) if p.nb == nbid && !isempty(p.name)]))

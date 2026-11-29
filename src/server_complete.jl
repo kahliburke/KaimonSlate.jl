@@ -2960,7 +2960,8 @@ function _make_router(h::Hub)
     end)
     # A hosted hub's project notebooks, and a new one from a title (collab.jl).
     HTTP.register!(router, "GET", "/api/hosted/notebooks", req ->
-        _json(Dict("hosted" => collab_hosted(), "project" => HTTP.header(req, "X-Zemi-Project", ""), "notebooks" => hosted_notebooks(h))))
+        _json(Dict("hosted" => collab_hosted(), "project" => HTTP.header(req, "X-Zemi-Project", ""), "notebooks" => hosted_notebooks(h),
+                   "busy" => hosted_busy(h))))
     # A hosted notebook opened by its file's name, as the knowledge base's project page links to it.
     HTTP.register!(router, "GET", "/hosted/open", req -> begin
         collab_hosted() || return HTTP.Response(404)

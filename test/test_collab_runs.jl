@@ -791,6 +791,13 @@ end
         @test basename(NS.hosted_new_notebook!("Tide gauges 2026")) == "tide_gauges_2026_2.jl"
         @test_throws ErrorException NS.hosted_new_notebook!("   ")
         @test length(NS.hosted_notebooks(h)) == 3
+        # Busy while a notebook runs a cell, so the knowledge base leaves its container up.
+        @test !NS.hosted_busy(h)
+        cell(state) = (; state, run = nothing)
+        h.notebooks["x"] = (; report = (; cells = [cell(RE.FRESH), cell(RE.RUNNING)]))
+        @test NS.hosted_busy(h)
+        h.notebooks["x"] = (; report = (; cells = [cell(RE.FRESH)]))
+        @test !NS.hosted_busy(h)
     finally
         for (k, v) in old; v === nothing ? delete!(ENV, k) : (ENV[k] = v); end
     end
