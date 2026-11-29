@@ -132,8 +132,8 @@
 
   // ── The room: signaling, direct connections and the relay ───────────────────────────────────────
   class Room {
-    constructor(SY, { ws, room, doc, awareness, mode, onChange, onEnded }) {
-      Object.assign(this, { SY, url: ws, room, relayTopic: room + '#relay', doc, awareness, mode, onChange, onEnded });
+    constructor(SY, { ws, room, doc, awareness, mode, onChange, onEnded, onKnock }) {
+      Object.assign(this, { SY, url: ws, room, relayTopic: room + '#relay', doc, awareness, mode, onChange, onEnded, onKnock });
       this.me = Math.random().toString(36).slice(2, 12);
       this.peers = new Map();
       this.removed = new Set();          // pages the knowledge base took out of the room: never met again
@@ -172,6 +172,8 @@
         // From the knowledge base itself (the others' messages reach here only as `publish`): pages whose
         // person no longer reaches the project, dropped with any direct connection to them.
         else if (m.type === 'removed' && Array.isArray(m.ids)) for (const id of m.ids) { this.removed.add(id); this.drop(id); }
+        // Someone of the project asks to join (Working now), or the ask was answered by someone here.
+        else if ((m.type === 'knock' || m.type === 'knock-answered') && this.onKnock) this.onKnock(m);
       };
       sock.onclose = ev => {
         if (this.sock !== sock) return;
@@ -745,16 +747,40 @@
     setTimeout(() => document.addEventListener('click', closeMenu), 0);
   }
 
+  // Someone of the project asks to join this notebook: a toast with the answers, until someone here answers.
+  function knocked(m) {
+    let box = document.getElementById('cw-asks');
+    if (m.type === 'knock-answered') {
+      const t = box && box.querySelector(`:scope > .cw-knock[data-id="${CSS.escape(String(m.id))}"]`);
+      if (t) t.remove();
+      if (m.answer === 'yes' && window.toast) window.toast(`${m.by} let them in`, 4000);
+      return;
+    }
+    if (!box) { box = document.createElement('div'); box.id = 'cw-asks'; document.body.appendChild(box); }
+    const t = document.createElement('div');
+    t.className = 'cw-ask-toast cw-knock'; t.dataset.id = String(m.id);
+    t.innerHTML = `<div class="cw-ask-top">🚪 <span>${esc(m.name)} asks to join this notebook</span></div>` +
+      '<div class="cw-mh">They join its room as themselves, with what their role allows. Their code runs here only when you run it.</div>' +
+      '<div class="cw-row"><button class="cw-btn go" data-knock="yes">Let them in</button><button class="cw-btn" data-knock="no">Not now</button></div>';
+    t.onmousedown = e => e.preventDefault();
+    t.querySelectorAll('[data-knock]').forEach(b => b.onclick = () => {
+      if (S && S.provider) S.provider.sendSig({ type: 'knock-answer', id: m.id, answer: b.dataset.knock });
+      t.remove();
+    });
+    box.appendChild(t);
+    setTimeout(() => t.remove(), 300000);              // the ask lapses at the knowledge base by then
+  }
+
   // Each ask also stands in a corner of the page until it is answered, wherever its cell is scrolled to.
   function askToasts() {
     const asks = (S && S.hubs && S.hubs.asks) || [];
     let box = document.getElementById('cw-asks');
-    if (!asks.length) { if (box) box.remove(); return; }
+    if (!asks.length) { if (box) box.querySelectorAll(':scope > .cw-ask-toast:not(.cw-knock)').forEach(t => t.remove()); return; }
     if (!box) { box = document.createElement('div'); box.id = 'cw-asks'; document.body.appendChild(box); }
     const key = a => `${a.peer} ${a.cell} ${a.hash}`;
     const want = new Set(asks.map(key));
     const shown = new Set();
-    box.querySelectorAll(':scope > .cw-ask-toast').forEach(t => want.has(t.dataset.key) ? shown.add(t.dataset.key) : t.remove());
+    box.querySelectorAll(':scope > .cw-ask-toast:not(.cw-knock)').forEach(t => want.has(t.dataset.key) ? shown.add(t.dataset.key) : t.remove());
     for (const a of asks) {
       if (shown.has(key(a))) continue;
       const t = document.createElement('div');
@@ -957,7 +983,8 @@
           committed: doc.getMap('committed'), bound: new Map(), unshared: new Set(), runs: new Map(), asking: new Map(), base: null, applying: false, pref: color,
           kb, project, mode, room: t.room, name: t.name, others: t.rooms || [], started: Date.now() };
     S.provider = new Room(SY, { ws: t.ws, room: t.room, doc, awareness, mode, onChange: () => { decorate(); ui.render(); },
-                                onEnded: why => { leave(); ui.say(why); window.toast && window.toast(why, 10000, 'error'); } });
+                                onEnded: why => { leave(); ui.say(why); window.toast && window.toast(why, 10000, 'error'); },
+                                onKnock: knocked });
     inRoom(true);
     sessionStorage.setItem(inRoomKey(), JSON.stringify({ kb, project, mode }));
     S.hubTimer = setInterval(pollHubs, 3000);
