@@ -29,7 +29,7 @@ const _wpMeter = (label, frac, text, warn, peak) => '<div class="wm-row"><span c
   '<span class="wm-fill" style="width:' + (frac == null ? 0 : _wpPct(frac)) + '%"></span></span>' +
   '<span class="wm-v">' + text + '</span></div>';
 function _wpStatsChips(statsJson, note) {
-  const warn = note ? '<span class="wchip wchip-warn">⚠ ' + _wpEsc(note) + '</span>' : '';
+  const warn = note ? '<span class="wchip wchip-warn">' + _ic('alert') + ' ' + _wpEsc(note) + '</span>' : '';
   let s; if (statsJson) { try { s = JSON.parse(statsJson); } catch (_) { s = null; } }
   if (!s) return warn;
   const r = window.slateModel.reading(s), proc = s.proc || {}, B = _wpBytes;
@@ -125,7 +125,7 @@ function _wpPillStat(statsJson) {
   // While the worker is still importing/precompiling its packages, show that progress on the pill face
   // instead of cpu·rss (which is meaningless mid-boot). `warm` is the worker's _WARM_STATUS —
   // "warming n/total · Pkg" during preload, then "ready · …" (which falls through to cpu·rss below).
-  if (s.warm && s.warm.indexOf('warming') === 0) return '⏳ ' + s.warm;
+  if (s.warm && s.warm.indexOf('warming') === 0) return s.warm;
   const p = [];
   if (s.cpu >= 1) p.push(Math.round(s.cpu) + '%');   // hide 0% on a resting worker — it's just noise (the dock still shows it)
   if (s.rss > 0) p.push(_wpBytes(s.rss));
@@ -229,7 +229,7 @@ function _wpFace(w) {
   // A server-named state wins: "connecting" is a poor description of a region sitting in a
   // scheduler queue, and only the server knows which it is.
   if (w.face && st !== 'ok') return w.face;
-  if (st === 'degraded') return '⚠ ' + _wpUnwellShort(_wpNoteText(w));
+  if (st === 'degraded') return _wpUnwellShort(_wpNoteText(w));
   if (st === 'disconnected') return 'disconnected';
   const stat = _wpPillStat(w.stats);
   if (st === 'connecting') return stat || _wpBringupShort(w.side || '') || 'starting…';
@@ -245,7 +245,7 @@ function _wpPaintStrip(ws) {
   if (!ws.length) { box.innerHTML = ''; return; }
   const ranked = ws.slice().sort((a, b) => _wpSeverity(b) - _wpSeverity(a));
   const top = ranked[0], side = top.side || '';
-  const icon = (!side && !top.host) ? '💻' : '🖧';
+  const icon = _ic((!side && !top.host) ? 'monitor' : 'server');
   const st = window.slateModel.workerStatus(top);
   const cls = st === 'degraded' ? ' degraded' : (st === 'ok' ? '' : ' reconnecting');
   const face = _wpFace(top);
@@ -269,9 +269,9 @@ function _wpPaintStrip(ws) {
   if (wasOpen) { const m = box.querySelector('.wpill-menu'); if (m) m.hidden = false; }
 }
 
-// Health dot for a dropdown row: 🟢 ok · 🟡 degraded · 🟠 connecting/disconnected.
+// Health dot for a dropdown row: green ok · yellow degraded · orange connecting/disconnected (CSS dot, not emoji).
 function _wpOverflowDot(w) { const st = window.slateModel.workerStatus(w);
-  return st === 'degraded' ? '🟡' : (st === 'ok' ? '🟢' : '🟠'); }
+  return '<span class="wpdot ' + (st === 'degraded' ? 'warn' : (st === 'ok' ? 'ok' : 'busy')) + '"></span>'; }
 
 // Short reason for a degraded pill face — pull the "Ns" out of the note ("no liveness reply for 18s …").
 function _wpUnwellShort(note) { const m = note && /(\d+)s/.exec(note); return m ? m[1] + 's no reply' : 'unresponsive'; }
@@ -501,7 +501,7 @@ window.wpToggleFull = function () {
 function _wpPaintFull() {
   const dock = document.getElementById('workerdock'), b = document.getElementById('wdock-full'); if (!b) return;
   const full = !!dock && dock.classList.contains('full');
-  b.classList.toggle('on', full); b.textContent = full ? '⤡' : '⤢';
+  b.classList.toggle('on', full); b.innerHTML = _ic(full ? 'minimize' : 'maximize');
   b.title = full ? 'Back to the bottom of the page' : 'Fill the window';
 }
 // The pill: opens the dock on its worker, and closes the dock when it is already showing that one.

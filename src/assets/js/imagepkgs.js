@@ -197,7 +197,7 @@ function ImageModal() {
     ? html`<div class="ipgroup">${label}</div>${xs.map(p => html`<${SourceRow} p=${p}/>`)}` : null;
   return html`<div class="anbg ipbg" onMouseDown=${e => { if (e.target.classList.contains('ipbg')) close(); }}>
     <div class="ancard ipcard" role="dialog" aria-modal="true">
-      <div class="rphead">Sysimage for 🖧 ${m.region}</div>
+      <div class="rphead">Sysimage for <svg class="ic"><use href="#i-server"/></svg> ${m.region}</div>
       <div class="pddim rpsub">${m.host}</div>
       ${!d ? html`<div class="pddim">reading the region's sysimage…</div>`
         : d.error ? html`<div class="rppsyswarn">${d.error}</div>`

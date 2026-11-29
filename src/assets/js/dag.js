@@ -37,20 +37,20 @@ function _dagPalette() {
 const _dagColor = (P, s) => s === 'running' ? P.run : s === 'fresh' ? P.fresh
                           : s === 'errored' ? P.errored : P.stale;
 
-// ── Output-type classification → card tint + glyph ───────────────────────────
+// ── Output-type classification → card tint + icon ────────────────────────────
 // What KIND of thing does this cell produce? Classified from what the browser already
 // has (charts/tables/binds ride the cell payload; files/images/data-frames are sniffed
 // from the rendered output). Exact value types (DataFrame vs path vs Figure) will come
 // from the worker with a later pass; this heuristic covers the common shapes now.
 // Wedge hues at FULL saturation — the corner marker is the sole type signal, so it can be vivid.
 const _DAG_KINDS = {
-  setup:   { hue: '#9ba3ad', icon: '📦' },   // using/import cells (deliberately neutral)
-  control: { hue: '#00b4ff', icon: '🎛' },   // @bind widgets
-  prose:   { hue: '#8a93a2', icon: '¶' },    // markdown that reads variables
-  table:   { hue: '#00c9a7', icon: '🗃' },   // tables / data frames
-  chart:   { hue: '#d066e2', icon: '📈' },   // echarts / animations
-  image:   { hue: '#d066e2', icon: '🖼' },   // rendered figures (Makie et al.)
-  file:    { hue: '#ff8f3d', icon: '📄' },   // path-valued results (downloads, exports)
+  setup:   { hue: '#9ba3ad', icon: 'package' },   // using/import cells (deliberately neutral)
+  control: { hue: '#00b4ff', icon: 'sliders' },   // @bind widgets
+  prose:   { hue: '#8a93a2', icon: 'pilcrow' },   // markdown that reads variables
+  table:   { hue: '#00c9a7', icon: 'database' },  // tables / data frames
+  chart:   { hue: '#d066e2', icon: 'trending-up' },   // echarts / animations
+  image:   { hue: '#d066e2', icon: 'image' },     // rendered figures (Makie et al.)
+  file:    { hue: '#ff8f3d', icon: 'file' },      // path-valued results (downloads, exports)
   value:   { hue: '#3fa0ff', icon: '' },     // plain variables
 };
 function _dagKind(c) {
@@ -207,12 +207,12 @@ function _dagBlock(c) {
     thumb = m2 ? m2[1] : kind === 'chart' ? _dagEcThumb(c.id, false) : null;   // live ECharts → snapshot
   }
   const dur = c.duration == null ? '' : _dagFmtMs(c.duration);
-  const icon = _DAG_KINDS[kind].icon;
-  // Region provenance: a cell whose LAST run executed on the region kernel wears 🖧 in the node
+  // Region provenance: a cell whose LAST run executed on the region kernel says "remote" in the node
   // — "where did this actually run" at a glance (stats.ranOn only ships while a region is
-  // active; "local" is the unmarked default).
+  // active; "local" is the unmarked default). The label is canvas text, so no sprite icons here:
+  // the output type is carried by the corner wedge.
   const remote = c.stats && c.stats.ranOn && c.stats.ranOn !== 'local';
-  const row1 = (remote ? '🖧 ' : '') + (icon ? icon + ' ' : '') + c.id;
+  const row1 = c.id + (remote ? ' · remote' : '');
   let w = Math.max((row1.length + (dur ? dur.length + 3 : 0)) * 7.8, d2.length * 6.2) + 22;
   let h = d2 ? 46 : 30;
   if (thumb) { h += _DAG_THUMB_H; w = Math.max(w, 130); }
@@ -233,7 +233,9 @@ function dagDir() {
 }
 function _dagDirBtn() {
   const b = document.getElementById('dagdir');
-  if (b) b.textContent = _dagDirPref === 'auto' ? '⇅ auto' : _dagDirPref === 'LR' ? '⇄ LR' : '⇅ TB';
+  // Icon + word: the arrow shows the flow, the word names the mode.
+  if (b) b.innerHTML = _dagDirPref === 'LR' ? _ic('arrow-left-right') + '<span>Left to right</span>'
+                    : _ic('arrow-up-down') + '<span>' + (_dagDirPref === 'auto' ? 'Auto' : 'Top down') + '</span>';
 }
 
 // ⚙ DAG display settings (persisted): setup cells (using/import — edge hubs that stretch
@@ -352,7 +354,7 @@ function _dagRegionLegend() {
   el.innerHTML = `<span><i style="background:#3a3f55"></i>main (local)</span>` +
     _dagRegionNamesAll().map(n => `<button class="dagreglegbtn" onclick="_dagRegionDetail('${n.replace(/'/g, "\\'")}')" title="${n} — host, worker status, and what a provision to it ships"><i style="background:${_dagRegionHue(n)}"></i>${n === 'default' ? 'remote' : n}</button>`).join('') +
     (hasRemote ? `<button class="dagpeerbtn" onclick="_dagPeerPlan(false)" title="peer routing plan — how cross-region values move (direct / ssh-bridge / relay), the address each pair uses, and the mesh artifacts on each host">⇄ peer plan</button>` +
-      `<button class="dagpeerbtn" onclick="_dagXferDash()" title="transfer summary — totals, throughput-over-time, the region peer-to-peer grid, and the rate distribution">📊 transfers</button>` : '');
+      `<button class="dagpeerbtn" onclick="_dagXferDash()" title="transfer summary — totals, throughput-over-time, the region peer-to-peer grid, and the rate distribution">${_ic('bar-chart')} transfers</button>` : '');
 }
 
 // Open this UNASKED when a provision is about to be expensive and nobody has said what should stay
@@ -662,7 +664,7 @@ async function _dagConnectMesh() {
     const d = await (await fetch(_apipath('/api/mesh-consent') + '?force=1')).json();
     if (d && d.pairs && d.pairs.length) { _dagPeerSay('', false); window.onMeshConsent && window.onMeshConsent(d); }
     else _dagPeerSay('✓ all cross-host regions are already connected', false);
-  } catch (_) { _dagPeerSay('⚠ could not load the mesh consent', false); }
+  } catch (_) { _dagPeerSay(_ic('alert') + ' could not load the mesh consent', false); }
 }
 window._dagConnectMesh = _dagConnectMesh;
 
@@ -678,8 +680,8 @@ async function _dagDisconnectMesh() {
   try {
     const r = await (await fetch(_apipath('/api/mesh-teardown'), { method: 'POST' })).json();
     _dagPeerSay(r && r.ok ? ('✓ mesh revoked for ' + ((r.torn_down || []).join(', ') || 'these regions'))
-                          : ('⚠ teardown failed: ' + ((r && r.error) || 'unknown error')), false);
-  } catch (_) { _dagPeerSay('⚠ could not reach the hub to revoke the mesh', false); }
+                          : (_ic('alert') + ' teardown failed: ' + ((r && r.error) || 'unknown error')), false);
+  } catch (_) { _dagPeerSay(_ic('alert') + ' could not reach the hub to revoke the mesh', false); }
   try { const d = await (await fetch(_apipath('/api/peer-plan'))).json(); const body = document.querySelector('#dagpeerpanel .dagpeerbody'); if (body) body.innerHTML = _dagRenderPeerPlan(d); } catch (_) {}
   try { _dagFetchRoutes(); } catch (_) {}
 }
@@ -697,7 +699,7 @@ async function _dagProbeTransfers() {
     const d = await (await fetch(_apipath('/api/peer-plan'))).json();   // no refresh — keep the fresh verdicts
     if (body) body.innerHTML = _dagRenderPeerPlan(d);
     _dagPeerSay('✓ routes re-measured', false);
-  } catch (_) { _dagPeerSay('⚠ probe finished, but the plan failed to reload', false); }
+  } catch (_) { _dagPeerSay(_ic('alert') + ' probe finished, but the plan failed to reload', false); }
   _dagFetchRoutes();                                     // repaint the region overlay with measured throughput
 }
 window._dagProbeTransfers = _dagProbeTransfers;
@@ -746,7 +748,7 @@ async function _dagXferDash() {
   if (el) { _dagXferDashDispose(); el.remove(); return; }          // toggle off
   el = document.createElement('div'); el.id = 'dagxferdash'; el.className = 'dagxferdash';
   el.innerHTML =
-    `<div class="dagxd-h"><b>📊 transfer summary</b><button onclick="_dagXferDash()" title="close">✕</button></div>` +
+    `<div class="dagxd-h"><b>${_ic('bar-chart')} transfer summary</b><button onclick="_dagXferDash()" title="close">✕</button></div>` +
     `<div class="dagxd-tiles" id="dagxd-tiles"></div>` +
     `<div class="dagxd-body">` +
       `<div class="dagxd-cell dagxd-wide"><div class="dagxd-ct">throughput over time</div><div id="dagxd-time" class="dagxd-ec"></div></div>` +
@@ -867,7 +869,7 @@ function _dagRenderPeerPlan(d) {
     h += `<div class="dagpp-host">${_dagEsc(hh.host)}${hh.reachable ? '' : ' <em class="dagpp-warn">(unreachable)</em>'}</div>`;
     if (!g.length && !p.length) { h += `<div class="dagpp-line dagpp-dim">no grants installed</div>`; continue; }
     for (const gr of g) h += `<div class="dagpp-line">↳ <b>${_dagEsc(gr.puller)}</b> may pull from <b>${_dagEsc(gr.source)}</b> · port ${gr.port}${gr.placeholder ? ' <span class="dagpp-dim">(placeholder — finalized at transfer)</span>' : ''}</div>`;
-    for (const pn of p) h += `<div class="dagpp-line dagpp-dim">⚿ pins ${_dagEsc(pn.source)} @ ${_dagEsc((pn.addrs || []).join(', '))}</div>`;
+    for (const pn of p) h += `<div class="dagpp-line dagpp-dim">${_ic('key')} pins ${_dagEsc(pn.source)} @ ${_dagEsc((pn.addrs || []).join(', '))}</div>`;
   }
   return h;
 }
@@ -1528,7 +1530,8 @@ function _dagOption() {
   _dagRegionLegend();                              // regions-overlay legend follows every re-render
   _dagHoverIdx = _dagLineageIdx(L, _dagHoverId);   // keep hover lineage valid across live re-renders
   const cnt = document.getElementById('dagcount');
-  if (cnt) cnt.textContent = `${L.nodes.length} cells · ${L.links.length} edges`;
+  // Also the tooltip: the header ellipsizes this when the pane is narrow.
+  if (cnt) cnt.textContent = cnt.title = `${L.nodes.length} cells · ${L.links.length} edges`;
 
   // Heat normalization — decidedly non-linear: everything under 100 ms is flat green
   // ("cheap, don't care"), then LOG-scaled from that floor up to the notebook's most
@@ -1546,14 +1549,14 @@ function _dagOption() {
   const nodeTip = i => {
     if (_dagCardEl()) return '';
     const c = L.nodes[i].c, s = _dagState(c);
-    const dur = c.duration == null ? '' : ` · ⏱ ${_dagFmtMs(c.duration)}`;
+    const dur = c.duration == null ? '' : ` · ${_ic('timer')} ${_dagFmtMs(c.duration)}`;
     const defs = c.defs || [];
     const rows = [`<b>${c.id}</b> — <span style="color:${_dagColor(P, s)}">${s}</span>${dur}` +
                   ` <span style="color:${P.dim}">· ${_dagKind(c)}</span>`];
     if (defs.length) rows.push(`<code>${defs.slice(0, 5).join(', ')}</code>${defs.length > 5 ? ` <span style="color:${P.dim}">+${defs.length - 5}</span>` : ''}`);
-    if (c.opaque) rows.push(`<span style="color:${P.errored}">⚠ unparseable — dependencies unknown (treated as a barrier)</span>`);
+    if (c.opaque) rows.push(`<span style="color:${P.errored}">${_ic('alert')} unparseable — dependencies unknown (treated as a barrier)</span>`);
     if (c.stats) rows.push(`<span style="color:${P.dim}">Σ ${_dagFmtMs(c.stats.total_ms)} · ×${c.stats.evals}${c.stats.pulls ? ` · ↓${c.stats.pulls}` : ''}</span>`);
-    if (c.stats && c.stats.ranOn) rows.push(`<span style="color:${P.dim}">${c.stats.ranOn === 'local' ? '⌂ ran locally' : '🖧 ran on ' + c.stats.ranOn}</span>`);
+    if (c.stats && c.stats.ranOn) rows.push(`<span style="color:${P.dim}">${c.stats.ranOn === 'local' ? _ic('home') + ' ran locally' : _ic('server') + ' ran on ' + _esc(c.stats.ranOn)}</span>`);
     if (c.stats && c.stats.lastXfer) rows.push(`<span style="color:${P.dim}">⇄ ${c.stats.lastXfer}</span>`);
     return rows.join('<br>');
   };
@@ -1663,7 +1666,7 @@ function _dagOption() {
             { type: 'rect', silent: true, shape: { x, y, width: wpx, height: hh, r: [12, 12, 0, 0] },
               style: { fill: _dagMix(P.bg, zn.hue, 0.2), opacity: 0.9 } },
             { type: 'text', silent: true, style: { x: x + 12, y: y + hh / 2 + 1,
-              text: (zn.isLocal ? '💻 ' : '🖧 ') + label, fill: zn.isLocal ? P.text : zn.hue,
+              text: label, fill: zn.isLocal ? P.text : zn.hue,
               font: '600 12px sans-serif', textVerticalAlign: 'middle' } },
           ];
           if (zn.empty) kids.push({ type: 'text', silent: true, style: { x: x + wpx / 2, y: y + hpx / 2 + 8,
@@ -2132,30 +2135,30 @@ function _dagCard(id, cx, cy) {
   // Condensed stats — four chips carry what matters; the strip shows the shape.
   const st = c.stats;
   const chips = st ? [
-    ['last', _dagFmtMs(st.last_ms) + (st.memo ? ` ${window._memoGlyph(st.memo)}` : '') + ` · ${_dagAgo(st.last_ts)}`],
+    ['last', { html: _esc(_dagFmtMs(st.last_ms)) + (st.memo ? ` ${window._memoGlyph(st.memo)}` : '') + ` · ${_esc(_dagAgo(st.last_ts))}` }],
     ['typical', `${_dagFmtMs(st.mean_ms)} ± ${_dagFmtMs(st.std_ms)}`],
-    ['total', `${_dagFmtMs(st.total_ms)} · ×${st.evals}${st.restores ? ` ♻${st.restores}` : ''}`],
+    ['total', { html: _esc(`${_dagFmtMs(st.total_ms)} · ×${st.evals}`) + (st.restores ? ` ${_ic('history')}${st.restores}` : '') }],
     ['used downstream', `↓ ${st.pulls}`],
   ] : [];
   // Region provenance chips: where the last run executed + what its inputs cost to move —
   // present only when a region is active for this notebook.
-  if (st && st.ranOn) chips.push(['last ran', st.ranOn === 'local' ? '⌂ local' : `🖧 ${st.ranOn}`]);
+  if (st && st.ranOn) chips.push(['last ran', { html: st.ranOn === 'local' ? `${_ic('home')} local` : `${_ic('server')} ${_esc(st.ranOn)}` }]);
   if (st && st.xferBytes) chips.push(['moved', `⇄ ${(st.xferBytes / 1048576).toFixed(1)} MB total`]);
   const defs = c.defs || [];
   const card = document.createElement('div');
   card.id = 'dagcard'; card.className = 'dagcard';
   card.innerHTML =
     `<div class="dagcard-h" style="border-left-color:${K.hue}">` +
-      `<span class="dagcard-kico">${K.icon || '·'}</span><b class="dagcard-jump" title="jump to this cell in the notebook">${_esc(c.id)}</b>` +
+      `<span class="dagcard-kico">${K.icon ? _ic(K.icon) : '·'}</span><b class="dagcard-jump" title="jump to this cell in the notebook">${_esc(c.id)}</b>` +
       `<span class="dagcard-st" style="color:${_dagColor(P, s)}">${s}</span>` +
       `<span class="dagcard-kind" style="color:${K.hue}">${kind}</span></div>` +
-    (c.opaque ? `<div class="dagcard-dim">⚠ this cell couldn’t be parsed — its dependencies are unknown, so the engine treats it as a barrier (everything below it is conservatively stale). Its graph edges are shown faded.</div>` : '') +
-    (st && st.memo === 'handle' ? `<div class="dagcard-dim">⚡ produces a LIVE HANDLE (a DB / socket / file) — it isn’t cached (a restore would hand back a dangling pointer) and it can’t cross a region boundary. Tag this cell <code>resource</code> so each side — and each restore — opens its own.</div>` : '') +
+    (c.opaque ? `<div class="dagcard-dim">${_ic('alert')} this cell couldn’t be parsed — its dependencies are unknown, so the engine treats it as a barrier (everything below it is conservatively stale). Its graph edges are shown faded.</div>` : '') +
+    (st && st.memo === 'handle' ? `<div class="dagcard-dim">${_ic('zap')} produces a LIVE HANDLE (a DB / socket / file) — it isn’t cached (a restore would hand back a dangling pointer) and it can’t cross a region boundary. Tag this cell <code>resource</code> so each side — and each restore — opens its own.</div>` : '') +
     (err ? `<pre class="dagcard-err">${_esc(err)}</pre>` : '') +
     (prev ? `<div class="dagcard-sec">output</div>${prev}` : '') +
     (chips.length
       ? '<div class="dagcard-grid">' + chips.map(([k, v]) =>
-          `<div class="dagchip"><span>${k}</span><b>${_esc(String(v))}</b></div>`).join('') + '</div>'
+          `<div class="dagchip"><span>${k}</span><b>${v && v.html != null ? v.html : _esc(String(v))}</b></div>`).join('') + '</div>'
       : `<div class="dagcard-dim">no runs recorded this session yet</div>`) +
     (st ? _dagSpark(st.recent, P) : '') +
     `<div id="dagcard-xfers">` +
@@ -2163,14 +2166,14 @@ function _dagCard(id, cx, cy) {
     `</div>` +
     (defs.length ? `<div class="dagcard-sec">defines (${defs.length})</div><div class="dagcard-defs">` +
       `${_esc(defs.slice(0, 12).join(', '))}${defs.length > 12 ? ` … +${defs.length - 12} more` : ''}</div>` : '') +
-    ((c.tags || []).length ? `<div class="dagcard-sec">tags</div><div class="dagcard-defs">🏷 ${_esc(c.tags.join(', '))}</div>` : '') +
+    ((c.tags || []).length ? `<div class="dagcard-sec">tags</div><div class="dagcard-defs">${_ic('tag')} ${_esc(c.tags.join(', '))}</div>` : '') +
     (regs.length ? `<div class="dagcard-sec">run on</div><select class="dagrunon" title="assign this cell to a run destination">` +
-      `<option value=""${curReg === '' ? ' selected' : ''}>💻 local (main kernel)</option>` +
-      regs.map(r => `<option value="${_esc(r.name)}"${curReg === r.name ? ' selected' : ''}>🖧 ${_esc(r.name === 'default' ? 'remote' : r.name)} · ${_esc(r.host)}</option>`).join('') +
+      `<option value=""${curReg === '' ? ' selected' : ''}>local (main kernel)</option>` +
+      regs.map(r => `<option value="${_esc(r.name)}"${curReg === r.name ? ' selected' : ''}>${_esc(r.name === 'default' ? 'remote' : r.name)} · ${_esc(r.host)}</option>`).join('') +
       `</select>` : '') +
     '<div class="dagcard-acts">' +
-      '<button data-act="run" title="force re-evaluate this cell and its dependents">▶ Run</button>' +
-      `<button data-act="cache" title="${cache ? 'stop persisting this cell’s result' : 'always persist this cell’s result (pipeline stage)'}">${cache ? '💾 Uncache' : '💾 Cache'}</button>` +
+      '<button data-act="run" title="force re-evaluate this cell and its dependents">' + _ic('play') + ' Run</button>' +
+      `<button data-act="cache" title="${cache ? 'stop persisting this cell’s result' : 'always persist this cell’s result (pipeline stage)'}">${_ic('save')} ${cache ? 'Uncache' : 'Cache'}</button>` +
     '</div>';
   document.body.appendChild(card);   // viewport-centered (CSS) — big enough to read, above the pane
   _dagCardXfers(c, curReg);                                  // enrich boundary transfers from the live trace ring (async)
@@ -2247,15 +2250,15 @@ function _dagRegCardShow(zn, cx, cy) {
   card.id = 'dagregcard'; card.className = 'dagregcard';
   card.innerHTML =
     `<div class="dagregcard-h"><span class="dagregdot" style="background:${st === 'none' ? 'transparent' : col};border-color:${col}"></span>` +
-      `<b>🖧 ${_esc(nm)}</b><span class="dagregcard-st" style="color:${col}">${_esc(stLabel)}</span></div>` +
+      `<b>${_ic('server')} ${_esc(nm)}</b><span class="dagregcard-st" style="color:${col}">${_esc(stLabel)}</span></div>` +
     (meta ? `<div class="dagregcard-meta">${meta}</div>` : '') +
     (chips ? `<div class="dagregcard-chips">${chips}</div>`
            : `<div class="dagcard-dim">${st === 'none' ? 'no worker is currently serving this region' : 'no telemetry yet'}</div>`) +
     '<div class="dagregcard-acts">' +
       // Provisioning is a property of the PROJECT, not of a running worker, so it is offered even
       // when nothing is up — which is exactly when it is most useful to set before the first run.
-      '<button data-act="prov" title="what gets transferred to this region on a provision — prune the project tree">📦 Provisioning</button>' +
-      (w ? '<button data-act="log" title="open this worker’s live log + telemetry">🪵 Log</button>' +
+      '<button data-act="prov" title="what gets transferred to this region on a provision — prune the project tree">' + _ic('package') + ' Provisioning</button>' +
+      (w ? '<button data-act="log" title="open this worker’s live log + telemetry">' + _ic('terminal') + ' Log</button>' +
         ((zn.host && w.port) ? '<button data-act="reap" class="dagreap" title="kill this worker + remove its files — un-fetched results are lost">✕ Reap</button>' : '')
          : '') +
     '</div>';
@@ -2480,7 +2483,7 @@ function _dagApplyDock() {
   document.body.classList.toggle('dag-bottom', _dagDock === 'bottom');
   const b = document.getElementById('dagdock');
   if (b) {
-    b.textContent = _dagDock === 'right' ? '◨' : '⬓';
+    b.innerHTML = _ic(_dagDock === 'right' ? 'panel-right' : 'panel-bottom');
     b.title = _dagDock === 'right' ? 'docked right — click to dock at the bottom' : 'docked at the bottom — click to dock right';
   }
 }
@@ -2514,7 +2517,7 @@ function dagFull(on) {
   const p = document.getElementById('dagpane');
   const full = p.classList.toggle('full', on === undefined ? !p.classList.contains('full') : !!on);
   const b = document.getElementById('dagfull');
-  if (b) { b.textContent = full ? '🗗' : '⛶'; b.title = full ? 'restore the pane' : 'full screen'; }
+  if (b) { b.innerHTML = _ic(full ? 'minimize' : 'maximize'); b.title = full ? 'restore the pane' : 'full screen'; }
   if (p.classList.contains('open')) requestAnimationFrame(dagFit);
 }
 // The pane reflows the notebook column, but only window.resize normally re-measures the

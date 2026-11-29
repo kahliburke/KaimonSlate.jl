@@ -570,7 +570,7 @@ async function setAgentRole(patch) {
     _agentRolesApply(r);
   } catch (e) {
     loadAgentRoles();                       // snap back to the truth rather than the click
-    try { _agentNote('⚙ could not save that setting'); } catch (_) {}
+    try { _agentNote('could not save that setting'); } catch (_) {}
   }
 }
 window.loadAgentRoles = loadAgentRoles;
@@ -735,7 +735,7 @@ function openSettings(scope, section) {
     }
     localStorage.setItem(key, value);
     await reapAgent();
-    _agentNote('⚙ ' + noun + ' → ' + label + ' · applies to your next message');
+    _agentNote(noun + ' → ' + label + ' · applies to your next message');
   };
   const switchSetting = (sel, key, verb, noun) =>
     commitSetting(key, sel.value, _selText(sel), verb, noun, () => { sel.value = localStorage.getItem(key) || ''; });
@@ -802,7 +802,7 @@ function openSettings(scope, section) {
   // palette both do); anything else means the global scope.
   _setNavFor('global').forced(['setmodelcustomrow', 'setmodelhint']);
   // `section` opens straight onto one group, for a panel that has a settings button of its own (the
-  // Agent panel's ⚙). Set before the scope switch, which is what rebuilds the list; a name no
+  // Agent panel's settings button). Set before the scope switch, which is what rebuilds the list; a name no
   // section matches falls back to the first, so a renamed heading degrades to opening normally.
   if (section) _setNavFor(scope === 'notebook' ? 'notebook' : 'global').tab = section;
   document.getElementById('setbg').classList.add('show');

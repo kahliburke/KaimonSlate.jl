@@ -101,7 +101,7 @@ export function specialistPane(role, { verbs = {}, arg = () => '', gist = defaul
   async function deliver(text) {
     try {
       const r = await A('POST', '/api/chat', { text, crew: role });
-      if (r && r.ok === false) { working.value = false; convo.value = [...convo.value, { role: 'said', text: '⚠ ' + (r.error || 'not delivered'), done: true }]; }
+      if (r && r.ok === false) { working.value = false; convo.value = [...convo.value, { role: 'said', text: r.error || 'not delivered', done: true }]; }
     } catch (e) { working.value = false; }
   }
   function say(text) {
@@ -138,7 +138,7 @@ export function specialistPane(role, { verbs = {}, arg = () => '', gist = defaul
     try {
       const r = await A('POST', summonPath, { cell });
       if (r && r.ok) { agent.value = { agent_id: r.agent_id, model: r.model || '', cell }; working.value = true; return true; }
-      convo.value = [...convo.value, { role: 'said', text: '⚠ ' + ((r && r.error) || 'could not bring a specialist in'), done: true }];
+      convo.value = [...convo.value, { role: 'said', text: (r && r.error) || 'could not bring a specialist in', done: true }];
       return false;
     } catch (e) { return false; } finally { summoning.value = false; }
   }

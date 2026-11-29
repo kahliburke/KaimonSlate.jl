@@ -110,7 +110,8 @@
   background:var(--bg2, #141828); color:var(--text, #c8cce0); box-shadow:0 20px 60px rgba(0,0,0,.6);
   font-size:.8rem; overflow:hidden; }
 .sshauth-head { display:flex; align-items:baseline; gap:8px; padding:14px 18px 6px; }
-.sshauth-lock { font-size:1.05rem; }
+.sshauth-lock { display:inline-flex; align-items:center; }
+.sshauth-lock .ic { width:17px; height:17px; }
 /* WHICH factor, loudly. Two prompts that both read "(you@host) …:" and both mask their input are
    too easy to answer with the other one's answer — and a wrong answer burns a one-time code. */
 .sshauth-kind { color:var(--strong, #d4d8e8); font-size:.95rem; font-weight:600; }

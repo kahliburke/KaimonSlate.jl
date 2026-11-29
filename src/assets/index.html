@@ -2,6 +2,7 @@
 <script>window.__SLATE_LEDGER__=null;/* server inlines the last-known ledger here → Sites paint in frame 1 */
 window.__SLATE_VERSION__=null;/* server inlines the running KaimonSlate version (pkgversion) here */</script>
 <script src="/assets/js/platform.js"></script>
+<script src="/assets/js/icons.js"></script>   <!-- the icon sprite + window._ic(name) -->
 <!-- Preact via import map (ESM), served locally from /assets/vendor/* (pinned in assets/vendor.json,
      shared with the notebook page). Bootstraps home-page islands like the remote-activity monitor. -->
 <script type="importmap">
@@ -16,6 +17,12 @@ window.__SLATE_VERSION__=null;/* server inlines the running KaimonSlate version 
 </script>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' fill='none'><rect x='2.5' y='2.5' width='43' height='43' rx='12' fill='%23141828' stroke='%232a2e40' stroke-width='1.5'/><path d='M16 15 L33 20 M33 20 L22 34 M16 15 L22 34' stroke='%23566089' stroke-width='2' stroke-linecap='round'/><circle cx='16' cy='15' r='4' fill='%237cc0ff'/><circle cx='33' cy='20' r='4' fill='%23c586c0'/><circle cx='22' cy='34' r='4' fill='%2356d364'/></svg>"/>
 <style>html{background:#0d1120;color-scheme:dark;}
+/* Icons (js/icons.js): sized here, coloured by the text around them (stroke = currentColor). */
+.ic{width:15px;height:15px;flex:0 0 auto;display:inline-block;vertical-align:-2px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}
+/* Worker health dots (activity / remotes panels): drawn, not emoji, so they sit on the text line. */
+.wpdot{display:inline-block;width:8px;height:8px;border-radius:50%;flex:0 0 auto;vertical-align:middle;margin-right:2px;background:#56d364;}
+.wpdot.warn{background:#c2b158;} .wpdot.busy{background:#e8a13f;} .wpdot.off{background:#5a6078;}
+.rthrow.isdef .rthname .ic{color:#e3b341;fill:currentColor;}
 body{background:#0d1120;color:#d4d8e8;font-family:system-ui,sans-serif;margin:0;padding:40px;min-height:100vh;box-sizing:border-box;}
 h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
 .nb{display:flex;align-items:center;gap:12px;padding:11px 14px;margin:8px 0;background:#141828;
@@ -504,7 +511,16 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
 .pdarr-list.over{outline:1px dashed #569cd6;outline-offset:2px;}
 .pdarr-row{display:flex;align-items:center;gap:9px;padding:7px 10px;background:#141828;border:1px solid #2a2e40;border-radius:6px;cursor:grab;font-size:.85rem;color:#d4d8e8;}
 .pdarr-row:hover{border-color:#569cd6;} .pdarr-row.dragging{opacity:.45;}
-.pdarr-grip{color:#6a7090;} .pdarr-empty{padding:6px 10px;font-size:.78rem;color:#6a7090;}</style></head>
+.pdarr-grip{color:#6a7090;} .pdarr-empty{padding:6px 10px;font-size:.78rem;color:#6a7090;}
+/* Icon + label alignment for the (former emoji) icons on hub buttons, chips and rows. */
+.herobtn,#imimport{display:inline-flex;align-items:center;gap:6px;}
+.wloc{display:inline-flex;align-items:center;gap:4px;} .wloc .ic{width:12px;height:12px;}
+.sitecard .si{display:flex;align-items:center;} .sitecard .si .ic{width:20px;height:20px;}
+.pubdest .ic{width:13px;height:13px;}
+.pdbtn .ic{width:13px;height:13px;margin-right:5px;}
+.pdsyncsec .ic{width:13px;height:13px;}
+.pddim .ic{width:12px;height:12px;}
+.pdsyncrow .st .ic{width:13px;height:13px;color:#e0a33a;}</style></head>
 <body>
 <div class="hero">
   <svg class="logo" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
@@ -519,8 +535,8 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
     <!-- FIRST: this row is right-anchored (margin-left:auto), so it grows leftward — an item here
          takes new space instead of pushing the buttons beside it. -->
     <span id="sessions-btn-mount"></span>
-    <button id="remotesbtn" class="herobtn" title="Set up &amp; test remote hosts for running notebooks">🖧 Remotes</button>
-    <button id="pubdashbtn" class="herobtn" title="Manage publishing — targets, secrets, history">☁ Publishing</button>
+    <button id="remotesbtn" class="herobtn" title="Set up &amp; test remote hosts for running notebooks"><svg class="ic"><use href="#i-server"/></svg>Remotes</button>
+    <button id="pubdashbtn" class="herobtn" title="Manage publishing — targets, secrets, history"><svg class="ic"><use href="#i-cloud-upload"/></svg>Publishing</button>
   </div>
 </div>
 <div id="published" class="sitesband"></div>
@@ -590,7 +606,7 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
   <div class="imrow"><label>Run on</label><span id="imrunon-mount" style="display:contents"></span></div>
   <pre id="imlog" class="imlog" style="display:none"></pre>
   <div class="imstatus" id="imstatus"></div>
-  <div class="row"><button id="imcancel">Cancel</button><button id="imimport">📦 Import</button><button id="imrun" class="primary">▶ Run (temporary)</button></div>
+  <div class="row"><button id="imcancel">Cancel</button><button id="imimport"><svg class="ic"><use href="#i-package"/></svg>Import</button><button id="imrun" class="primary">▶ Run (temporary)</button></div>
 </div></div>
 <script>
 (function(){
@@ -959,7 +975,7 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
       box.innerHTML = nbs.length ? '<h2 class="sect">Running</h2>'+nbs.map(function(n){
         return '<div class="nb'+(n.errors?' has-err':'')+'"><a class="nbmain" href="/n/'+encodeURIComponent(n.id)+'">'+
           '<span class="nbhead"><span class="t">'+esc(n.title)+'</span>'+
-          (n.runLocation?'<span class="wloc" title="worker runs on '+esc(n.runLocation)+'">🖧 '+esc(n.runLocation)+'</span>':'<span class="wloc local" title="worker runs on this machine">💻 local</span>')+
+          (n.runLocation?'<span class="wloc" title="worker runs on '+esc(n.runLocation)+'">'+_ic('server')+esc(n.runLocation)+'</span>':'<span class="wloc local" title="worker runs on this machine">'+_ic('monitor')+'local</span>')+
           (n.port?'<span class="wport" title="gate worker port">● :'+n.port+'</span>':'')+'</span>'+
           '<span class="p">'+esc(n.path)+'</span>'+
           '<span class="meta">'+nbBadges(n)+'</span>'+nbFoot(n)+'</a>'+
@@ -974,7 +990,7 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
   }
   // SITES — one card per site (the ledger is authoritative). Shows doc/destination counts; click a card
   // to reveal a local Preview link (/sites/<name>/, when built) plus its live web destinations (GitHub
-  // Pages, Cloudflare, Netlify, …), each opening its URL. Configure/publish from the ☁ Publishing manager.
+  // Pages, Cloudflare, Netlify, …), each opening its URL. Configure/publish from the Publishing manager.
   function _pubSiteUrl(t){
     if(t.kind==='github-pages'&&t.config.repo){var p=t.config.repo.split('/');return p.length===2?('https://'+p[0]+'.github.io/'+p[1]+'/'):'';}
     if(t.kind==='cloudflare-pages')return t.config.url||(t.config.project?('https://'+t.config.project+'.pages.dev/'):'');
@@ -988,7 +1004,7 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
   function _pubIcon(k){
     if(k==='cloudflare-pages')return '<svg viewBox="0 0 24 24" width="14" height="14" style="vertical-align:-3px"><path fill="#f38020" d="M10.715 14.32H5.442l-.64-1.203L13.673 0l1.397.579-1.752 9.112h5.24l.648 1.192L10.719 24l-1.412-.54ZM4.091 5.448a.5787.5787 0 1 1 0-1.1574.5787.5787 0 0 1 0 1.1574zm1.543 0a.5787.5787 0 1 1 0-1.1574.5787.5787 0 0 1 0 1.1574zm1.544 0a.5787.5787 0 1 1 0-1.1574.5787.5787 0 0 1 0 1.1574zm8.657-2.7h5.424l.772.771v16.975l-.772.772h-7.392l.374-.579h6.779l.432-.432V3.758l-.432-.432h-4.676l-.552 2.85h-.59l.529-2.877.108-.552ZM2.74 21.265l-.772-.772V3.518l.772-.771h7.677l-.386.579H2.98l-.432.432v16.496l.432.432h5.586l-.092.579zm1.157-1.93h3.28l-.116.58h-3.55l-.192-.193v-3.473l.578 1.158zm13.117 0 .579.58H14.7l.385-.58z"/></svg>';
     if(k==='netlify')return '<svg viewBox="0 0 24 24" width="13" height="13" style="vertical-align:-2px"><path fill="#00c7b7" d="M6.49 19.04h-.23L5.13 17.9v-.23l1.73-1.71h1.2l.15.15v1.2L6.5 19.04ZM5.13 6.31V6.1l1.13-1.13h.23L8.2 6.68v1.2l-.15.15h-1.2L5.13 6.31Zm9.96 9.09h-1.65l-.14-.13v-3.83c0-.68-.27-1.2-1.1-1.23-.42 0-.9 0-1.43.02l-.07.08v4.96l-.14.14H8.9l-.13-.14V8.73l.13-.14h3.7a2.6 2.6 0 0 1 2.61 2.6v4.08l-.13.14Zm-8.37-2.44H.14L0 12.82v-1.64l.14-.14h6.58l.14.14v1.64l-.14.14Zm17.14 0h-6.58l-.14-.14v-1.64l.14-.14h6.58l.14.14v1.64l-.14.14ZM11.05 6.55V1.64l.14-.14h1.65l.14.14v4.9l-.14.14h-1.65l-.14-.13Zm0 15.81v-4.9l.14-.14h1.65l.14.13v4.91l-.14.14h-1.65l-.14-.14Z"/></svg>';
-    return k==='github-pages'?'🌐':(k==='rsync-serve'||k==='rsync')?'🖥':(k==='s3'||k==='r2')?'🪣':'🗄';}
+    return _ic(k==='github-pages'?'globe':(k==='rsync-serve'||k==='rsync')?'server':(k==='s3'||k==='r2')?'database':'archive');}
   function _destLabel(k){return k==='github-pages'?'GitHub Pages':k==='cloudflare-pages'?'Cloudflare':k==='netlify'?'Netlify':k==='rsync-serve'?'Self-hosted':k==='rsync'?'rsync':k==='r2'?'R2':k==='s3'?'S3':k;}
   // Render the Sites section from a ledger view (sites+targets) and a set of names with a local build.
   // Synchronous, so it can paint the server-inlined ledger in the first frame. Destination chips + the
@@ -1011,10 +1027,10 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
       // name OR slug (that map is keyed by the build-dir SLUG, so a spaced name like "Stat Mech" missed it).
       var isLocal = s.hasLocal || !!hasLocal[s.name] || !!hasLocal[_slug(s.name)];
       var purl = s.previewUrl || ('/sites/'+encodeURIComponent(_slug(s.name))+'/');
-      var preview=isLocal?('<a class="pubdest" href="'+esc(purl)+'" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="the staged local build (what Sync deploys)">👁 Staged site ↗</a>'):'';
+      var preview=isLocal?('<a class="pubdest" href="'+esc(purl)+'" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="the staged local build (what Sync deploys)">'+_ic('eye')+'Staged site ↗</a>'):'';
       var body=preview+dests, nd=(s.docs||[]).length, ndest=(s.targets||[]).length;
       return '<div class="sitecard sitecard-site'+(openNames[s.name]?' expanded':'')+'" data-site="'+esc(s.name)+'" onclick="this.classList.toggle(\'expanded\')">'+
-        '<span class="si">🌐</span><span class="sn">'+esc(s.name)+'<span class="scchev">›</span></span>'+
+        '<span class="si">'+_ic('globe')+'</span><span class="sn">'+esc(s.name)+'<span class="scchev">›</span></span>'+
         '<span class="su">'+nd+' doc'+(nd===1?'':'s')+' · '+ndest+' destination'+(ndest===1?'':'s')+(isLocal?'':' · not built')+'</span>'+
         '<div class="scdests">'+(body||'<span class="su">not built yet — publish a notebook into it</span>')+'</div></div>';
     }).join('');
@@ -1174,7 +1190,7 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
     var siteTiles=sites.map(function(s){var nd=(s.docs||[]).length;
       var dirty=s.dirty?'<span class="pdchip warn" style="margin-left:8px" title="the local build changed since the last deploy">● unsynced</span>':'';
       return '<div class="pdtile" onclick="pdEditSite(\''+esc(s.name)+'\')">'+
-        '<div class="pdrow"><span class="pl">🌐 '+esc(s.name)+'</span>'+dirty+
+        '<div class="pdrow"><span class="pl">'+_ic('globe')+' '+esc(s.name)+'</span>'+dirty+
           '<span style="margin-left:auto;display:flex;gap:6px" onclick="event.stopPropagation()">'+
           (s.hasLocal?('<button class="pdbtn pdmini'+(_pdStageable(s)?'':' pddull')+'" onclick="pdStageSite(\''+esc(s.name)+'\',this)" title="'+esc(_pdStageHint(s))+'">⤒ Stage</button>'):'')+
           '<button class="pdbtn pdmini primary" onclick="pdSyncSite(\''+esc(s.name)+'\',this)" title="Copy the staged build to all destinations">▶ Sync</button></span></div>'+
@@ -1195,8 +1211,8 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
       '<div class="pdtiles">'+(siteTiles||'<div class="pddim">No sites yet.</div>')+'</div>'+
       '<div class="pdrow" style="margin-top:10px"><button class="pdbtn primary" onclick="pdShowSite(\'\')">+ New site</button></div>'+
       '<div class="pdsec" style="margin-top:30px;padding-top:16px;border-top:1px solid #232739">Publish targets</div>'+
-      '<div class="pdtiles">'+(tiles||'<div class="pddim">No targets yet. Add one, or publish a notebook (☰ → ☁ Publish…).</div>')+'</div>'+
-      '<div class="pdrow" style="margin-top:16px;gap:8px"><button class="pdbtn primary" onclick="pdShowAdd()">+ Add target</button><button class="pdbtn" onclick="pdShowSecrets()">⚙ Secrets</button></div>'+
+      '<div class="pdtiles">'+(tiles||'<div class="pddim">No targets yet. Add one, or publish a notebook ('+_ic('menu')+' → Publish…).</div>')+'</div>'+
+      '<div class="pdrow" style="margin-top:16px;gap:8px"><button class="pdbtn primary" onclick="pdShowAdd()">+ Add target</button><button class="pdbtn" onclick="pdShowSecrets()">'+_ic('key')+'Secrets</button></div>'+
       '<div id="pdextra" style="margin-top:8px"></div>';
   }
   function pdOpen(n){_pdSel=n;_pdSite=null;_pdPane=null;_pdDocs=null;pdRender();} window.pdOpen=pdOpen;
@@ -1407,7 +1423,7 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
       var nd=docs.length, fpGlance=s.hasHome?('Front page: '+esc(s.homeTitle||'home')):'No front page yet';
       docMgmt='<div class="pdsec">Documents</div>'+
         '<div class="pdtile" style="cursor:pointer" onclick="pdSiteDocs(\''+esc(s.name)+'\')" title="Open the document manager">'+
-          '<div class="pdrow"><span class="pl">📄 '+nd+' document'+(nd===1?'':'s')+'</span>'+
+          '<div class="pdrow"><span class="pl">'+_ic('file')+' '+nd+' document'+(nd===1?'':'s')+'</span>'+
             '<span style="margin-left:auto;color:#6a7090">manage ›</span></div>'+
           '<div class="pddim" style="margin-top:4px">'+fpGlance+' · list, reorder, sections, add &amp; remove</div></div>';
     }
@@ -1547,7 +1563,7 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
     }).join('');
     document.getElementById('pdsyncrows').innerHTML=rows;
     if(bad===0)_syncBanner('ok','✓ <b>Deployed “'+esc(site)+'” to '+res.length+' destination'+(res.length===1?'':'s')+'.</b> Every target is checked in and live.');
-    else _syncBanner('err','⚠ <b>Finished with '+bad+' issue'+(bad===1?'':'s')+'</b> — '+(res.length-bad)+' of '+res.length+' deployed. See the failed target'+(bad===1?'':'s')+' below.');
+    else _syncBanner('err',_ic('alert')+' <b>Finished with '+bad+' issue'+(bad===1?'':'s')+'</b> — '+(res.length-bad)+' of '+res.length+' deployed. See the failed target'+(bad===1?'':'s')+' below.');
     _syncRunning(false);
   }
   // ── Add a notebook to a site without opening it first ──────────────────────────────────────────
@@ -1609,7 +1625,7 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
     var s=pdSiteByName(name); if(!s)return;
     if(!(s.targets||[]).length){alertDark('“'+name+'” has no destinations yet — edit it and pick some.');return;}
     if(!(s.docs||[]).length && !s.hasHome){
-      alertDark('“'+name+'” has no content yet — nothing to deploy.\n\nOpen a notebook and publish it into this site first (☰ → ☁ Publish… → choose “'+name+'”). Then Sync pushes that build to every destination.');
+      alertDark('“'+name+'” has no content yet — nothing to deploy.\n\nOpen a notebook and publish it into this site first (☰ → Publish… → choose “'+name+'”). Then Sync pushes that build to every destination.');
       return;
     }
     _syncPlanName=name;
@@ -1659,19 +1675,19 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
     var html='<div class="pddim" style="padding:0 10px 9px;line-height:1.55">Sync <b style="color:#cdd3e6">copies the staged build</b> to the destinations — it doesn’t rebuild. To ship newer source, <b style="color:#cdd3e6">Stage</b> the site first (open the notebook, then Stage).</div>';
     html+='<div class="pdsyncsec">✓ Up to date — will be copied ('+ship.length+')</div>'+
       (ship.map(function(m){return row(m,'✓');}).join('')||'<div class="pddim" style="padding:2px 10px">none</div>');
-    if(stale.length) html+='<div class="pdsyncsec" style="margin-top:8px;color:#e0a33a">⚠ Staged copy is out of date ('+stale.length+') — its source changed; open &amp; re-Stage to ship the latest</div>'+
-      stale.map(function(m){return row(m,'⚠');}).join('');
-    if(unb.length) html+='<div class="pdsyncsec" style="margin-top:8px;color:#e0a33a">⚠ Not staged — will be skipped ('+unb.length+')</div>'+
-      unb.map(function(m){return row(m,'⚠');}).join('');
+    if(stale.length) html+='<div class="pdsyncsec" style="margin-top:8px;color:#e0a33a">'+_ic('alert')+' Staged copy is out of date ('+stale.length+') — its source changed; open &amp; re-Stage to ship the latest</div>'+
+      stale.map(function(m){return row(m,_ic('alert'));}).join('');
+    if(unb.length) html+='<div class="pdsyncsec" style="margin-top:8px;color:#e0a33a">'+_ic('alert')+' Not staged — will be skipped ('+unb.length+')</div>'+
+      unb.map(function(m){return row(m,_ic('alert'));}).join('');
     // Destinations, with kind + live URL, and where the staged copy lives on disk.
     var dests=targets.map(function(n){var t=pdTargetByName(n)||{kind:'',config:{}};var u=(typeof _pubSiteUrl==='function')?_pubSiteUrl(t):'';
       return '<div class="pdrow pdsub2" style="padding:2px 10px"><span class="pl">'+esc(n)+'</span>'+(t.kind?'<span class="pdchip">'+esc(t.kind)+'</span>':'')+
         (u?'<a class="pdlink" style="margin-left:auto" href="'+esc(u)+'" target="_blank" rel="noopener">'+esc(u)+' ↗</a>':'<span class="pddim" style="margin-left:auto">no public URL</span>')+'</div>';
     }).join('')||'<div class="pddim" style="padding:2px 10px">no destinations — add one to deploy</div>';
-    html+='<div class="pdsyncsec" style="margin-top:8px">☁ Copy the staged site to</div>'+dests;
+    html+='<div class="pdsyncsec" style="margin-top:8px">'+_ic('cloud-upload')+' Copy the staged site to</div>'+dests;
     if(p&&p.buildDir) html+='<div class="pddim" style="padding:6px 10px 0;font-size:.72rem">Staged copy: <span style="font-family:ui-monospace,Menlo,monospace;color:#8a90a8">'+esc(p.buildDir)+'</span></div>';
     document.getElementById('pdsyncrows').innerHTML=html;
-    _syncBanner('', stale.length?('⚠ '+stale.length+' staged doc'+(stale.length===1?'':'s')+' out of date — Sync copies as-is, or Stage first to refresh.'):'Review the plan, then ▶ Sync now — nothing deploys until you do.');
+    _syncBanner('', stale.length?(_ic('alert')+' '+stale.length+' staged doc'+(stale.length===1?'':'s')+' out of date — Sync copies as-is, or Stage first to refresh.'):'Review the plan, then ▶ Sync now — nothing deploys until you do.');
     _syncRunning(false);
     var done=document.getElementById('pdsyncdone'); done.disabled=false; done.textContent='Cancel';
     var go=document.getElementById('pdsyncgo'); go.style.display=''; go.disabled=(targets.length===0);
@@ -1735,7 +1751,7 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
     // docs/order from the site itself (Sites → edit), not per-target.
     var slist=pdSitesForTarget(t.name), live=pdTargetLive(t);
     var list=slist.length?slist.map(function(s){var nd=(s.docs||[]).length;
-      return '<div class="pdrow pdsub2"><span>🌐 '+esc(s.name)+'</span>'+
+      return '<div class="pdrow pdsub2"><span>'+_ic('globe')+' '+esc(s.name)+'</span>'+
         '<span class="pddim" style="margin-left:6px">'+nd+' doc'+(nd===1?'':'s')+'</span>'+
         '<a class="pdlink" style="margin-left:auto;font-size:.78rem" onclick="pdBack();pdEditSite(\''+esc(s.name)+'\')" title="open this site\'s editor (back on the Publishing page)">edit site ›</a></div>';
     }).join(''):'<div class="pddim">No sites deploy here yet — add this target to a site (Sites → edit → Deploy to).</div>';
@@ -2013,7 +2029,7 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
   var _arrBg=document.getElementById('pdarrangebg');
   _arrBg.addEventListener('mousedown',function(e){if(e.target===_arrBg)closeArrange();});
   document.getElementById('pubdashbtn').onclick=openPubDash;
-  // Opened from a notebook's "🗂 Publishing manager…" (new tab → /#publishing): auto-open the manager.
+  // Opened from a notebook's "Publishing manager…" menu item (new tab → /#publishing): auto-open the manager.
   if(location.hash==='#publishing'){ try{history.replaceState(null,'',location.pathname);}catch(e){} openPubDash(); }
   pubdashBg.addEventListener('mousedown',function(e){if(e.target===pubdashBg)closePubDash();});
   document.addEventListener('keydown',function(e){if(e.key!=='Escape')return;

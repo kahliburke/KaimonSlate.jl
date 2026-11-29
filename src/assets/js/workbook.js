@@ -144,7 +144,7 @@
     b.type = 'button';
     b.title = 'Scratchpad — try something without touching the document (⌘⇧S)';
     b.setAttribute('aria-label', 'Scratchpad');
-    b.textContent = '🧪';
+    b.innerHTML = _ic('flask');
     b.addEventListener('click', openScratch);
     document.body.appendChild(b);
   }

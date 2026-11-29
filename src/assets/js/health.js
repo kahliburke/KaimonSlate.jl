@@ -28,16 +28,16 @@ let timer = null, inflight = false;
 
 // Per-alert presentation: icon + label read at a glance. Keys match the server's alert `kind`s; the
 // severity comes with each alert (the same kind can be a warning or critical), an unknown kind
-// degrading to a neutral dot.
+// degrading to a neutral warning icon. `icon` names a sprite symbol (js/icons.js).
 const KIND = {
-  'memory-low':      { icon: '🧠', label: 'memory low' },
-  'memory-pressure': { icon: '🧠', label: 'memory pressure' },
-  'busy-idle':       { icon: '🔥', label: 'busy, nothing running' },
-  'no-activity':     { icon: '⏳', label: 'no activity' },
-  'gc-thrash':       { icon: '♻', label: 'gc thrash' },
-  'gpu-memory':      { icon: '▦', label: 'gpu memory' },
-  'gpu-throttle':    { icon: '▦', label: 'gpu held back' },
-  'unreachable':     { icon: '📡', label: 'unreachable' },
+  'memory-low':      { icon: 'cpu', label: 'memory low' },
+  'memory-pressure': { icon: 'cpu', label: 'memory pressure' },
+  'busy-idle':       { icon: 'flame', label: 'busy, nothing running' },
+  'no-activity':     { icon: 'hourglass', label: 'no activity' },
+  'gc-thrash':       { icon: 'refresh', label: 'gc thrash' },
+  'gpu-memory':      { icon: 'blocks', label: 'gpu memory' },
+  'gpu-throttle':    { icon: 'blocks', label: 'gpu held back' },
+  'unreachable':     { icon: 'radio', label: 'unreachable' },
 };
 const fmtAge = (s) => (s = +s || 0, s < 60 ? Math.round(s) + 's' : Math.round(s / 60) + 'm');
 const jumpTo = (id) => { try { window.selectCell && window.selectCell(id, true); } catch (_) {} };
@@ -108,7 +108,7 @@ effect(() => {
   if (alerting) {                                        // a watchdog alert wins the badge; ↻ if also stale
     const sev = h.status === 'critical' ? 'crit' : h.status === 'warning' ? 'warn' : 'info';
     b.className = 'healthbadge ' + sev;
-    b.textContent = (sev === 'crit' ? '⛔' : sev === 'warn' ? '⚠' : 'ⓘ') + ' ' + a.length + (h.src_stale ? ' ↻' : '');
+    b.innerHTML = window._ic(sev === 'crit' ? 'ban' : sev === 'warn' ? 'alert' : 'info') + ' ' + a.length + (h.src_stale ? ' ↻' : '');
   } else {                                               // only "server source changed" — a passive info nudge
     b.className = 'healthbadge info';
     // The arrow always shows; the topbar drops the qualifier (hb-detail) then the verb (hb-key) as it
@@ -120,7 +120,7 @@ effect(() => {
 
 // ── panel (reactive component) ────────────────────────────────────────────────────────────────
 function AlertRow({ al }) {
-  const k = { sev: al.sev || 'warn', ...(KIND[al.kind] || { icon: '•', label: al.kind }) };
+  const k = { sev: al.sev || 'warn', ...(KIND[al.kind] || { icon: 'alert', label: al.kind }) };
   const isCell = al.scope === 'cell';
   const target = isCell ? ('cell ' + al.target) : (al.target + ' kernel');
   // A GPU held back by heat or a power brake is the hardware's doing: a restart would not change it.
@@ -130,7 +130,7 @@ function AlertRow({ al }) {
     : html`<button class="hpact danger" onClick=${(e) => { e.stopPropagation(); restartWorker(al.target); }}>Restart ${al.target === 'local' ? 'worker' : al.target}</button>`;
   return html`<div class="hprow ${k.sev}" data-cid=${isCell ? al.target : null}
                    onClick=${isCell ? () => jumpTo(al.target) : null}>
-    <span class="hpico">${k.icon}</span>
+    <span class="hpico"><svg class="ic"><use href=${'#i-' + k.icon}/></svg></span>
     <span class="hpmain"><b>${k.label}</b> · ${target}<span class="hpdetail">${al.detail} · ${fmtAge(al.age)}</span></span>
     ${act}</div>`;
 }
