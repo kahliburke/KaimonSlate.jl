@@ -582,3 +582,72 @@ end
 "Send `bytes`, an image (`type`) of notebook `nb`'s latest figure, to its knowledge base for its card."
 collab_push_shot(nb, bytes::AbstractVector{UInt8}, type::AbstractString) =
     _room_kb_post(nb, "/collab/shot?document=" * HTTP.escapeuri(_ensure_docid!(nb)), bytes, type)
+
+# ── This hub's knowledge bases ───────────────────────────────────────────────────────────────────
+# The knowledge bases this hub's person belongs to, kept with the hub's settings (slate.json, by the
+# hook KaimonSlate installs) so no notebook has to name one. Each is signed in to by OAuth, as a
+# bibliography's site is (bib_remote.jl), and its tokens stay with the hub's secrets. Optional: with
+# none, writing together is set up from a notebook's panel as before.
+
+"Reading and saving the list: `(; get, set)`, installed from slate.json; `nothing` keeps it in memory."
+const _KBS_PERSIST = Ref{Any}(nothing)
+const _KBS_MEM = String[]
+const _KBS_LOCK = ReentrantLock()
+
+"The knowledge bases this hub's person has added, by address (scheme and host), in the order added."
+knowledge_bases() = lock(_KBS_LOCK) do
+    h = _KBS_PERSIST[]
+    String[String(x) for x in (h === nothing ? _KBS_MEM : h.get())]
+end
+
+function _kbs_save!(list::Vector{String})
+    lock(_KBS_LOCK) do
+        h = _KBS_PERSIST[]
+        h === nothing ? (empty!(_KBS_MEM); append!(_KBS_MEM, list)) : h.set(list)
+    end
+    return list
+end
+
+"Add knowledge base `url` (any address on its site; its scheme and host are kept). Returns the list."
+function kb_add!(url::AbstractString)
+    origin = _bib_origin(String(strip(url)))
+    isempty(origin) && error("A knowledge base's address starts with http:// or https://")
+    list = knowledge_bases()
+    origin in list || push!(list, origin)
+    return _kbs_save!(list)
+end
+
+"Take knowledge base `url` off the list, and forget the hub's sign-in there. Returns the list."
+function kb_remove!(url::AbstractString)
+    origin = _bib_origin(String(strip(url)))
+    _bib_oauth_save!(origin, nothing)
+    publish_secret_set!(bib_token_ref(origin), "")
+    return _kbs_save!(filter(!=(origin), knowledge_bases()))
+end
+
+"""
+    kbs_status() -> Vector{Dict}
+
+Each of this hub's knowledge bases as its person stands there: its `url`, whether the hub is
+`signed_in`, and, when it is, the `name` the knowledge base knows them by (or why it did not say).
+"""
+function kbs_status()
+    out = Dict{String,Any}[]
+    for origin in knowledge_bases()
+        token = try bib_access_token(origin) catch; "" end
+        d = Dict{String,Any}("url" => origin, "signed_in" => !isempty(token), "name" => "", "error" => "")
+        if !isempty(token)
+            r = try _BIB_GET[](origin * "/api/me", ["Accept" => "application/json", "Authorization" => "Bearer " * token]) catch e; e end
+            if r isa HTTP.Response && r.status == 200
+                me = try JSON.parse(String(r.body)) catch; Dict() end
+                d["name"] = String(string(get(me, "name", "")))
+            elseif r isa HTTP.Response && r.status == 401
+                d["signed_in"] = false                                    # the site no longer takes it
+            else
+                d["error"] = r isa HTTP.Response ? "it answered $(r.status)" : "it did not answer"
+            end
+        end
+        push!(out, d)
+    end
+    return out
+end

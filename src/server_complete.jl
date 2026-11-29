@@ -2938,6 +2938,22 @@ function _make_router(h::Hub)
         end
         _json(Dict("to" => to))
     end))
+    # This hub's knowledge bases (collab.jl): the list, adding and taking one off, and signing in.
+    HTTP.register!(router, "GET", "/api/kbs", _ -> _json(Dict("kbs" => kbs_status())))
+    HTTP.register!(router, "POST", "/api/kbs", req -> begin
+        b = _body(req)
+        _collab_json(() -> (haskey(b, "add") ? kb_add!(String(b["add"])) :
+                            haskey(b, "remove") ? kb_remove!(String(b["remove"])) : error("add or remove a knowledge base");
+                            Dict("kbs" => kbs_status())))
+    end)
+    HTTP.register!(router, "POST", "/api/kbs/signin", req -> begin
+        kb = _bib_origin(String(strip(get(_body(req), "kb", ""))))
+        callback = "http://" * HTTP.header(req, "Host", "127.0.0.1") * "/bib/signin/callback"
+        to = try bib_signin_start(kb, callback; scope = COLLAB_SCOPE) catch e
+            return HTTP.Response(400, ["Content-Type" => "application/json"], JSON.json(Dict("error" => sprint(showerror, e))))
+        end
+        _json(Dict("to" => to))
+    end)
     HTTP.register!(router, "GET", "/bib/signin/callback", req -> begin
         q = HTTP.queryparams(HTTP.URI(req.target))
         title, text = if haskey(q, "error")
@@ -2945,7 +2961,7 @@ function _make_router(h::Hub)
         else
             try
                 url = bib_signin_finish(get(q, "state", ""), get(q, "code", ""))
-                "Signed in", "The notebook cites $(_bib_origin(url)) now. You can close this tab."
+                "Signed in", "This hub is signed in to $(_bib_origin(url)) now. You can close this tab."
             catch e
                 "Not signed in", sprint(showerror, e)
             end

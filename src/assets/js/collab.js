@@ -118,6 +118,7 @@
 .cw-ask-toast .cw-diff .add{color:var(--green,#56d364)} .cw-ask-toast .cw-diff .del{color:var(--red,#e57575)}
 .cw-ask-toast .cw-row{display:flex;gap:6px;justify-content:flex-end;padding:2px 4px}
 .cw-err{color:var(--red,#e57575)!important}
+#setkbs{flex-direction:column;align-items:stretch;gap:6px}#setkbs .kbrow{display:flex;align-items:center;gap:10px}#setkbs .kburl{flex:1;overflow-wrap:anywhere}#setkbs .kbadd{display:flex;gap:8px}#setkbs .kbadd input{flex:1}#setkbs .kbmsg:empty{display:none}
 .md[data-collab-preview]{outline:1px dashed color-mix(in srgb,var(--gold,#ffd700) 60%,transparent);outline-offset:4px}`;
   document.head.appendChild(style);
 
@@ -1337,4 +1338,57 @@
     const go = () => (loaded() ? join(r) : setTimeout(go, 300));
     go();
   })();
+})();
+
+// ── This hub's knowledge bases (Settings) ─────────────────────────────────────────────────────────
+// The knowledge bases its person belongs to, kept with the hub (collab.jl): each with whether the hub
+// is signed in there and as whom, signing in (in a new tab, by the site's own page), and taking one
+// off, which signs out there too.
+(() => {
+  const esc = s => window.slateEscHtml(s == null ? '' : String(s));
+  const call = async (method, path, body) => {
+    const r = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    return r.json();
+  };
+  window.slateKbs = () => call('GET', '/api/kbs').then(r => (r && r.kbs) || []);
+  window.slateKbsSettings = async (el) => {
+    if (!el) return;
+    const list = el.querySelector('.kblist'), note = el.querySelector('.kbmsg'), input = el.querySelector('[data-kbadd]');
+    const draw = (kbs, msg) => {
+      list.innerHTML = kbs.map(k => `<div class="kbrow"><span class="kburl" title="${esc(k.url)}">${esc(k.url.replace(/^https?:\/\//, ''))}</span>` +
+        (k.signed_in ? `<span class="pubdim">signed in${k.name ? ' as ' + esc(k.name) : ''}</span>`
+                     : `<button class="cw-btn go" data-signin="${esc(k.url)}">Sign in</button>`) +
+        (k.error ? `<span class="pubdim" title="${esc(k.error)}">⚠ it did not answer</span>` : '') +
+        `<button class="cw-btn" data-remove="${esc(k.url)}" title="Take it off, and sign out there">Remove</button></div>`).join('');
+      note.textContent = msg || '';
+      list.querySelectorAll('[data-signin]').forEach(b => b.onclick = async () => {
+        const r = await call('POST', '/api/kbs/signin', { kb: b.dataset.signin });
+        if (r && r.to) { window.open(r.to, '_blank', 'noopener'); watch(); } else draw(kbs, (r && r.error) || 'Could not start signing in');
+      });
+      list.querySelectorAll('[data-remove]').forEach(b => b.onclick = async () => {
+        const r = await call('POST', '/api/kbs', { remove: b.dataset.remove });
+        draw((r && r.kbs) || kbs, r && r.error);
+      });
+    };
+    const add = async () => {
+      const v = input.value.trim(); if (!v) return;
+      const r = await call('POST', '/api/kbs', { add: v });
+      if (r && r.kbs) input.value = '';
+      draw((r && r.kbs) || [], r && r.error);
+    };
+    el.querySelector('[data-add]').onclick = add;
+    input.onkeydown = e => { if (e.key === 'Enter') add(); };
+    // After a sign-in tab is opened: ask again until it is done there, for a few minutes at most.
+    let watching = null;
+    const watch = () => {
+      clearInterval(watching);
+      const t0 = Date.now();
+      watching = setInterval(async () => {
+        if (!document.body.contains(el) || Date.now() - t0 > 300000) return clearInterval(watching);
+        const kbs = await window.slateKbs().catch(() => null);
+        if (kbs) { draw(kbs); if (kbs.every(k => k.signed_in)) clearInterval(watching); }
+      }, 2500);
+    };
+    draw(await window.slateKbs().catch(() => []));
+  };
 })();

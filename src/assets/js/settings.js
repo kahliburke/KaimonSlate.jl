@@ -585,6 +585,7 @@ function openSettings(scope, section) {
   const chkr = document.getElementById('setcheckeron');
   if (chkr) chkr.onchange = () => setAgentRole({ checker_on: chkr.checked });
   loadAgentRoles();
+  window.slateKbsSettings && window.slateKbsSettings(document.getElementById('setkbs'));   // collab.js
   const fmtSel = document.getElementById('setformatter');
   if (fmtSel) {
     api('GET', '/api/formatter').then(r => { if (r && r.default) fmtSel.value = r.default; }).catch(() => {});

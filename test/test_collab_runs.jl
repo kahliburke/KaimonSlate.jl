@@ -573,3 +573,28 @@ end
         NS.stop_hub(hub)
     end
 end
+
+@testset "a hub keeps its person's knowledge bases, and knows who it is signed in as at each" begin
+    get_, persist = NS._BIB_GET[], NS._KBS_PERSIST[]
+    NS._KBS_PERSIST[] = nothing; empty!(NS._KBS_MEM)
+    try
+        @test NS.kb_add!("https://kb.example.org/projects#RF") == ["https://kb.example.org"]   # its site, once
+        @test NS.kb_add!("https://kb.example.org") == ["https://kb.example.org"]
+        NS.kb_add!("https://other.example.org")
+        @test_throws ErrorException NS.kb_add!("kb.example.org")
+        @test [s["signed_in"] for s in NS.kbs_status()] == [false, false]
+
+        NS.publish_secret_set!(NS.bib_token_ref("https://kb.example.org"), "tok")
+        NS._BIB_GET[] = (url, headers) -> url == "https://kb.example.org/api/me" && Dict(headers)["Authorization"] == "Bearer tok" ?
+            NS.HTTP.Response(200, NS.JSON.json(Dict("name" => "Ada"))) : NS.HTTP.Response(401)
+        st = NS.kbs_status()
+        @test st[1]["signed_in"] && st[1]["name"] == "Ada" && !st[2]["signed_in"]
+
+        # Taken off, and signed out there.
+        @test NS.kb_remove!("https://kb.example.org") == ["https://other.example.org"]
+        @test NS.bib_access_token("https://kb.example.org") == ""
+    finally
+        NS._BIB_GET[], NS._KBS_PERSIST[] = get_, persist
+        empty!(NS._KBS_MEM)
+    end
+end

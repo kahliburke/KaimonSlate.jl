@@ -826,6 +826,9 @@ function _load_slate_config!()
     NotebookServer.RUNON_DEFAULT[] = run_location_default()
     ReportEngine._REMOTE_CFG[] = remote_config()   # SSH/connect/tunnel/transfer timing overrides (slate.json "remote")
     NotebookServer._CATALOG_CFG[] = catalog_config()  # extension-catalog url/registry overrides (slate.json "catalog")
+    # The knowledge bases this hub's person belongs to (slate.json "knowledge_bases", see collab.jl).
+    NotebookServer._KBS_PERSIST[] = (; get = () -> (v = get(_slate_config(), "knowledge_bases", Any[]); v isa AbstractVector ? v : Any[]),
+                                       set = list -> (cfg = _slate_config(); cfg["knowledge_bases"] = list; _persist_slate_config!(cfg)))
     # Persist hook for the browser Settings panel's transfer knobs (route in server_complete.jl —
     # NotebookServer has no JSON-config ownership, same pattern as _RUNON_PERSIST).
     NotebookServer._XFER_PERSIST[] = function (chunk_mb, carry_s, confirm_s)
