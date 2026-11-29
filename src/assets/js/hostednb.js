@@ -17,7 +17,7 @@
       document.body.classList.add('hosted');
       box.innerHTML = `<h2 class="sect">${esc(r.project ? r.project + "'s notebooks" : 'Notebooks')}</h2>` +
         '<div class="hnnew"><input id="hntitle" type="text" placeholder="A new notebook\'s title" autocomplete="off" spellcheck="false">' +
-        '<button id="hncreate" class="wkbtn go">New notebook</button><span id="hnmsg" class="hnmsg"></span></div><div id="hnlist" class="hnlist"></div>';
+        '<button id="hncreate" class="wkbtn wkbtn-go">New notebook</button><span id="hnmsg" class="hnmsg"></span></div><div id="hnlist" class="hnlist"></div>';
       const go = async () => {
         const t = document.getElementById('hntitle').value.trim();
         if (!t) return;

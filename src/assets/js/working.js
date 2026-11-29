@@ -43,8 +43,8 @@
     const said = { waiting: 'Asked; waiting for an answer…', no: 'Not this time.', gone: 'Nobody answered.', error: 'Could not ask.' }[asks[c.room]];
     const act = c.here ? `<a class="wkbtn" href="/n/${encodeURIComponent(c.here)}">Open</a>`
               : said ? `<span class="wkdim">${esc(said)}</span>`
-              : c.drop_in === 'open' ? `<button class="wkbtn go" data-join="${esc(c.room)}">Join</button>`
-              : c.drop_in === 'ask' ? `<button class="wkbtn go" data-ask="${esc(c.room)}">Ask to join</button>` : '';
+              : c.drop_in === 'open' ? `<button class="wkbtn wkbtn-go" data-join="${esc(c.room)}">Join</button>`
+              : c.drop_in === 'ask' ? `<button class="wkbtn wkbtn-go" data-ask="${esc(c.room)}">Ask to join</button>` : '';
     return `<div class="wkcard"><div class="wkhead"><span class="wktitle">${esc(c.title || c.document)}</span>` +
       `<span class="wkproj" title="${esc(host(kb))}">${esc(c.project)}</span></div>` +
       `<div class="wkwho"><span class="wkdot"></span>${esc(who)}${many ? ` <span class="wkdim">· ${esc(host(kb))}</span>` : ''}</div>` +
