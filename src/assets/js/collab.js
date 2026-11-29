@@ -35,13 +35,13 @@
   background:var(--bg,#0d1120);border:1px solid var(--border,#2a2e40);border-radius:6px}
 #collabpanel .cw-in:focus{outline:none;border-color:var(--accent,#569cd6)}
 #collabpanel .cw-actions{display:flex;gap:8px;justify-content:flex-end}
-:is(#collabpanel,#cw-grantmenu,#setkbs) .cw-btn{padding:5px 14px;font:inherit;color:var(--text,#d4d8e8);background:var(--bg3,#1a1e2e);
+:is(#collabpanel,#cw-grantmenu,#setkbs,#cw-asks) .cw-btn{padding:5px 14px;font:inherit;color:var(--text,#d4d8e8);background:var(--bg3,#1a1e2e);
   border:1px solid var(--border,#2a2e40);border-radius:7px;cursor:pointer}
-:is(#collabpanel,#cw-grantmenu,#setkbs) .cw-btn:hover{border-color:var(--dim,#6a7090)}
-:is(#collabpanel,#cw-grantmenu,#setkbs) .cw-btn.go{color:var(--strong,#fff);border-color:var(--accent,#569cd6);
+:is(#collabpanel,#cw-grantmenu,#setkbs,#cw-asks) .cw-btn:hover{border-color:var(--dim,#6a7090)}
+:is(#collabpanel,#cw-grantmenu,#setkbs,#cw-asks) .cw-btn.go{color:var(--strong,#fff);border-color:var(--accent,#569cd6);
   background:color-mix(in srgb,var(--accent,#569cd6) 22%,transparent)}
-:is(#collabpanel,#cw-grantmenu,#setkbs) .cw-btn.go:hover{background:color-mix(in srgb,var(--accent,#569cd6) 34%,transparent)}
-:is(#collabpanel,#cw-grantmenu,#setkbs) .cw-btn.leave:hover{color:var(--red,#e57575);border-color:var(--red,#e57575)}
+:is(#collabpanel,#cw-grantmenu,#setkbs,#cw-asks) .cw-btn.go:hover{background:color-mix(in srgb,var(--accent,#569cd6) 34%,transparent)}
+:is(#collabpanel,#cw-grantmenu,#setkbs,#cw-asks) .cw-btn.leave:hover{color:var(--red,#e57575);border-color:var(--red,#e57575)}
 #collabpanel .cw-msg{padding:6px 9px;border-left:3px solid var(--accent,#569cd6);border-radius:4px;
   background:color-mix(in srgb,var(--accent,#569cd6) 10%,transparent)}
 #collabpanel .cw-msg.warn{border-left-color:var(--gold,#ffd700);background:color-mix(in srgb,var(--gold,#ffd700) 10%,transparent)}
@@ -646,7 +646,7 @@
       (window.slateKbs ? window.slateKbs() : Promise.resolve([])).catch(() => []),
       S ? Promise.resolve(null) : api('GET', '/api/collab/projects').catch(() => null),
       getJSON('/api/kbs/working'),
-      S || HOSTED ? Promise.resolve(null) : api('GET', '/api/collab/record').catch(() => null)]);
+      HOSTED ? Promise.resolve(null) : api('GET', '/api/collab/record').catch(() => null)]);
     if (!document.body.contains(m)) return;
     const signedIn = kbs.filter(k => k.signed_in);
     const me = signedIn.find(k => k.name);
@@ -666,7 +666,7 @@
           `<label class="cw-mrow">Joined <select data-card="drop_in">${[['', 'as its people choose'], ['no', 'no'], ['ask', 'ask first'], ['open', 'open']]
             .map(([v, l]) => `<option value="${v}"${(c.drop_in || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`) +
         '<div class="cw-mrow"><button class="cw-btn" data-room>Room details…</button><button class="cw-btn leave" data-leave>Leave the room</button></div>';
-    } else if (rec && rec.kb && rec.project) {
+    } else if (!S && rec && rec.kb && rec.project) {
       // Its file says which room it was shared into: that one first.
       const ok = kbs.some(k => k.url === rec.kb && k.signed_in);
       h += `<div class="cw-mrow">Shared with <b>${esc(rec.project)}</b><small>on ${esc(host(rec.kb))}</small></div>` +
@@ -686,6 +686,8 @@
       m._opts = opts;
     }
     if (S && !HOSTED) {
+      h += `<label class="cw-mrow" title="Code others in this room write is not held for you: it waits for a run like your own edits. For this notebook, on this computer; turn it off to be asked again.">` +
+           `<input type="checkbox" data-trust${rec && rec.trust ? ' checked' : ''}>Run code from this room like my own</label>`;
       h += '<div data-who></div>';
     }
     // Nothing to offer: no project to share it with yet, or no knowledge base signed in to.
@@ -708,6 +710,11 @@
     m.querySelectorAll('[data-card]').forEach(x => x.onchange = () => setCard(x.dataset.card, x.value));
     const room = m.querySelector('[data-room]'); if (room) room.onclick = () => { closeMenu(); ui.open(); };
     const lv = m.querySelector('[data-leave]'); if (lv) lv.onclick = () => { closeMenu(); leave(); };
+    const tr = m.querySelector('[data-trust]');
+    if (tr) tr.onchange = async () => {
+      const r = await api('POST', '/api/collab/trust', { on: tr.checked }).catch(() => null);
+      if (!r) tr.checked = !tr.checked;
+    };
     const rj = m.querySelector('[data-recjoin]'); if (rj) rj.onclick = () => { closeMenu(); join({ kb: m._rec.kb, project: m._rec.project, mode: 'auto' }); };
     const hj = m.querySelector('[data-hjoin]'); if (hj) hj.onclick = () => { closeMenu(); join({ mode: 'auto' }); };
     // Who it is shared with: everyone in the project, or chosen people of it.
@@ -778,7 +785,9 @@
     t.innerHTML = '<div class="cw-ask-top">⏸ <span>OK to run cells from the shared notebook?</span>' +
       '<button class="cw-go" data-x title="Put away until more arrive">✕</button></div>' +
       `<div class="cw-mh cw-held-n">${esc(text)}</div>` +
-      '<div class="cw-row"><button class="cw-btn" data-show>Show me</button><button class="cw-btn go" data-all>Run them all</button></div>';
+      '<div class="cw-row"><button class="cw-btn" data-show>Show me</button>' +
+      '<button class="cw-btn" data-always title="Run code from this room like your own from now on, for this notebook: change it in the menu under your initials">Always for this notebook</button>' +
+      '<button class="cw-btn go" data-all>Run them all</button></div>';
     t.onmousedown = e => e.preventDefault();
     t.querySelector('[data-x]').onclick = () => { heldSeen = heldCells().length; t.remove(); };
     t.querySelector('[data-show]').onclick = () => {
@@ -787,6 +796,11 @@
       heldAt = (heldAt + 1) % ids.length;
       const el = document.getElementById('cell-' + ids[heldAt]);
       if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    };
+    t.querySelector('[data-always]').onclick = async () => {
+      t.remove();
+      const st = await api('POST', '/api/collab/trust', { on: true }).catch(() => null);
+      if (!st && window.toast) window.toast('Could not change it', 4000, 'error');
     };
     t.querySelector('[data-all]').onclick = async () => {
       t.remove();

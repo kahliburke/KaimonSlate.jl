@@ -2933,6 +2933,8 @@ function _make_router(h::Hub)
     end))
     HTTP.register!(router, "POST", "/api/{id}/collab/leave", req -> _withnb(h, req, nb -> (collab_hub_leave!(nb); collab_left!(nb); _json(Dict("ok" => true)))))
     HTTP.register!(router, "GET", "/api/{id}/collab/record", req -> _withnb(h, req, nb -> _json(collab_record(nb))))
+    HTTP.register!(router, "POST", "/api/{id}/collab/trust", req -> _withnb(h, req, nb ->
+        _json(Dict("trust" => collab_trust!(nb, get(_body(req), "on", false) === true)))))
     # A hosted hub's knowledge base, saying whose access to its project ended (collab.jl).
     HTTP.register!(router, "POST", "/api/collab/access-ended", collab_access_ended)
     HTTP.register!(router, "POST", "/api/{id}/collab/signin", req -> _withnb(h, req, nb -> begin

@@ -429,6 +429,7 @@ function collab_apply!(nb, ops)
             end
             _persist!(nb; label = "from the room")
         end
+        collab_trusts(nb) && empty!(held)          # its person runs the room's code like their own
         if !isempty(held)
             hold_cells!(nb, held)
             # Shown held at once, not only once a run reaches them.
@@ -595,10 +596,14 @@ The room notebook `nb` was shared into, as its file says (`kb`, `project`; empty
 whether this hub's person keeps it shared (`joined`).
 """
 function collab_record(nb)
-    side = SlateHistory.read_side(nbdoc(nb), "collab")
+    side = _collab_side(nb)
     return Dict{String,Any}("kb" => String(get(nb.report.meta, "collab_kb", "")), "project" => String(get(nb.report.meta, "collab_project", "")),
-                            "joined" => side isa AbstractDict && get(side, "joined", false) === true)
+                            "joined" => get(side, "joined", false) === true, "trust" => get(side, "trust", false) === true)
 end
+
+# What this hub keeps of notebook `nb`'s room for its person, beside the notebook: `joined`, `trust`.
+_collab_side(nb) = (d = SlateHistory.read_side(nbdoc(nb), "collab"); d isa AbstractDict ? Dict{String,Any}(d) : Dict{String,Any}())
+_collab_side!(nb; kw...) = SlateHistory.write_side!(nbdoc(nb), "collab", merge(_collab_side(nb), Dict{String,Any}(String(k) => v for (k, v) in kw)))
 
 "Notebook `nb` was shared into `project`'s room at knowledge base `kb` from this hub: its file says so, and its person keeps it shared."
 function collab_shared!(nb, kb::AbstractString, project::AbstractString)
@@ -608,12 +613,28 @@ function collab_shared!(nb, kb::AbstractString, project::AbstractString)
             _persist!(nb; label = "shared with $project")
         end
     end
-    SlateHistory.write_side!(nbdoc(nb), "collab", Dict("joined" => true))
+    _collab_side!(nb; joined = true)
     return nothing
 end
 
 "This hub's person left notebook `nb`'s room: it no longer goes back in when opened. Its file still says which room it is."
-collab_left!(nb) = (SlateHistory.write_side!(nbdoc(nb), "collab", Dict("joined" => false)); nothing)
+collab_left!(nb) = (_collab_side!(nb; joined = false); nothing)
+
+"""
+    collab_trusts(nb) -> Bool
+    collab_trust!(nb, on) -> Bool
+
+Whether this hub's person runs code others in notebook `nb`'s room write like their own: not held
+(see [`held_cells`](@ref)), but waiting for a run as an edit of theirs would. Kept on this hub, for this
+notebook alone. Turned on, what is held now is let go and run (as *Run them all*); turned off, the
+room's changes are held again from then on.
+"""
+collab_trusts(nb) = get(_collab_side(nb), "trust", false) === true
+function collab_trust!(nb, on::Bool)
+    _collab_side!(nb; trust = on)
+    on && collab_run_held!(nb)
+    return on
+end
 
 """
     collab_members(nb) -> Dict

@@ -634,13 +634,13 @@ end
     rep = RE.parse_report(read(p, String))
     nb = NS.LiveNotebook("shared", p, rep, RE.InProcessKernel(), 1, String[], String[], ReentrantLock(),
                          Channel{String}[], ReentrantLock(), "", false, Dict{String,String}())
-    @test NS.collab_record(nb) == Dict("kb" => "", "project" => "", "joined" => false)
+    @test NS.collab_record(nb) == Dict("kb" => "", "project" => "", "joined" => false, "trust" => false)
     NS.collab_shared!(nb, "https://kb.example.org", "RF")
-    @test NS.collab_record(nb) == Dict("kb" => "https://kb.example.org", "project" => "RF", "joined" => true)
+    @test NS.collab_record(nb) == Dict("kb" => "https://kb.example.org", "project" => "RF", "joined" => true, "trust" => false)
     back = RE.parse_report(read(p, String)).meta                                              # in its file, for a copy's reader
     @test back["collab_kb"] == "https://kb.example.org" && back["collab_project"] == "RF"
     NS.collab_left!(nb)
-    @test NS.collab_record(nb) == Dict("kb" => "https://kb.example.org", "project" => "RF", "joined" => false)
+    @test NS.collab_record(nb) == Dict("kb" => "https://kb.example.org", "project" => "RF", "joined" => false, "trust" => false)
 end
 
 @testset "a hub's front page shows who is working where, and asks to join for its person" begin
@@ -732,4 +732,35 @@ end
         NS._BIB_GET[], NS._KBS_PERSIST[] = get_, persist
         empty!(NS._KBS_MEM)
     end
+end
+
+@testset "code from a room its person trusts is not held, and turning that on runs what was" begin
+    p = joinpath(mktempdir(), "trust.jl"); write(p, "#%% code id=z\nz = 1\n#%% code id=w\nw = z + 1\n")
+    rep = RE.parse_report(read(p, String)); RE.build_dependencies!(rep)
+    nb = NS.LiveNotebook("trust", p, rep, RE.InProcessKernel(), 1, String[], String[], ReentrantLock(),
+                         Channel{String}[], ReentrantLock(), "", false, Dict{String,String}())
+    cell(id) = nb.report.cells[findfirst(c -> c.id == id, nb.report.cells)]
+    NS._eval!(nb; wait_all = true)
+    @test !NS.collab_trusts(nb)
+    NS.collab_apply!(nb, [Dict("op" => "source", "id" => "z", "source" => "z = 2")])
+    @test "z" in NS.held_cells(nb)
+
+    # Turned on: what was held runs, and the room's next change waits for a run like one's own.
+    NS.collab_trust!(nb, true)
+    @test isempty(NS.held_cells(nb)) && NS.collab_record(nb)["trust"]
+    @test timedwait(() -> cell("w").output !== nothing && cell("w").output.value_repr == "3", 30.0) == :ok
+    NS.collab_apply!(nb, [Dict("op" => "source", "id" => "z", "source" => "z = 5")])
+    @test !("z" in NS.held_cells(nb)) && cell("z").state != RE.BLOCKED
+    NS._eval!(nb; wait_all = true)
+    @test cell("w").output.value_repr == "6"
+
+    # Turned off: held again. Joining and leaving keep the choice.
+    NS.collab_trust!(nb, false)
+    NS.collab_shared!(nb, "https://kb.example.org", "RF"); NS.collab_left!(nb)
+    @test !NS.collab_trusts(nb)
+    NS.collab_trust!(nb, true); NS.collab_left!(nb)
+    @test NS.collab_trusts(nb)
+    NS.collab_trust!(nb, false)
+    NS.collab_apply!(nb, [Dict("op" => "source", "id" => "z", "source" => "z = 7")])
+    @test "z" in NS.held_cells(nb)
 end
