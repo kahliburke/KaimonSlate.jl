@@ -1245,8 +1245,9 @@ end
 # caller's (already-decoded) args. Dispatched off the page WebSocket over the gate's REQ/REP, so it
 # rides the interactive path and stays responsive even while a compute batch runs. Returns
 # `(; ok, value)` (the hub JSON-encodes `value` for the socket) or `(; ok=false, error)` — a missing
-# channel or a throwing handler is a clean error, never a hang.
-function __slate_call(channel::String, args; call_id::String = "")
+# channel or a throwing handler is a clean error, never a hang. `caller` is the person whose page
+# called and `people` who is in the notebook, as the hub knows them (`slate_caller`, `slate_people`).
+function __slate_call(channel::String, args; call_id::String = "", caller = nothing, people = nothing)
     # A 2-arg handler `(args, progress) -> …` gets a `progress` closure: it streams a frame on the reserved
     # `__slate_call_progress` emit channel carrying THIS call's id, which the browser routes to the call's
     # onProgress (no user-visible token). Reuses the slate_emit transport (publish → poller → WS).
@@ -1255,7 +1256,7 @@ function __slate_call(channel::String, args; call_id::String = "")
             KaimonGate._publish_stream("slate_emit", "__slate_call_progress\x1f" *
                 Base64.base64encode(Serialization.serialize, (id = call_id, data = p)))
         catch; end; nothing))
-    r = _call_slate_handler(_NS[], channel, args, progress)   # a browser call is main-side: no region
+    r = _call_slate_handler(_NS[], channel, args, progress; caller, people)   # a browser call is main-side: no region
     return r.ok ? (; ok = true, value = r.value) : (; ok = false, error = r.error)
 end
 

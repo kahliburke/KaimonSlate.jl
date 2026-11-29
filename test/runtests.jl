@@ -93,6 +93,7 @@ module WscallBinary; include("test_wscall_binary.jl"); end
 module FramePoolT; include("test_framepool.jl"); end
 module EmitChannelT; include("test_emitchannel.jl"); end
 module WsOrder;   include("test_ws_order.jl");   end
+module People;    include("test_people.jl");     end
 module BindObs;   include("test_bind_observable.jl"); end
 module RecordDisplay; include("test_record_display.jl"); end
 module MatrixDisplay; include("test_matrix_display.jl"); end
@@ -107,7 +108,7 @@ const _TESTMODS = (Defname, Prepare, Demux, Termcook, SharedInc, Parsched, Memos
                    Engine, Eval, Deps, Edits, Envprep, ForkRebuild, Gateauth, PeerOwnerT, SshTransportT, Tools, Registry, Toolcell, Web,
                    Bind, ReactiveState, Render, LiveOutput, Tables, Trace, Complete, RunRecord, History, SlateApi,
                    Agentops, CollabRuns, Repro, Slides, Recording, Debugger, Profiler, Specialist, Findings, ToolDocs, AppRender,
-                   Frontmatter, Export, DocBundle, Bootfail, Publishing, App, AppMode, Workbook, Extensions, CatalogT, AssetsSyntax, Files, Config, WscallBinary, FramePoolT, EmitChannelT, WsOrder, BindObs, RecordDisplay, MatrixDisplay, Confine)
+                   Frontmatter, Export, DocBundle, Bootfail, Publishing, App, AppMode, Workbook, Extensions, CatalogT, AssetsSyntax, Files, Config, WscallBinary, FramePoolT, EmitChannelT, WsOrder, People, BindObs, RecordDisplay, MatrixDisplay, Confine)
 
 # ARGS carries the optional ReTest pattern (forwarded by run_tests / Pkg.test); empty → run all.
 # ReTest matches a plain String LITERALLY (regex metacharacters escaped), so "deps|eval" would match

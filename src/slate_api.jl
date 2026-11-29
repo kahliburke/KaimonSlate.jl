@@ -1026,7 +1026,7 @@ See also `save_asset`, `FileUpload`."""),
     SlateApiEntry("slate_emit", "Live stream",
         "PUSH a value to browser JS on a channel — no recompute, no output swap (Julia → JS).",
         ["stream", "push", "live", "javascript", "low latency", "custom renderer"],
-        "slate_emit(channel::AbstractString, value)",
+        "slate_emit(channel::AbstractString, value; to = nothing)",
         """Push any JSON-serializable Julia VALUE (Dict / NamedTuple / Vector / number / String) to a
         browser-side handler on `channel`, with NO cell recompute and NO output swap — the low-latency
         path for a custom JS renderer or web-cell fragment that owns its cell's output. Pass the value
@@ -1034,7 +1034,36 @@ See also `save_asset`, `FileUpload`."""),
         double-encodes: the browser would receive a quoted string, not an object). In the browser a
         handler registers `slateOnStream(channel, data => …)` and receives the parsed value.
         Region-transparent (works when the cell runs on a remote worker).
-        `slate_emit("mypanel", (node = "x", phase = "forward"))`."""),
+        `slate_emit("mypanel", (node = "x", phase = "forward"))`.
+
+        `to` sends it to ONE person's pages only — a person from `slate_people()` or `slate_caller()`,
+        or their `id` — for what others in the notebook must not see (a player's own cards):
+        `slate_emit("hand", cards; to = p)`. Not yet for a binary value."""),
+
+    SlateApiEntry("slate_caller", "Live stream",
+        "WHO called the `slate_on` handler running now — the person whose page made the call.",
+        ["who", "person", "user", "identity", "caller", "multiplayer", "several people", "per person", "private"],
+        "slate_caller() -> (; id, name) | nothing",
+        """Inside a `slate_on` handler: the person whose page called it, as `(; id, name)`. On a hub a
+        knowledge base hosts, the account it signed in; on a hub of your own, its user
+        (`id = "local"`). The page cannot choose it. `nothing` outside a handler (in a cell).
+        ```julia
+        slate_on("sit", a -> sit!(table, a.seat, slate_caller()))
+        ```
+        Pairs with `slate_emit(…; to = slate_caller())` to answer one person, and `slate_people()`.
+        To try several people on one machine, start the hub with `KAIMONSLATE_DEV_PEOPLE=1` and open
+        the notebook as `…/n/<notebook>?as=Ada` and `?as=Bea` (never on a hosted hub)."""),
+
+    SlateApiEntry("slate_people", "Live stream",
+        "WHO is in the notebook now — the people with a page of it open.",
+        ["who", "people", "presence", "present", "here", "viewers", "multiplayer", "several people", "join", "leave"],
+        "slate_people() -> Vector{(; id, name)}",
+        """The people with a page of this notebook open, each once, in the order they came. The notebook
+        also hears when someone comes or goes: the hub calls `slate_on("slate:people", a -> …)` with
+        `a.people`. Send each their own view with `slate_emit(…; to = p)`:
+        ```julia
+        slate_on("slate:people", a -> foreach(p -> slate_emit("view", view_for(p); to = p), a.people))
+        ```"""),
 
     SlateApiEntry("slate_on", "Live stream",
         "Answer CALLS from browser JS — register a handler that `window.slateCall` invokes (JS → Julia).",

@@ -8,7 +8,11 @@
 // still carries the idempotent cell patches. NB_ID + the ws(s):// scheme mirror core.js's _apipath.
 (function () {
   const NB_ID = decodeURIComponent((location.pathname.match(/^\/n\/([^\/]+)/) || ['', ''])[1]);
-  const WS_URL = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/' + NB_ID + '/ws';
+  // `?as=<name>` names the page's person on a hub started with KAIMONSLATE_DEV_PEOPLE=1 (people_hub.jl),
+  // for trying a notebook used by several people on one machine. Any other hub ignores it.
+  const AS = new URLSearchParams(location.search).get('as');
+  const WS_URL = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/' + NB_ID + '/ws' +
+                 (AS ? '?as=' + encodeURIComponent(AS) : '');
   const CALL_TIMEOUT_MS = 35000;          // just above the server's 30s handler timeout — a lost reply won't hang forever
   const RECONNECT_MS = 1000;
   let ws = null, ready = null;            // `ready` resolves when the socket is OPEN; null when there's no live socket

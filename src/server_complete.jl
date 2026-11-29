@@ -494,6 +494,7 @@ end
 include("export_typst.jl")   # export_pdf(nb) — publication-quality PDF via Typst (uses types defined above)
 include("bib_remote.jl")     # a bibliography named by its address: fetched, cached, revalidated
 include("collab.jl")         # writing a notebook together: a ticket to its room at a knowledge base
+include("people_hub.jl")     # who each page is, for `slate_caller`, `slate_people` and `slate_emit(…; to)`
 include("collab_keys.jl")    # whose hub a CURVE key is: the knowledge base vouches
 include("collab_hub.jl")     # the hub in the room: direct channels to the other participants' hubs
 include("collab_peer.jl")    # running a cell on another participant's worker, as its owner allows
@@ -3871,7 +3872,7 @@ end
 # JSON-able reply Dict (`ok`/`value` or `ok=false`/`error`). Never throws — a dead kernel / missing
 # channel / throwing handler all come back as a clean `error` so the browser Promise rejects cleanly.
 function _do_slate_call(nb::LiveNotebook, channel::AbstractString, args, call_id::AbstractString = "";
-                        buffers::Vector{Vector{UInt8}} = Vector{UInt8}[])
+                        buffers::Vector{Vector{UInt8}} = Vector{UInt8}[], caller = nothing)
     args = _plainify(args)   # strip JSON.jl types so ANY worker env can deserialize the request payload
     # A `slateCall` with binary buffers (browser→server binary WS frames, decoded in `_ws_calls`) delivers
     # them to the handler as `args.__slate_buffers::Vector{Vector{UInt8}}` — injected AFTER `_plainify` so
@@ -3894,9 +3895,12 @@ function _do_slate_call(nb::LiveNotebook, channel::AbstractString, args, call_id
     append!(kernels, lock(_REGION_LOCK) do
         Any[k for ((id, _side), k) in _REGION_KERNELS if id == nb.id]
     end)
+    # Who called and who is here go with every call, so a worker that restarted knows them again at once.
+    who = caller === nothing ? nothing : Dict{String,Any}("id" => caller.id, "name" => caller.name)
+    people = people_json(nb)
     lasterr = "no slate_on handler registered for channel '$channel'"
     for k in kernels
-        found, reply = _try_slate_call(nb, k, channel, args, call_id)
+        found, reply = _try_slate_call(nb, k, channel, args, call_id; caller = who, people)
         found && return reply
         lasterr = get(reply, "error", lasterr)
     end
@@ -3906,12 +3910,14 @@ end
 # Attempt the call on ONE kernel. Returns (found, reply): found=true if this kernel owns the channel
 # (the handler returned a value or threw — either way, that's the answer); found=false only for
 # "no handler here" or an infra hiccup, so the caller tries the next kernel.
-function _try_slate_call(nb::LiveNotebook, k, channel::AbstractString, args, call_id::AbstractString = "")
+function _try_slate_call(nb::LiveNotebook, k, channel::AbstractString, args, call_id::AbstractString = "";
+                         caller = nothing, people = nothing)
     _nohandler(e) = occursin("no slate_on handler", e) || occursin("handlers unavailable", e)
     try
         if k isa ReportEngine.GateKernel
             r = ReportEngine._tool(k, "__slate_call",
-                    Dict{String,Any}("channel" => String(channel), "args" => args, "call_id" => String(call_id)); timeout = 30.0)
+                    Dict{String,Any}("channel" => String(channel), "args" => args, "call_id" => String(call_id),
+                                     "caller" => caller, "people" => people); timeout = 30.0)
             _gf(r, :ok, false) === true &&
                 return (true, Dict{String,Any}("ok" => true, "value" => _gf(r, :value, nothing)))
             err = string(_gf(r, :error, "call failed"))
@@ -3922,7 +3928,7 @@ function _try_slate_call(nb::LiveNotebook, k, channel::AbstractString, args, cal
         progress = isempty(call_id) ? (p -> nothing) :
             (p -> ReportEngine._do_emit(nb.report.id, "__slate_call_progress", (id = String(call_id), data = p)))
         r = ReportEngine._call_slate_handler(ReportEngine.report_module(nb.report), channel, args, progress;
-                                             notebook = nb.report.id)
+                                             notebook = nb.report.id, caller, people)
         return (r.found, r.ok ? Dict{String,Any}("ok" => true, "value" => r.value) :
                                 Dict{String,Any}("ok" => false, "error" => r.error))
     catch e
@@ -4143,12 +4149,13 @@ _ws_broadcast_bin!(nb::LiveNotebook, frame::Vector{UInt8}; release = nothing, gr
 # slate_emit → push `{t:"emit",channel,data}` to every live page socket. `value` is a Julia value (the
 # slate_emit unification); JSON-encoded once here on the hub.
 function _ws_emit!(nb::LiveNotebook, channel, value)
+    channel, to = emit_target(String(channel))      # `slate_emit(…; to)`: one person's pages only
     frame = try
-        string("{\"t\":\"emit\",\"channel\":", JSON.json(String(channel)), ",\"data\":", JSON.json(value), "}")
+        string("{\"t\":\"emit\",\"channel\":", JSON.json(channel), ",\"data\":", JSON.json(value), "}")
     catch
         return nothing
     end
-    _ws_broadcast!(nb, frame)
+    to === nothing ? _ws_broadcast!(nb, frame) : ws_send_to!(nb, frame, to)
 end
 
 # Watchdog health → push over the WS (`{t:"health",data}`), replacing the browser's periodic
@@ -4444,6 +4451,7 @@ function _ws_calls(stream, nb::LiveNotebook; app::Bool = false)
         c.ws = ws                                # the drain task is a plain function of the connection
         _ws_register!(nb, c)
         collab_socket_person!(c, stream.message)
+        ws_person!(nb, c, stream.message)        # whose page this is, for `slate_caller` and `slate_emit(…; to)`
         # The backlog drain. Only frames that could NOT take the fast path arrive here — a burst, or a
         # client slow enough to have a queue. It takes the same lock as the fast path (a WS cannot
         # interleave sends) and empties everything currently queued before parking again, so a backlog
@@ -4504,7 +4512,8 @@ function _ws_calls(stream, nb::LiveNotebook; app::Bool = false)
                     continue
                 end
                 @async begin
-                    reply = _do_slate_call(nb, ch, args, string(cid); buffers = bufs); reply["id"] = cid; reply["t"] = "reply"
+                    reply = _do_slate_call(nb, ch, args, string(cid); buffers = bufs, caller = ws_person_of(c))
+                    reply["id"] = cid; reply["t"] = "reply"
                     payload = try
                         JSON.json(reply)
                     catch e    # non-JSON-serializable handler result → a clean error, not a client-side timeout
@@ -4518,6 +4527,7 @@ function _ws_calls(stream, nb::LiveNotebook; app::Bool = false)
             _ws_unregister!(nb, c)
             collab_conn_closed!(nb, c)           # its page, if in the room, is no longer
             collab_socket_gone!(c)
+            ws_person_gone!(nb, c)
             close(c.out)                         # ends the writer task
             _ws_release_pending!(c)              # what it still held will not be sent
         end

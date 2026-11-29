@@ -2018,20 +2018,65 @@ _slate_handler_nparams(f) = try; first(methods(f)).nargs - 1; catch; 1; end
 _invoke_slate_handler(f, sargs, progress) =
     _slate_handler_nparams(f) >= 2 ? Base.invokelatest(f, sargs, progress) : Base.invokelatest(f, sargs)
 
+# ── Who is calling, and who is here ──────────────────────────────────────────────────────────────
+# A notebook open in several browsers is used by several people. The hub knows whose page each socket
+# is (on a hosted hub, the account the knowledge base named; otherwise the hub's own user), and passes
+# it with each call from that page and to the notebook whenever someone comes or goes. Nothing of it
+# comes from the page itself.
+
+const SlatePerson = NamedTuple{(:id, :name),Tuple{String,String}}
+_person(p::SlatePerson) = p
+_person(::Nothing) = nothing
+_person(d::AbstractDict) = (; id = String(get(d, "id", "")), name = String(get(d, "name", "")))
+
+"The channel the hub calls with the people in the notebook whenever someone comes or goes."
+const PEOPLE_CHANNEL = "slate:people"
+
+# Who is in each notebook, as the hub last said: keyed by notebook id in the hub's own process, and
+# by "" in a worker, which serves one notebook.
+const _SLATE_PEOPLE = Dict{String,Vector{SlatePerson}}()
+const _SLATE_PEOPLE_LOCK = ReentrantLock()
+_set_people!(notebook::AbstractString, people) =
+    lock(() -> (_SLATE_PEOPLE[String(notebook)] = SlatePerson[_person(p) for p in people]), _SLATE_PEOPLE_LOCK)
+_people(notebook::AbstractString = "") = lock(() -> copy(get(_SLATE_PEOPLE, String(notebook), SlatePerson[])), _SLATE_PEOPLE_LOCK)
+
+"""
+    slate_caller() -> Union{NamedTuple{(:id, :name)}, Nothing}
+
+Who the `slate_on` handler running now was called by: the person whose page made the call, as
+`(; id, name)`. On a hosted hub that is the account the knowledge base signed in; on a hub of one's
+own, its user (`id = "local"`). `nothing` outside a handler, as in a cell.
+"""
+slate_caller() = get(task_local_storage(), :slate_caller, nothing)
+
+# A targeted emit travels as its channel and the person's id apart by the record separator, which no
+# channel name contains, so a worker sends it on the paths an emit already takes.
+const EMIT_TO_SEP = '\x1e'
+_person_id(p::AbstractString) = String(p)
+_person_id(p) = String(p.id)
+_emit_channel(channel, to) = to === nothing ? string(channel) : string(channel, EMIT_TO_SEP, _person_id(to))
+
 # A JS→Julia call on namespace `m`: find the `slate_on` handler a cell registered for `channel` and run it
 # with the execution context set, so a handler that streams (`slate_emit`) works as it does in a cell.
 # `found` is false only when `m` has no such handler; a handler that throws was found. `progress` carries a
 # 2-arg handler's frames back to the caller, and how it does that differs between the hub and a worker.
-function _call_slate_handler(m::Module, channel, args, progress; notebook::AbstractString = "")
+# `caller` is the person whose page called (`slate_caller`), and `people` who is in the notebook now.
+function _call_slate_handler(m::Module, channel, args, progress; notebook::AbstractString = "", caller = nothing,
+                             people = nothing)
+    people === nothing || _set_people!(notebook, people)
     hs = try; Base.invokelatest(getglobal, m, :__slate_handlers); catch; nothing; end
     hs isa AbstractDict || return (; found = false, ok = false, value = nothing, error = "call handlers unavailable")
     f = get(hs, String(channel), nothing)
+    # The hub tells every notebook who is in it; one that does not listen has still been told.
+    f === nothing && String(channel) == PEOPLE_CHANNEL && return (; found = true, ok = true, value = nothing, error = "")
     f === nothing && return (; found = false, ok = false, value = nothing,
                              error = "no slate_on handler registered for channel '$channel'")
     try
         ctx = _build_slate_ctx(m, notebook, "", String[])
         v = task_local_storage(:slate_ctx, ctx) do
-            _invoke_slate_handler(f, _slate_args(args), progress)   # Dict → NamedTuple: the handler reads `args.field`
+            task_local_storage(:slate_caller, _person(caller)) do
+                _invoke_slate_handler(f, _slate_args(args), progress)   # Dict → NamedTuple: the handler reads `args.field`
+            end
         end
         return (; found = true, ok = true, value = v, error = "")
     catch e
@@ -2083,7 +2128,8 @@ function _populate_notebook_ns!(m::Module; echart, EChart, slate_table, SlateTab
                                 slate_cellout = (cid, out, err) -> nothing,
                                 set_bind = (name, value) -> nothing,
                                 assetbase = () -> "",
-                                notebookdir = () -> "")
+                                notebookdir = () -> "",
+                                people = () -> _people(""))
     Core.eval(m, :(const echart = $echart))
     Core.eval(m, :(const EChart = $EChart))
     Core.eval(m, :(const WebPage = $WebPage))     # compose a self-contained HTML page (CSS/HTML/JS)
@@ -2105,7 +2151,16 @@ function _populate_notebook_ns!(m::Module; echart, EChart, slate_table, SlateTab
     progress = (frac; kw...) -> (slate_checkpoint(); slate_progress(frac; kw...))
     Core.eval(m, :(const slate_progress = $progress))
     Core.eval(m, :(const slate_checkpoint = $slate_checkpoint))   # a stop point for a long loop
-    Core.eval(m, :(const slate_emit = $slate_emit))           # slate_emit(channel, data) → live push to a cell's custom JS (cellstream:)
+    # slate_emit(channel, data; to) → live push to a cell's custom JS; with `to` (a person, or their id),
+    # to that person's pages only.
+    emit = function (channel, data; to = nothing)
+        to !== nothing && nameof(typeof(data)) === :SlateBinary &&
+            throw(ArgumentError("slate_emit: a binary value cannot yet be sent to one person"))
+        return slate_emit(_emit_channel(channel, to), data)
+    end
+    Core.eval(m, :(const slate_emit = $emit))
+    Core.eval(m, :(const slate_caller = $slate_caller))       # who called the slate_on handler running now
+    Core.eval(m, :(const slate_people = $people))             # who is in the notebook now: [(; id, name)]
     # INTERNAL (underscored — not part of the authoring surface): capture.jl's output-streaming
     # watchdog pushes a cooked frame of what the running cell has printed so far through here.
     Core.eval(m, :(const __slate_cellout = $slate_cellout))

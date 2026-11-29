@@ -268,7 +268,8 @@ function _new_module(report::Report)
         slate_cellout = (cid, out, err) -> _do_cellout(rid, cid, out, err),
         set_bind = (name, value) -> _do_setbind(rid, string(name), value),
         assetbase = () -> String(get(report.meta, "assetbase", "")),   # `@asset` base (notebook project dir)
-        notebookdir = () -> String(get(report.meta, "notebookdir", ""))) # read fallback (detached notebooks)
+        notebookdir = () -> String(get(report.meta, "notebookdir", "")), # read fallback (detached notebooks)
+        people = () -> _people(rid))                                      # this hub serves many notebooks: by id
     return m
 end
 
