@@ -4,6 +4,7 @@
 using ReTest
 using KaimonSlate
 const NS = KaimonSlate.NotebookServer
+const RE = KaimonSlate.ReportEngine
 import SHA, TOML, Sockets
 const DC = NS.DataChannels
 include(joinpath(@__DIR__, "freeport.jl"))
@@ -15,11 +16,10 @@ end
 NS.DataChannels.send(c::SentChannel, s::AbstractString) = (push!(c.sent, NS.JSON.parse(s)); nothing)
 
 # Ada's hub in a room with Bea's, whose key the knowledge base vouches for.
-function room(; worker = true, endpoint = "tcp://127.0.0.1:5999")
+function room(; worker = true, endpoint = "tcp://127.0.0.1:5999", nb = (; id = "runs-test"))
     pushed = String[]
     w = (; endpoint, server_key = "S"^40, policy! = t -> push!(pushed, t))
     NS._WORKER_OF[] = nb -> worker ? w : error("This notebook's worker is not a gated one: it runs nothing for others")
-    nb = (; id = "runs-test")
     l = NS.HubLink(nb.id, "WT/doc", "ws://kb", "ada1", "Ada", Dict{String,NS.HubPeer}(), ReentrantLock(), ReentrantLock(),
                    "A"^40, nothing, Dict{Tuple{String,String},NamedTuple}(), nb, nothing, false)
     p = NS.HubPeer("bea1", "Bea")
@@ -181,6 +181,73 @@ end
     finally
         NS.stop_hub(hub)
     end
+end
+
+# A notebook run in this process, its hub in a room with Bea's.
+function peer_notebook(src)
+    rep = RE.parse_report(src)
+    RE.build_dependencies!(rep)
+    nb = NS.LiveNotebook("peer-side", joinpath(mktempdir(), "peer.jl"), rep, RE.InProcessKernel(), 1,
+                         String[], String[], ReentrantLock(), Channel{String}[],
+                         ReentrantLock(), "", false, Dict{String,String}())
+    return nb, room(; nb)
+end
+
+# Bea's hub answers the first ask it is sent with `answer`; the ask, once answered.
+function answer_first(r, answer)
+    Threads.@spawn for _ in 1:400
+        i = findfirst(m -> get(m, "t", "") == "run_ask", r.sent)
+        if i !== nothing
+            m = r.sent[i]
+            put!(r.p.waiting[m["id"]], merge(Dict{String,Any}("t" => "run_answer", "id" => m["id"]), answer))
+            return m
+        end
+        sleep(0.05)
+    end
+end
+
+@testset "a cell its person runs on another's worker goes there on every run, and runs here while they are away" begin
+    nb, r = peer_notebook("#%% code id=a\nx = 20\n#%% code id=b\ny = x + 1\n")
+    try
+        a, b = nb.report.cells
+        NS.runs_on!(nb, "b", r.p.key, "Bea")
+        @test NS._cell_side(nb, b) == NS.peer_side(r.p.key)
+        @test NS._cell_side(nb, a) == ""
+        @test NS._side_label(nb, NS._cell_side(nb, b)) == "Bea's worker"
+
+        # The stale pass takes it to Bea's hub, as it stands; nothing of it runs here.
+        asked = answer_first(r, Dict("ok" => false, "why" => "Bea declined to run it"))
+        NS._eval!(nb; wait_all = true)
+        m = fetch(asked)
+        @test (m["cell"], m["source"]) == ("b", "y = x + 1")
+        @test a.output.value_repr == "20"
+        @test b.output.exception == "Bea declined to run it"
+        @test !isdefined(nb.report.mod, :y)
+
+        # Bea leaves: it runs here. Back: it goes to her again.
+        r.p.state = :closed
+        @test NS._cell_side(nb, b) == ""
+        RE.force_stale!(b)
+        NS._eval!(nb; wait_all = true)
+        @test b.output.value_repr == "21"
+        r.p.state = :open
+        @test NS._cell_side(nb, b) == NS.peer_side(r.p.key)
+    finally
+        done!(r)
+    end
+end
+
+@testset "what another's worker shows runs no script on this page" begin
+    html(c) = String(copy(c.data))
+    @test NS._peer_display("image/png", UInt8[1, 2]).mime == "image/png"
+    h = NS._peer_display("text/html", Vector{UInt8}("<b>hi</b><script>steal()</script>"))
+    @test h.mime == "text/html" && startswith(html(h), "<iframe sandbox=\"\"") && !occursin("<script>", html(h))
+    s = NS._peer_display("image/svg+xml", Vector{UInt8}("<svg onload='steal()'/>"))
+    @test startswith(html(s), "<img alt=\"\" src=\"data:image/svg+xml;base64,") && !occursin("onload", html(s))
+    @test NS._peer_display("application/javascript", UInt8[]) === nothing
+    c = NS._peer_chart(Dict("tooltip" => Dict("formatter" => "<img onerror=x>"), "series" => [Dict("label" => Dict("formatter" => "{b}"))]))
+    @test c["tooltip"] == Dict("renderMode" => "richText")
+    @test c["series"][1]["label"] == Dict()
 end
 
 # Two peer connections in one process, each one's signals given to the other: the asker's and the owner's.

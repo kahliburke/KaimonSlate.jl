@@ -246,7 +246,7 @@ end
 """
     collab_run_on(nb, cell, peer, source) -> Dict
 
-Run `source`, cell `cell`'s text as this page has it, on the worker of hub `peer` in the room:
+Run `source`, cell `cell`'s text, on the worker of hub `peer` in the room:
 asked of its owner's hub, which answers at once when its owner has allowed it, else when they have
 answered. The run's `stdout`, `stderr`, `value`, `displays`, `exception` and `duration_ms`, with
 `ran_on`, whose worker it was, or `error`.
@@ -278,6 +278,10 @@ end
 
 # ── Where each cell runs, as this hub's person prefers ───────────────────────────────────────────
 
+# Each notebook's preferences as read from its sidecar, so the run path can ask for every cell's side.
+const _RUNS_ON = WeakKeyDict{Any,Dict{String,Any}}()
+const _RUNS_ON_LOCK = ReentrantLock()
+
 """
     runs_on(nb) -> Dict{String,Any}
 
@@ -285,14 +289,136 @@ Where this hub's person runs each of notebook `nb`'s cells, when not here: cell 
 the hub (by its key) and its person. Kept in the notebook's sidecar, so it is theirs alone and
 survives the room.
 """
-runs_on(nb) = something(SlateHistory.read_side(nbdoc(nb), "runs_on"), Dict{String,Any}())
+runs_on(nb) = copy(_runs_on(nb))
+_runs_on(nb) = lock(_RUNS_ON_LOCK) do
+    get!(() -> something(SlateHistory.read_side(nbdoc(nb), "runs_on"), Dict{String,Any}()), _RUNS_ON, nb)
+end
 
 "Set where cell `cell` runs for this hub's person: on hub `key` (`name` its person's), or here when `key` is empty."
 function runs_on!(nb, cell::AbstractString, key::AbstractString, name::AbstractString)
     r = runs_on(nb)
     isempty(key) ? delete!(r, String(cell)) : (r[String(cell)] = Dict("key" => String(key), "name" => String(name)))
     SlateHistory.write_side!(nbdoc(nb), "runs_on", r)
-    return r
+    lock(() -> (_RUNS_ON[nb] = r), _RUNS_ON_LOCK)
+    return copy(r)
+end
+
+# ── Another person's worker as a side of the notebook ────────────────────────────────────────────
+# A cell this hub's person runs on another's worker has that person's hub as its side, like a region:
+# every run of it (its ▶, the stale pass, a re-run of everything) goes there. While that hub is not in
+# the room the cell runs on its own side, and goes back when the hub returns. Values do not cross: each
+# person's worker computes the notebook's values itself.
+
+"The side named for hub key `key`."
+peer_side(key::AbstractString) = "@" * first(bytes2hex(SHA.sha256(String(key))), 12)
+is_peer_side(side::AbstractString) = startswith(side, "@")
+
+# The hub in `nb`'s room with key `key`, open, or nothing.
+function _open_peer(nb, key::AbstractString)
+    l = lock(() -> get(HUB_LINKS, nb.id, nothing), HUB_LINKS_LOCK)
+    (l === nothing || l.closed) && return nothing
+    lock(l.lock) do
+        for p in values(l.peers)
+            p.key == key && p.state == :open && p.vouched !== nothing && return p
+        end
+        return nothing
+    end
+end
+
+"Whether any of `nb`'s cells runs on another's worker now."
+peer_routed(nb) = any(((id, pref),) -> _open_peer(nb, string(get(pref, "key", ""))) !== nothing, _runs_on(nb))
+
+"The side cell `id` runs on for this hub's person when it is another's worker, else `\"\"`."
+function cell_peer_side(nb, id::AbstractString)
+    pref = get(_runs_on(nb), String(id), nothing)
+    pref === nothing && return ""
+    key = string(get(pref, "key", ""))
+    return _open_peer(nb, key) === nothing ? "" : peer_side(key)
+end
+
+"The person whose worker side `side` is, from this hub's preferences."
+function peer_side_name(nb, side::AbstractString)
+    for pref in values(_runs_on(nb))
+        peer_side(string(get(pref, "key", ""))) == side && return string(get(pref, "name", ""))
+    end
+    return ""
+end
+
+"""
+    PeerKernel(nb, key, name)
+
+The kernel of a side that is another person's worker: a run is asked of their hub, which answers as
+its owner allows (`collab_run_on`), and comes back as the cell's output.
+"""
+struct PeerKernel <: ReportEngine.Kernel
+    nb::Any
+    key::String
+    name::String
+end
+
+function peer_kernel(nb, side::AbstractString)
+    for pref in values(_runs_on(nb))
+        key = string(get(pref, "key", ""))
+        peer_side(key) == side && return PeerKernel(nb, key, string(get(pref, "name", "")))
+    end
+    error("No one's worker is the side $side")
+end
+
+ReportEngine.prepare!(::PeerKernel, ::ReportEngine.Report) = nothing
+
+# What another's worker shows becomes part of this person's page, where script would act as them. So
+# only what runs none is kept as it came: text, and raster images. An SVG is shown as an image, HTML in
+# a frame that runs no script, and anything else not at all.
+function _peer_display(mime::AbstractString, data::Vector{UInt8})
+    mime in ("text/plain", "image/png", "image/jpeg", "image/gif") && return ReportEngine.MimeChunk(String(mime), data)
+    html = mime == "image/svg+xml" ?
+        "<img alt=\"\" src=\"data:image/svg+xml;base64,$(Base64.base64encode(data))\">" :
+    mime == "text/html" ?
+        "<iframe sandbox=\"\" style=\"width:100%;height:360px;border:0\" srcdoc=\"$(_attr_escape(String(copy(data))))\"></iframe>" :
+        nothing
+    return html === nothing ? nothing : ReportEngine.MimeChunk("text/html", Vector{UInt8}(codeunits(html)))
+end
+_attr_escape(s) = replace(s, "&" => "&amp;", "\"" => "&quot;", "<" => "&lt;", ">" => "&gt;")
+
+# A chart's option from another's worker, without what the page would draw as HTML: its `formatter`
+# strings are dropped and its tooltip is drawn as text.
+function _peer_chart(o)
+    o isa AbstractDict || return o
+    d = Dict{String,Any}(string(k) => _peer_chart_value(v) for (k, v) in o if string(k) != "formatter")
+    tip = get(d, "tooltip", nothing)
+    text(t) = t isa AbstractDict ? merge(t, Dict{String,Any}("renderMode" => "richText")) : t
+    tip === nothing || (d["tooltip"] = tip isa AbstractVector ? Any[text(t) for t in tip] : text(tip))
+    return d
+end
+_peer_chart_value(v::AbstractDict) = Dict{String,Any}(string(k) => _peer_chart_value(x) for (k, x) in v if string(k) != "formatter")
+_peer_chart_value(v::AbstractVector) = Any[_peer_chart_value(x) for x in v]
+_peer_chart_value(v) = v
+
+_peer_output(err) = ReportEngine.CellOutput("", ReportEngine.MimeChunk[], Any[], Any[], ReportEngine.BindSpec[],
+                                            "", String(err), nothing, 0.0)
+
+function ReportEngine.eval_capture(k::PeerKernel, report::ReportEngine.Report, source::AbstractString,
+                                   filename::AbstractString = "string", memo = nothing; kw...)
+    cell = startswith(filename, "cell:") ? filename[6:end] : String(filename)
+    p = _open_peer(k.nb, k.key)
+    p === nothing && return _peer_output("$(k.name) has left the room")
+    r = try
+        collab_run_on(k.nb, cell, p.id, source)
+    catch e
+        Dict{String,Any}("error" => sprint(showerror, e))
+    end
+    haskey(r, "error") && return _peer_output(string(r["error"]))
+    display = ReportEngine.MimeChunk[]
+    for d in get(r, "displays", Any[])
+        d isa AbstractDict || continue
+        c = _peer_display(string(get(d, "mime", "")), Base64.base64decode(string(get(d, "data", ""))))
+        c === nothing || push!(display, c)
+    end
+    charts = Any[_peer_chart(JSON.parse(string(c))) for c in get(r, "echarts", Any[])]
+    exc = string(get(r, "exception", ""))
+    return ReportEngine.CellOutput(string(get(r, "stdout", "")), display, charts, Any[], ReportEngine.BindSpec[],
+                                   string(get(r, "value", "")), isempty(exc) ? nothing : exc, nothing,
+                                   Float64(get(r, "duration_ms", 0.0)), Any[], string(get(r, "stderr", "")))
 end
 
 """

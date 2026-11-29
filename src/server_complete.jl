@@ -2884,10 +2884,6 @@ function _make_router(h::Hub)
     _collab_json(f) = try _json(f()) catch e
         HTTP.Response(400, ["Content-Type" => "application/json"], JSON.json(Dict("error" => sprint(showerror, e))))
     end
-    HTTP.register!(router, "POST", "/api/{id}/collab/run-on", req -> _withnb(h, req, nb -> begin
-        b = _body(req)
-        _collab_json(() -> collab_run_on(nb, String(get(b, "cell", "")), String(get(b, "peer", "")), String(get(b, "source", ""))))
-    end))
     HTTP.register!(router, "POST", "/api/{id}/collab/answer", req -> _withnb(h, req, nb -> begin
         b = _body(req)
         _collab_json(() -> collab_answer!(nb, String(get(b, "peer", "")), String(get(b, "cell", "")), String(get(b, "answer", ""))))

@@ -1383,6 +1383,7 @@ end
 # Offer to prepare a region whose worker could not load a package the notebook has. Not while the
 # notebook's opening run is in progress, unless someone ran a cell, as for a region's first prepare.
 function _offer_prepare_for_package!(nb::LiveNotebook, name::AbstractString, err::AbstractString)
+    is_peer_side(name) && return nothing       # another's worker: its environment is theirs
     pkg = _missing_package(err)
     pkg === nothing && return nothing
     why = _missing_package_reason(nb, name, pkg)
@@ -1850,7 +1851,7 @@ function _cell_region(cell::Cell)
     return ""
 end
 
-_region_active(nb::LiveNotebook) = any(c -> !isempty(_cell_region(c)), nb.report.cells)
+_region_active(nb::LiveNotebook) = any(c -> !isempty(_cell_region(c)), nb.report.cells) || peer_routed(nb)
 
 # The EFFECTIVE side a cell executes on (region name; "" = main): its tag — except that an
 # untagged MUTATOR follows the tagged writer of its mutation target (a mutation must run where
@@ -1861,6 +1862,8 @@ _region_active(nb::LiveNotebook) = any(c -> !isempty(_cell_region(c)), nb.report
 # phantom main-side "writer" of df, and a region reader's presync would ship the main kernel's
 # stale copy back over the fresh one (seen live: the mutation vanished).
 function _cell_side(nb::LiveNotebook, cell::Cell)
+    # Another person's worker, when this hub's person runs the cell there and their hub is in the room.
+    is_prose(cell.kind) || (p = cell_peer_side(nb, cell.id); isempty(p) || return p)
     r = _cell_region(cell)
     isempty(r) || return r
     for m in cell.mutates, o in nb.report.cells
@@ -1873,7 +1876,7 @@ function _cell_side(nb::LiveNotebook, cell::Cell)
 end
 
 _side_kernel!(nb::LiveNotebook, side::AbstractString) =
-    isempty(side) ? nb.kernel : _region_kernel!(nb, String(side))
+    isempty(side) ? nb.kernel : is_peer_side(side) ? peer_kernel(nb, side) : _region_kernel!(nb, String(side))
 
 # Tolerant field read of a harvested effect record — a NamedTuple locally, tolerant of a Dict/JSON3 shape.
 _effect_field(e, f::Symbol) = e isa AbstractDict ? get(e, f, get(e, String(f), nothing)) :
@@ -2349,7 +2352,7 @@ end
 function _region_route(nb::LiveNotebook, cell::Cell)
     _region_active(nb) || return (nb.kernel, "")
     side = _cell_side(nb, cell)
-    (!isempty(side) && isempty(_cell_region(cell))) &&
+    (!isempty(side) && !is_peer_side(side) && isempty(_cell_region(cell))) &&
         ReportEngine._rlog("region: cell $(cell.id) auto-follows its mutation target to region '$side' — a mutation runs where the value lives")
     return (_side_kernel!(nb, side), side)
 end
@@ -2711,6 +2714,7 @@ end
 # Human-facing location of a side: "local" or "name (host)" — resolved against the global registry.
 function _side_label(nb::LiveNotebook, side::AbstractString)
     isempty(side) && return "local"
+    is_peer_side(side) && return "$(peer_side_name(nb, side))'s worker"
     r = ReportEngine.region_get(String(side))
     (r === nothing || isempty(r.host)) && return String(side)
     return "$side ($(r.host))"
@@ -4831,6 +4835,8 @@ end
 # the cell — DAG order guarantees writers already ran. Throws (→ the cell errors) if a value can't cross.
 function _region_presync!(nb::LiveNotebook, cell::Cell, dst_k; dst_side::AbstractString = _cell_region(cell))
     _region_active(nb) || return nothing
+    # Another person's worker computes the notebook's values itself: nothing is shipped to it.
+    is_peer_side(dst_side) && return nothing
     # ── Validity gate: cross-boundary MUTATION is invalid, and must fail FAST and clearly.
     # Without this, `df[!, :col] = …` in a local cell against a region-held df would pull the
     # whole value over the wire (minutes for a big frame), mutate the LOCAL COPY, and leave the
@@ -4885,6 +4891,9 @@ function _region_presync!(nb::LiveNotebook, cell::Cell, dst_k; dst_side::Abstrac
         # natively there instead. (Subsumes the old pure-`using` skip.)
         (r in writer.provides || ReportEngine._cell_effect(writer) == ReportEngine.EVERYWHERE) && continue
         src_side = _cell_side(nb, writer)
+        is_peer_side(src_side) &&
+            error("`$r` is computed on $(_side_label(nb, src_side)) (cell $(writer.id) runs there for you), and values " *
+                  "do not travel between people's workers. Run cell $(writer.id) here, or this cell there too.")
         src_k = _side_kernel!(nb, src_side)
         # A `:resource` writer is a live per-worker handle (DB / file / socket) — it must NOT cross the
         # wire (it would land as a dangling pointer). Open it on THIS side instead: replay the resource
@@ -5041,7 +5050,7 @@ end
 
 function _prepare_region_for_cell!(nb::LiveNotebook, cell::Cell, run::ReportEngine.Run, kernel,
                                    side::AbstractString)
-    isempty(side) && return true
+    (isempty(side) || is_peer_side(side)) && return true   # another's worker is theirs to have ready
     # Reconnect-hold policy (manual mode). A cell EXPLICITLY run (▶ force marker) reconnects a region that
     # was dropped as dead; a reactive cascade must not. Peek the force marker WITHOUT consuming it (the
     # memo build later consumes it): a forced cell clears the hold on ALL the notebook's kernels, so an
@@ -5267,6 +5276,7 @@ _kernel_gen(k) = (k = _resolved_kernel(k);
 # with the namespace it ran in. A worker replaced mid-run took that namespace with it.
 function _run_current(nb::LiveNotebook, run::ReportEngine.Run)
     run.kernel === nothing && return true
+    is_peer_side(run.side) && return true      # another's worker: its result is the answer to this run
     cur = isempty(run.side) ? nb.kernel :
           lock(() -> get(_REGION_KERNELS, (nb.id, run.side), nothing), _REGION_LOCK)
     _resolved_kernel(cur) === _resolved_kernel(run.kernel) || return false

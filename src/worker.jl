@@ -1491,7 +1491,7 @@ end
 Run code for peer `peer`: `req["source"]`, whose SHA-256 must be `req["hash"]`, when this worker's
 hub has allowed it that code (see `__slate_peer_policy`); `req["label"]` names it in tracebacks.
 The answer is the run's output: stdout and stderr, the value's text, its displays (MIME type and
-base64 data), any exception and the duration.
+base64 data), its charts (each option as JSON), any exception and the duration.
 """
 function _peer_run(peer::String, req::AbstractDict)
     source, hash = String(get(req, "source", "")), String(get(req, "hash", ""))
@@ -1504,7 +1504,8 @@ function _peer_run(peer::String, req::AbstractDict)
         "hash" => hash, "stdout" => String(w.stdout), "stderr" => String(w.stderr),
         "value" => String(w.value_repr), "duration_ms" => Float64(w.duration_ms),
         "exception" => w.exception === nothing ? "" : first(String(w.exception), 4000),
-        "displays" => [Dict("mime" => String(m), "data" => Base64.base64encode(d)) for (m, d) in w.mime])
+        "displays" => [Dict("mime" => String(m), "data" => Base64.base64encode(d)) for (m, d) in w.mime],
+        "echarts" => [_slate_json(o) for o in w.echarts])
 end
 
 # Install the peer hooks on a KaimonGate that has them (protocol v3); an older one admits no peers.

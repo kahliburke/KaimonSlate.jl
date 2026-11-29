@@ -104,16 +104,6 @@
   font:12px/1.45 var(--mono,ui-monospace,monospace);white-space:pre}
 #cw-grantmenu .cw-diff .add{color:var(--green,#56d364)} #cw-grantmenu .cw-diff .del{color:var(--red,#e57575)}
 #cw-grantmenu .cw-row{display:flex;gap:6px;justify-content:flex-end}
-.collab-run pre.note{color:var(--dim,#6a7090)} .collab-run.busy{border-style:dashed}
-.collab-run .cw-here{margin:0 8px 8px;font:12px system-ui,sans-serif} .cell.cw-ran-there .output{display:none}
-.collab-run{margin:6px 0 2px;border:1px solid color-mix(in srgb,var(--green,#56d364) 40%,transparent);border-radius:6px;
-  background:color-mix(in srgb,var(--green,#56d364) 5%,transparent);font-size:12.5px}
-.collab-run .cw-rh{display:flex;align-items:center;gap:8px;padding:4px 8px;color:var(--dim,#6a7090);font-size:11px;
-  border-bottom:1px solid color-mix(in srgb,var(--green,#56d364) 25%,transparent)}
-.collab-run .cw-rh b{color:var(--text,#d4d8e8);font-weight:600} .collab-run .cw-rh .x{margin-left:auto;cursor:pointer;background:none;border:0;color:inherit}
-.collab-run pre{margin:0;padding:6px 8px;white-space:pre-wrap;font:12px/1.4 var(--mono,ui-monospace,monospace)}
-.collab-run pre.err{color:var(--red,#e57575)} .collab-run pre.val{color:var(--text,#d4d8e8)}
-.collab-run img{display:block;max-width:100%;margin:6px 8px} .collab-run iframe{display:block;width:100%;border:0;background:#fff}
 .md[data-collab-preview]{outline:1px dashed color-mix(in srgb,var(--gold,#ffd700) 60%,transparent);outline-offset:4px}`;
   document.head.appendChild(style);
 
@@ -655,11 +645,9 @@
     const hub = ((S.hubs && S.hubs.peers) || []).find(p => p.key === pref.key && p.state === 'open') || null;
     return { pref, hub };
   }
-  const runV = () => (S.runV = (S.runV || 0) + 1);
-
   function compute() {
     const h = S && S.hubs;
-    if (!h) { document.querySelectorAll('.collab-compute, .collab-run').forEach(el => el.remove()); return; }
+    if (!h) { document.querySelectorAll('.collab-compute').forEach(el => el.remove()); return; }
     const kept = new Set();
     const asks = new Map();
     for (const a of h.asks || []) (asks.get(a.cell) || asks.set(a.cell, []).get(a.cell)).push(a);
@@ -667,11 +655,13 @@
     document.querySelectorAll('.cell.code').forEach(cell => {
       const id = cell.dataset.cid, head = cell.querySelector('.cellhdr-lead') || cell.querySelector('.cellhead');
       if (!id || !head) return;
-      const r = region(id), busy = (S.runs.get(id) || {}).busy;
+      // The hub runs the cell where its person chose (a person away: here until they are back).
+      const r = region(id), busy = /state-running/.test(cell.className);
       let html = '';
       if (r) html += `<button class="cw-tag cw-where${r.hub ? '' : ' away'}" data-where="${esc(id)}" title="${esc(r.hub
-        ? "Runs on " + r.pref.name + "'s worker" : r.pref.name + ' is not in the room: it runs here until they are back')}">` +
-        `${busy ? '…' : '▸'} ${esc(r.pref.name)}${r.hub ? '' : ' · away'}</button>`;
+        ? (busy ? 'Running on ' + r.pref.name + "'s worker, or waiting for them to allow it" : 'Runs on ' + r.pref.name + "'s worker")
+        : r.pref.name + ' is not in the room: it runs here until they are back')}">` +
+        `${busy && r.hub ? '…' : '▸'} ${esc(r.pref.name)}${r.hub ? '' : ' · away'}</button>`;
       else if (others) html += `<button class="cw-tag cw-where add" data-where="${esc(id)}" title="Where this cell runs for you">▸ here</button>`;
       for (const a of asks.get(id) || [])
         html += `<button class="cw-tag cw-ask" data-ask="${esc(id)}" data-peer="${esc(a.peer)}" title="${esc(a.name)} asks to run this cell on your worker">✋ ${esc(a.name)} asks</button>`;
@@ -692,112 +682,26 @@
       head.appendChild(span);
     });
     document.querySelectorAll('.collab-compute').forEach(el => kept.has(el) || el.remove());
-    // Results: kept while the page lives, drawn again only when a run changes them. A cell whose last
-    // run was on another's worker shows that result, its output here hidden.
-    document.querySelectorAll('.collab-run').forEach(el => { const x = S.runs.get(el.dataset.cell); if (!x || String(x.v) !== el.dataset.v) el.remove(); });
-    document.querySelectorAll('.cell.cw-ran-there').forEach(el => { const x = S.runs.get(el.dataset.cid); if (!x || x.away) el.classList.remove('cw-ran-there'); });
-    for (const [id, x] of S.runs) if (!x.away) { const el = document.getElementById('cell-' + id); if (el) el.classList.add('cw-ran-there'); }
-    for (const [id, x] of S.runs) {
-      const cell = document.getElementById('cell-' + id);
-      if (!cell || cell.querySelector(`.collab-run[data-v="${x.v}"]`)) continue;
-      const box = runBox(id, x);
-      const out = cell.querySelector('.output');
-      out ? out.before(box) : cell.appendChild(box);
-    }
   }
 
-  function runBox(id, x) {
-    const r = x.result || {}, box = document.createElement('div');
-    box.className = 'collab-run' + (x.busy ? ' busy' : '');
-    box.dataset.cell = id; box.dataset.v = String(x.v);
-    const ms = r.duration_ms != null ? ` · ${Number(r.duration_ms) < 1 ? '<1' : Math.round(r.duration_ms)} ms` : '';
-    const what = x.busy ? `Running on <b>${esc(x.from)}</b>'s worker…` : `${r.error ? 'Not run' : 'Ran'} on <b>${esc(x.from)}</b>'s worker${esc(ms)}`;
-    box.innerHTML = `<div class="cw-rh"><span>${what} · ${esc(new Date(x.at).toLocaleTimeString())}</span>` +
-      (x.busy ? '' : '<button class="x" title="Put away">✕</button>') + '</div>';
-    const pre = (text, cls) => { if (!text) return; const p = document.createElement('pre'); if (cls) p.className = cls; p.textContent = text; box.appendChild(p); };
-    if (x.busy) { pre(`Waiting for ${x.from}'s hub: a person's is theirs to answer, unless they allowed this already.`, 'note'); return box; }
-    pre(r.error, 'err');
-    if (x.away) {
-      const b = document.createElement('button');
-      b.className = 'cw-btn go cw-here';
-      b.textContent = 'Run it here';
-      b.onclick = () => { runHereOnce.add(id); window.runCell && window.runCell(id, true); };
-      box.appendChild(b);
-    }
-    pre(r.stdout);
-    pre(r.stderr, 'err');
-    pre(r.exception, 'err');
-    const shown = new Set();
-    for (const d of r.displays || []) {
-      if (/^image\/(png|jpeg|gif|svg\+xml)$/.test(d.mime)) {
-        const img = document.createElement('img');
-        img.src = `data:${d.mime};base64,${d.data}`;          // an image runs no script, svg included
-        box.appendChild(img); shown.add('image');
-      } else if (d.mime === 'text/html' && !shown.has('html')) {
-        // Another's HTML: a frame that runs no script, sized to what it shows.
-        const f = document.createElement('iframe');
-        f.setAttribute('sandbox', 'allow-same-origin');
-        f.srcdoc = new TextDecoder().decode(fromB64(d.data));
-        f.onload = () => { try { f.style.height = (f.contentDocument.documentElement.scrollHeight + 4) + 'px'; } catch (_) {} };
-        box.appendChild(f); shown.add('html');
-      }
-    }
-    if (!shown.size && r.value && r.value !== 'nothing') pre(r.value, 'val');
-    const xb = box.querySelector('.x');
-    if (xb) xb.onclick = () => { S.runs.delete(id); box.remove(); };
-    return box;
-  }
-
-  // Run cell `id` where its person runs it: on another's worker when they chose one (true), else here
-  // as usual (false, for the page's own Run to go ahead). One chosen but not in the room runs nowhere
-  // until it is back, or until its person runs it here once. A cell shows the result of its last run
-  // alone: a run here puts away what another's worker gave, and a run there hides the output here.
-  const runHereOnce = new Set();
-  window.slateRunElsewhere = id => {
-    const r = S && S.base && region(id);
-    if (r && !runHereOnce.delete(id)) {
-      if (r.hub) runThere(id, r);
-      else {
-        S.runs.set(id, { busy: false, from: r.pref.name, at: Date.now(), v: runV(), away: true,
-                         result: { error: `${r.pref.name} is not in the room, so this cell did not run.` } });
-        compute();
-      }
-      return true;
-    }
-    if (S && S.runs.delete(id)) compute();
-    return false;
-  };
-  async function runThere(id, r) {
-    if ((S.runs.get(id) || {}).busy) return;
-    const yt = S.texts.get(id), c = cells().find(x => x.id === id);
-    const source = yt ? yt.toString() : (c ? c.source || '' : '');
-    // What runs there is saved here as well, without running, and on the others' hubs.
-    if (c && !srcEq(source, c.source || '')) {
-      window.srcMap && (window.srcMap[id] = source);
-      api('POST', '/api/collab/apply', { ops: [{ op: 'source', id, source }] }).catch(() => {});
-    }
-    S.committed.set(id, source);
-    S.runs.set(id, { busy: true, from: r.pref.name, at: Date.now(), v: runV() });
-    compute();
-    let result;
-    try { result = await api('POST', '/api/collab/run-on', { cell: id, peer: r.hub.id, source }); }
-    catch (e) { result = { error: 'The hub did not answer' }; }
-    if (!S) return;
-    S.runs.set(id, { busy: false, result, from: result.ran_on || r.pref.name, at: Date.now(), v: runV() });
-    compute();
-  }
-
-  // An ask, on the owner's page: the code, what changed since its asker last ran the cell here, and the answers.
+  // An ask, on the owner's page, with the answers. The code is shown only where it is not what the owner
+  // already sees: what changed since its asker last ran the cell here, or how it differs from the cell
+  // as it is on this page. A first ask for the cell as it stands needs no copy of it.
   function askMenu(anchor, id, peer) {
     closeMenu();
     const a = ((S.hubs && S.hubs.asks) || []).find(x => x.cell === id && x.peer === peer);
     if (!a) return;
     const m = document.createElement('div');
     m.id = 'cw-grantmenu'; m.className = 'cw-askmenu';
-    const diff = a.was ? lineDiff(a.was, a.source) : a.source.split('\n').map(x => [' ', x]);
-    m.innerHTML = `<div class="cw-mh"><b>${esc(a.name)}</b> wants to run <b>${esc(id)}</b> on your worker.` +
-      (a.was ? ' What changed since they last ran it here:' : '') + '</div>' +
-      `<pre class="cw-diff">${diff.map(([k, l]) => `<span class="${k === '+' ? 'add' : k === '-' ? 'del' : ''}">${a.was ? k + ' ' : ''}${esc(l)}</span>`).join('\n')}</pre>` +
+    const yt = S.texts.get(id), c = cells().find(x => x.id === id);
+    const here = yt ? yt.toString() : (c ? c.source || '' : null);
+    const base = a.was || here;
+    const same = base != null && srcEq(base, a.source);
+    const why = a.was ? ' What changed since they last ran it here:'
+              : (same ? ' The cell as it stands here.' : ' It differs from the cell here:');
+    m.innerHTML = `<div class="cw-mh"><b>${esc(a.name)}</b> wants to run <b>${esc(id)}</b> on your worker.${why}</div>` +
+      (same ? '' : `<pre class="cw-diff">${(base != null ? lineDiff(base, a.source) : a.source.split('\n').map(x => ['+', x]))
+        .map(([k, l]) => `<span class="${k === '+' ? 'add' : k === '-' ? 'del' : ''}">${k} ${esc(l)}</span>`).join('\n')}</pre>`) +
       '<div class="cw-row">' +
       '<button class="cw-btn go" data-answer="once" title="This run only">Once</button>' +
       `<button class="cw-btn" data-answer="code" title="This exact code, whenever ${esc(a.name)} runs it">This code</button>` +
