@@ -10,23 +10,27 @@ const COLLAB_SCOPE = "read tasks.view tasks.edit"
 """
     collab_notebook_card(nb; hub) -> Dict
 
-What the knowledge base shows of notebook `nb` to the people of its project (Working now): its title,
-its outline (the headings of its markdown cells, never its code), its own choices of how it may be
+What the knowledge base shows of notebook `nb` to the people of its project (Working now): its title
+(its first top-level heading, else its own), its outline (the other headings of its markdown cells,
+never its code), its own choices of how it may be
 seen and joined (`collab_show`, `collab_drop_in` in its settings; empty leaves them to its people) and
 where it runs (`hub`, `own` or `hosted`).
 """
 function collab_notebook_card(nb; hub::AbstractString)
     r = nb.report
-    heads = String[]
+    heads, title = String[], ""
     for c in r.cells
         is_prose(c.kind) || continue
         for l in split(c.source, '\n')
-            m = match(r"^\s{0,3}#{1,3}\s+(.+?)\s*#*\s*$", l)
-            m === nothing || push!(heads, first(String(m.captures[1]), 120))
+            m = match(r"^\s{0,3}(#{1,3})\s+(.+?)\s*#*\s*$", l)
+            m === nothing && continue
+            h = first(String(m.captures[2]), 120)
+            # Its first top-level heading names it, ahead of its file's name.
+            isempty(title) && m.captures[1] == "#" ? (title = h) : push!(heads, h)
         end
         length(heads) >= 60 && break
     end
-    return Dict("title" => String(r.title), "outline" => heads[1:min(end, 60)], "hub" => String(hub),
+    return Dict("title" => isempty(title) ? String(r.title) : title, "outline" => heads[1:min(end, 60)], "hub" => String(hub),
                 "show" => String(get(r.meta, "collab_show", "")), "drop_in" => String(get(r.meta, "collab_drop_in", "")))
 end
 

@@ -275,7 +275,7 @@ end
     try
         nb.report.meta["collab_show"] = "visible"
         c = NS.collab_notebook_card(nb; hub = "own")
-        @test c["outline"] == ["Reef survey", "Bootstrap", "The interval"]
+        @test c["title"] == "Reef survey" && c["outline"] == ["Bootstrap", "The interval"]
         @test c["hub"] == "own" && c["show"] == "visible" && c["drop_in"] == ""
         @test !occursin("x = 1", NS.JSON.json(c))
     finally
