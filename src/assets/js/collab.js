@@ -1026,6 +1026,14 @@
         this.el = document.createElement('div');
         this.el.id = 'collabpanel';
         document.body.appendChild(this.el);
+        // Drawn again on every poll (its counts move), but not under a press: a button replaced between
+        // the press and the release would lose its click.
+        this.el.addEventListener('pointerdown', () => { this.pressing = true; });
+        document.addEventListener('pointerup', () => {
+          if (!this.pressing) return;
+          this.pressing = false;
+          setTimeout(() => this.render(), 0);
+        }, true);
       }
       this.el.style.display = '';
       this.render();
@@ -1034,7 +1042,7 @@
     // `tokenFor`: the join that failed for want of a token, tried again once one is given.
     say(msg, signinKb = null, tokenFor = null) { this.msg = msg; this.signinKb = signinKb; this.tokenFor = tokenFor; this.render(); },
     render() {
-      const el = this.el; if (!el || el.style.display === 'none') return;
+      const el = this.el; if (!el || el.style.display === 'none' || this.pressing) return;
       const sock = S && S.provider ? S.provider.sockState : '';
       const head = '<div class="cw-head">' +
         (S ? `<span class="cw-dot ${sock === 'open' ? 'ok' : sock === 'closed' ? 'bad' : 'wait'}" title="signaling ${esc(sock)}"></span>` : '') +
