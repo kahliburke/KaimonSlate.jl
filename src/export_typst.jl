@@ -1703,7 +1703,8 @@ _author_year_label(author::AbstractString, year::AbstractString) =
 
 # The sources one `:bibliography` cell names: its embedded BibTeX, or one per line, each a `.bib`
 # path (resolved against `nbdir`) or an address (see `bib_endpoint`). `nb` is redrawn when an
-# address's fetch brings a change. `remote` is the address's `BibRemote`, else `nothing`.
+# address's fetch brings a change. `remote` is the address's `BibRemote`, else `nothing`. A cell that
+# names none cites the notebook's knowledge base (`_default_bib_kb`).
 function bib_sources(cell, nbdir::AbstractString; nb = nothing)
     out = NamedTuple{(:kind, :name, :path, :remote, :entries),Tuple{Symbol,String,String,Any,Vector{_BibEntry}}}[]
     if occursin(r"@\w+\s*\{", cell.source)
@@ -1721,7 +1722,23 @@ function bib_sources(cell, nbdir::AbstractString; nb = nothing)
                         entries = isfile(src) ? _parse_bibtex_entries(read(src, String)) : _BibEntry[]))
         end
     end
+    if isempty(out)
+        kb = _default_bib_kb(nb)
+        if !isempty(kb)
+            r = bib_remote(bib_endpoint(kb); nb)
+            push!(out, (kind = :url, name = kb, path = "", remote = r, entries = r.entries))
+        end
+    end
     return out
+end
+
+# The knowledge base an empty bibliography cell cites: the one notebook `nb` was shared into (its
+# file's `collab_kb`), else the first this hub's person belongs to (collab.jl); `""` for none.
+function _default_bib_kb(nb)
+    kb = nb === nothing ? "" : String(get(nb.report.meta, "collab_kb", ""))
+    isempty(kb) || return kb
+    kbs = try knowledge_bases() catch; String[] end
+    return isempty(kbs) ? "" : first(kbs)
 end
 
 # All citation entries defined by a report's `:bibliography` cells. Powers `[@`-completion, the

@@ -709,3 +709,27 @@ end
         empty!(NS._KBS_MEM)
     end
 end
+
+@testset "a bibliography cell that names no source cites the notebook's knowledge base" begin
+    get_, persist = NS._BIB_GET[], NS._KBS_PERSIST[]
+    NS._KBS_PERSIST[] = nothing; empty!(NS._KBS_MEM)
+    NS._BIB_GET[] = (url, headers) -> NS.HTTP.Response(404)
+    dir = mktempdir(); p = joinpath(dir, "refs.jl")
+    write(p, "#%% md id=body\nAs shown [@x].\n\n#%% md id=refs bibliography\n\n#%% md id=named bibliography\nhttps://other.example.org\n")
+    rep = RE.parse_report(read(p, String))
+    nb = NS.LiveNotebook("refs", p, rep, RE.InProcessKernel(), 1, String[], String[], ReentrantLock(),
+                         Channel{String}[], ReentrantLock(), "", false, Dict{String,String}())
+    cell(id) = nb.report.cells[findfirst(c -> c.id == id, nb.report.cells)]
+    try
+        @test isempty(NS.bib_sources(cell("refs"), dir; nb))                 # no knowledge base: nothing to cite
+        NS.kb_add!("https://kb.example.org"); NS.kb_add!("https://second.example.org")
+        s = only(NS.bib_sources(cell("refs"), dir; nb))
+        @test s.kind == :url && s.name == "https://kb.example.org"           # the hub's first
+        nb.report.meta["collab_kb"] = "https://second.example.org"
+        @test only(NS.bib_sources(cell("refs"), dir; nb)).name == "https://second.example.org"   # the one it was shared into
+        @test only(NS.bib_sources(cell("named"), dir; nb)).name == "https://other.example.org"   # one it names is its own
+    finally
+        NS._BIB_GET[], NS._KBS_PERSIST[] = get_, persist
+        empty!(NS._KBS_MEM)
+    end
+end
