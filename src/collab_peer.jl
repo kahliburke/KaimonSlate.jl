@@ -412,6 +412,12 @@ function _peer_missing_note(k::PeerKernel, exc::AbstractString)
                   "'s worker: values are not sent between people's workers, so ", k.name, " runs it there first.")
 end
 
+function _peer_table(t)
+    t isa AbstractDict || return t
+    get(t, "paged", false) === true || return t
+    return Dict{String,Any}(string(k) => v for (k, v) in t if string(k) ∉ ("paged", "tableId", "pageSize"))
+end
+
 _peer_output(err) = ReportEngine.CellOutput("", ReportEngine.MimeChunk[], Any[], Any[], ReportEngine.BindSpec[],
                                             "", String(err), nothing, 0.0)
 
@@ -441,8 +447,11 @@ function ReportEngine.eval_capture(k::PeerKernel, report::ReportEngine.Report, s
         c === nothing || push!(display, c)
     end
     charts = Any[_peer_chart(JSON.parse(string(c))) for c in get(r, "echarts", Any[])]
+    # A table is data the page draws itself, as text: it carries no markup of its own. A paged one is
+    # shown as its first page: its further pages are asked of the worker that holds it, which is theirs.
+    tables = Any[_peer_table(JSON.parse(string(t))) for t in get(r, "tables", Any[])]
     exc = _peer_missing_note(k, string(get(r, "exception", "")))
-    return ReportEngine.CellOutput(string(get(r, "stdout", "")), display, charts, Any[], ReportEngine.BindSpec[],
+    return ReportEngine.CellOutput(string(get(r, "stdout", "")), display, charts, tables, ReportEngine.BindSpec[],
                                    string(get(r, "value", "")), isempty(exc) ? nothing : exc, nothing,
                                    Float64(get(r, "duration_ms", 0.0)), Any[], string(get(r, "stderr", "")))
 end

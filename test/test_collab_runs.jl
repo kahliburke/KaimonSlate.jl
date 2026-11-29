@@ -385,6 +385,9 @@ end
     c = NS._peer_chart(Dict("tooltip" => Dict("formatter" => "<img onerror=x>"), "series" => [Dict("label" => Dict("formatter" => "{b}"))]))
     @test c["tooltip"] == Dict("renderMode" => "richText")
     @test c["series"][1]["label"] == Dict()
+    paged = NS._peer_table(Dict("paged" => true, "tableId" => "t1", "pageSize" => 50, "rows" => [[1]], "columns" => []))
+    @test !haskey(paged, "paged") && !haskey(paged, "tableId") && paged["rows"] == [[1]]
+    @test NS._peer_table(Dict("rows" => [[2]])) == Dict("rows" => [[2]])
 end
 
 # Two peer connections in one process, each one's signals given to the other: the asker's and the owner's.
