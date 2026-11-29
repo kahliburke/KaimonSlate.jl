@@ -283,6 +283,12 @@ end
     @test timedwait(() -> cell("w").output !== nothing && cell("w").output.value_repr == "21", 30.0) == :ok
     NS.collab_apply!(nb, [Dict("op" => "source", "id" => "z", "source" => "z = 30")])
     @test "z" in NS.held_cells(nb)
+
+    # Running the whole notebook lets the held cells go too.
+    @test NS.release_held!(nb) == 1 && isempty(NS.held_cells(nb))
+    NS._restale_blocked!(nb)
+    NS._eval!(nb; wait_all = true)
+    @test cell("w").output.value_repr == "31"
 end
 
 @testset "another's run on this notebook's worker shows in this notebook when it is the cell's code" begin

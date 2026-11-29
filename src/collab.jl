@@ -439,11 +439,22 @@ This hub's person takes the code others in the room wrote, as it is now: every h
 and the notebook runs. What the room changes after is held again. Returns how many were let go.
 """
 function collab_run_held!(nb)
-    ids = collect(held_cells(nb))
-    isempty(ids) && return 0
-    hold_cells!(nb, ids; held = false)
+    n = release_held!(nb)
+    n == 0 && return 0
     _restale_blocked!(nb)
     _eval!(nb)
+    return n
+end
+
+"""
+    release_held!(nb) -> Int
+
+Lets every held cell go without running anything. Running the whole notebook does this first: the
+person asked for every cell to run. Returns how many were held.
+"""
+function release_held!(nb)
+    ids = collect(held_cells(nb))
+    isempty(ids) || hold_cells!(nb, ids; held = false)
     return length(ids)
 end
 
