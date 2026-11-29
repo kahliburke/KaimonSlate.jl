@@ -343,6 +343,21 @@ function hold_cells!(nb, ids; held::Bool = true)
     return moved
 end
 
+"""
+    collab_run_held!(nb) -> Int
+
+This hub's person takes the code others in the room wrote, as it is now: every held cell is let go
+and the notebook runs. What the room changes after is held again. Returns how many were let go.
+"""
+function collab_run_held!(nb)
+    ids = collect(held_cells(nb))
+    isempty(ids) && return 0
+    hold_cells!(nb, ids; held = false)
+    _restale_blocked!(nb)
+    _eval!(nb)
+    return length(ids)
+end
+
 # Whether a cell with this kind and text runs code here: code that is not blank, or a markdown or web
 # cell with expressions in it.
 _runs_code(kind, source) = !isempty(strip(source)) && (ReportEngine.evaluates(kind) ||

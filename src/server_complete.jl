@@ -2915,6 +2915,8 @@ function _make_router(h::Hub)
     end))
     HTTP.register!(router, "POST", "/api/{id}/collab/disallow", req -> _withnb(h, req, nb ->
         _collab_json(() -> collab_disallow!(nb, String(get(_body(req), "key", ""))))))
+    # This hub's person takes the room's code as it is now: the held cells run (collab.jl).
+    HTTP.register!(router, "POST", "/api/{id}/collab/run-held", req -> _withnb(h, req, nb -> (collab_run_held!(nb); _json(state_json(nb)))))
     HTTP.register!(router, "GET", "/api/{id}/collab/runs-on", req -> _withnb(h, req, nb -> _json(runs_on(nb))))
     HTTP.register!(router, "GET", "/api/{id}/collab/provenance", req -> _withnb(h, req, nb -> _json(provenance(nb))))
     HTTP.register!(router, "POST", "/api/{id}/collab/provenance", req -> _withnb(h, req, nb -> begin

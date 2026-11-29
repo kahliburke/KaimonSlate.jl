@@ -496,7 +496,7 @@ function cellRegionChip(c) {
     const others = c.blocked === 'others_code';
     const own = (c.blocked === 'locked' || others) && (!c.blockedHost || c.blockedHost === c.id);
     const tip = c.blocked === 'upstream_stopped' ? 'Reads ' + c.blockedHost + ', which was stopped. Running it again runs this one.'
-              : others ? (own ? 'Its code was written by others in the room. It runs here when you run it.'
+              : others ? (own ? 'Its code was written by others in the room. It waits for you before it runs here.'
                               : 'Reads ' + c.blockedHost + ', whose code others in the room wrote and you have not run. Running it runs this one.')
               : own ? 'Locked, with no stored result to restore. Its own ▶ computes it.'
                     : 'Reads ' + c.blockedHost + ', a locked cell not computed yet. Its ▶ computes it.';
@@ -872,7 +872,7 @@ function cellHeaderInner(c) {
     `<span class="cdur">${c.duration != null ? window.slateDuration(c.duration) : ''}</span>` +
     `<span class="previewslot">${_previewBadge(c)}</span>` +
     `<span class="memoslot">${_memoBadge(c)}</span>` +
-    `<span class="badge"${_heldHere(c) ? ' title="Written by others in the room: it runs here when you run it"' : ''}>${_heldHere(c) ? 'held' : c.state}</span>` +
+    `<span class="badge"${_heldHere(c) ? ' title="Written by others in the room: it waits for you before it runs here"' : ''}>${_heldHere(c) ? 'held' : c.state}</span>` +
     '</span>' +   /* end .cellhdr-info */
     '</span>';   /* end .cellhdr-trail */
 }

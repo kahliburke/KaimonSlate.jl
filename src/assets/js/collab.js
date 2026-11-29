@@ -600,7 +600,46 @@
       people.map(x => `<i style="--c:${esc(x.color || '#888')}"${x.me ? ' class="me"' : ''}>${esc((x.name || '?').charAt(0).toUpperCase())}</i>`).join('');
   }
 
+  // The cells others in the room wrote that wait here until this person runs them: one notice for them
+  // all, to go through them or to take the room's code as it is now and run it. Put away, it comes back
+  // when more arrive.
+  let heldSeen = 0, heldAt = -1;
+  function heldNotice() {
+    const held = cells().filter(c => window._heldHere && window._heldHere(c));
+    let box = document.getElementById('cw-asks');
+    let t = box && box.querySelector(':scope > .cw-held');
+    if (held.length <= heldSeen) { heldSeen = Math.min(heldSeen, held.length); if (t) t.remove(); return; }
+    const n = held.length;
+    const text = n === 1 ? '1 cell from the room is held' : `${n} cells from the room are held`;
+    if (t) { t.querySelector('.cw-held-n').textContent = text; return; }
+    if (!box) { box = document.createElement('div'); box.id = 'cw-asks'; document.body.appendChild(box); }
+    t = document.createElement('div');
+    t.className = 'cw-ask-toast cw-held';
+    t.innerHTML = `<div class="cw-ask-top">⏸ <span class="cw-held-n">${esc(text)}</span>` +
+      '<button class="cw-go" data-x title="Put away until more arrive">✕</button></div>' +
+      '<div class="cw-mh">Others in the room wrote their code. It waits for you before it runs here.</div>' +
+      '<div class="cw-row"><button class="cw-btn" data-show>Show me</button><button class="cw-btn go" data-all>Run them all</button></div>';
+    t.onmousedown = e => e.preventDefault();
+    t.querySelector('[data-x]').onclick = () => { heldSeen = cells().filter(c => window._heldHere(c)).length; t.remove(); };
+    t.querySelector('[data-show]').onclick = () => {
+      const ids = cells().filter(c => window._heldHere(c)).map(c => c.id);
+      if (!ids.length) return;
+      heldAt = (heldAt + 1) % ids.length;
+      const el = document.getElementById('cell-' + ids[heldAt]);
+      if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    };
+    t.querySelector('[data-all]').onclick = async () => {
+      t.remove();
+      try {
+        const st = await api('POST', '/api/collab/run-held', {});
+        if (st && st.cells && window.renderAll) window.renderAll(st);
+      } catch (e) { console.warn('collab: the held cells did not run', e); }
+    };
+    box.appendChild(t);
+  }
+
   function decorate() {
+    heldNotice();
     recolor();
     topbar();
     document.querySelectorAll('.collab-who').forEach(el => el.remove());
@@ -762,7 +801,7 @@
     const t = document.createElement('div');
     t.className = 'cw-ask-toast cw-knock'; t.dataset.id = String(m.id);
     t.innerHTML = `<div class="cw-ask-top">🚪 <span>${esc(m.name)} asks to join this notebook</span></div>` +
-      '<div class="cw-mh">They join its room as themselves, with what their role allows. Their code runs here only when you run it.</div>' +
+      '<div class="cw-mh">They join its room as themselves, with what their role allows. Their code waits for you before it runs here.</div>' +
       '<div class="cw-row"><button class="cw-btn go" data-knock="yes">Let them in</button><button class="cw-btn" data-knock="no">Not now</button></div>';
     t.onmousedown = e => e.preventDefault();
     t.querySelectorAll('[data-knock]').forEach(b => b.onclick = () => {

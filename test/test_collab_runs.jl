@@ -275,6 +275,14 @@ end
     @test !("e" in NS.held_cells(nb))
     NS.collab_apply!(nb, [Dict("op" => "source", "id" => "v", "source" => "  \n")])
     @test !("v" in NS.held_cells(nb)) && cell("v").state != RE.BLOCKED
+
+    # Taking the room's code as it is now: every held cell runs, and a later change is held again.
+    NS.collab_apply!(nb, [Dict("op" => "source", "id" => "z", "source" => "z = 20")])
+    @test "z" in NS.held_cells(nb)
+    @test NS.collab_run_held!(nb) == 1 && isempty(NS.held_cells(nb))
+    @test timedwait(() -> cell("w").output !== nothing && cell("w").output.value_repr == "21", 30.0) == :ok
+    NS.collab_apply!(nb, [Dict("op" => "source", "id" => "z", "source" => "z = 30")])
+    @test "z" in NS.held_cells(nb)
 end
 
 @testset "what a notebook tells its project's people of itself is its title and headings, never its code" begin
