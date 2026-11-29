@@ -604,8 +604,13 @@
   // all, to go through them or to take the room's code as it is now and run it. Put away, it comes back
   // when more arrive.
   let heldSeen = 0, heldAt = -1;
+  // A cell someone asks to run here is answered in that ask: allowing it runs it in this notebook.
+  function heldCells() {
+    const asked = new Set(((S && S.hubs && S.hubs.asks) || []).map(a => a.cell));
+    return cells().filter(c => window._heldHere && window._heldHere(c) && !asked.has(c.id));
+  }
   function heldNotice() {
-    const held = cells().filter(c => window._heldHere && window._heldHere(c));
+    const held = heldCells();
     let box = document.getElementById('cw-asks');
     let t = box && box.querySelector(':scope > .cw-held');
     if (held.length <= heldSeen) { heldSeen = Math.min(heldSeen, held.length); if (t) t.remove(); return; }
@@ -620,9 +625,9 @@
       `<div class="cw-mh cw-held-n">${esc(text)}</div>` +
       '<div class="cw-row"><button class="cw-btn" data-show>Show me</button><button class="cw-btn go" data-all>Run them all</button></div>';
     t.onmousedown = e => e.preventDefault();
-    t.querySelector('[data-x]').onclick = () => { heldSeen = cells().filter(c => window._heldHere(c)).length; t.remove(); };
+    t.querySelector('[data-x]').onclick = () => { heldSeen = heldCells().length; t.remove(); };
     t.querySelector('[data-show]').onclick = () => {
-      const ids = cells().filter(c => window._heldHere(c)).map(c => c.id);
+      const ids = heldCells().map(c => c.id);
       if (!ids.length) return;
       heldAt = (heldAt + 1) % ids.length;
       const el = document.getElementById('cell-' + ids[heldAt]);
@@ -753,7 +758,10 @@
     const same = base != null && srcEq(base, a.source);
     const why = a.was ? (same ? ' The code they last ran here.' : ' What changed since they last ran it here:')
               : (same ? ' The cell as it stands here.' : ' It differs from the cell here:');
-    return `<div class="cw-mh"><b>${esc(a.name)}</b> wants to run <b>${esc(id)}</b> on your worker.${why}</div>` +
+    // It computes in this notebook's namespace: the cell here takes its result when it is the same code.
+    const lands = c && srcEq(c.source || '', a.source) ? ' Its result shows in your notebook too.'
+                : ' It computes into your notebook, so your cell waits to run again.';
+    return `<div class="cw-mh"><b>${esc(a.name)}</b> wants to run <b>${esc(id)}</b> on your worker.${why}${same ? lands : ''}</div>` +
       (same ? '' : `<pre class="cw-diff">${(base != null ? lineDiff(base, a.source) : a.source.split('\n').map(x => ['+', x]))
         .map(([k, l]) => `<span class="${k === '+' ? 'add' : k === '-' ? 'del' : ''}">${k} ${esc(l)}</span>`).join('\n')}</pre>`) +
       '<div class="cw-row">' +

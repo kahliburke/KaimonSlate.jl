@@ -1487,6 +1487,29 @@ function _peer_may_run!(peer::String, hash::String)
 end
 
 """
+The last run a peer made here of each cell (its label), for the owner's hub: the code's hash, and the
+run's output as this worker's own runs give it (`nothing` while it runs). The run computed into this
+notebook's namespace, so the owner's notebook takes its result (see `__slate_peer_ran`).
+"""
+const _PEER_RAN = Dict{String,NamedTuple}()
+
+"""
+    __slate_peer_ran(label, hash) -> NamedTuple
+
+The owner's hub asks after a peer's run of cell `label` with code `hash`: `(; state = "none")`,
+`"running"`, or `"done"` with `wire`, its output (as `__slate_eval` returns it), taken once.
+"""
+function __slate_peer_ran(label::String, hash::String)
+    lock(_PEER_LOCK) do
+        r = get(_PEER_RAN, label, nothing)
+        (r === nothing || r.hash != hash) && return (; state = "none")
+        r.wire === nothing && return (; state = "running")
+        delete!(_PEER_RAN, label)
+        return (; state = "done", wire = r.wire)
+    end
+end
+
+"""
     _peer_run(peer, req) -> Dict
 
 Run code for peer `peer`: `req["source"]`, whose SHA-256 must be `req["hash"]`, when this worker's
@@ -1500,7 +1523,9 @@ function _peer_run(peer::String, req::AbstractDict)
     bytes2hex(SHA.sha256(source)) == hash || return Dict("error" => "The code is not the code its hash names")
     why = _peer_may_run!(peer, hash)
     why === nothing || return Dict("error" => why, "hash" => hash)
+    isempty(label) || lock(() -> (_PEER_RAN[label] = (; hash, at = time(), wire = nothing)), _PEER_LOCK)
     w = __slate_eval(source; filename = "peer:" * peer * (isempty(label) ? "" : ":" * label), run_id = "peer:" * peer * ":" * first(hash, 12))
+    isempty(label) || lock(() -> (_PEER_RAN[label] = (; hash, at = time(), wire = w)), _PEER_LOCK)
     return Dict{String,Any}(
         "hash" => hash, "stdout" => String(w.stdout), "stderr" => String(w.stderr),
         "value" => String(w.value_repr), "duration_ms" => Float64(w.duration_ms),
@@ -2116,7 +2141,7 @@ end
 const _CONTROL_TOOLS = Set([
     "__slate_running", "__slate_cancel", "__slate_cancel_cells", "__slate_ports",
     "__slate_client_key", "__slate_server_key", "__slate_authorize_client", "__slate_revoke_client",
-    "__slate_peer_policy",
+    "__slate_peer_policy", "__slate_peer_ran",
     "__slate_probe_peer",
     # The hub's answer to a cluster operation a task here is parked on. Queued behind the default
     # lane, it waits on the very calls that are waiting for it.
@@ -3078,6 +3103,7 @@ end
 function tools()
     return KaimonGate.GateTool[
         KaimonGate.GateTool("__slate_peer_policy", __slate_peer_policy),
+        KaimonGate.GateTool("__slate_peer_ran", __slate_peer_ran),
         KaimonGate.GateTool("__slate_cluster_status", __slate_cluster_status),
         KaimonGate.GateTool("__slate_cluster_forget", __slate_cluster_forget),
         KaimonGate.GateTool("__slate_matrix_render", __slate_matrix_render),

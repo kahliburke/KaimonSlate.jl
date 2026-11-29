@@ -285,6 +285,38 @@ end
     @test "z" in NS.held_cells(nb)
 end
 
+@testset "another's run on this notebook's worker shows in this notebook when it is the cell's code" begin
+    p = joinpath(mktempdir(), "ran.jl"); write(p, "#%% code id=z\nz = 1\n#%% code id=w\nw = z + 1\n")
+    rep = RE.parse_report(read(p, String)); RE.build_dependencies!(rep)
+    nb = NS.LiveNotebook("ran", p, rep, RE.InProcessKernel(), 1, String[], String[], ReentrantLock(),
+                         Channel{String}[], ReentrantLock(), "", false, Dict{String,String}())
+    cell(id) = nb.report.cells[findfirst(c -> c.id == id, nb.report.cells)]
+    NS._eval!(nb; wait_all = true)
+    wire = (; stdout = "", mime = Tuple{String,Vector{UInt8}}[], binds = NamedTuple[], echarts = Any[], tables = Any[],
+              value_repr = "7", exception = nothing, backtrace = nothing, duration_ms = 3.0, trace = Any[], stderr = "")
+    sha(s) = bytes2hex(SHA.sha256(s))
+
+    # The room's code for z, held here; the other's run of that code is taken as z's run, and its reader waits.
+    NS.collab_apply!(nb, [Dict("op" => "source", "id" => "z", "source" => "z = 7")])
+    @test "z" in NS.held_cells(nb)
+    @test NS.peer_ran_here!(nb, "z", sha("z = 7"), wire; by = "Kahli") == :taken
+    @test cell("z").state == RE.FRESH && cell("z").output.value_repr == "7"
+    @test !("z" in NS.held_cells(nb)) && cell("w").state == RE.STALE
+
+    # A run of other code than the cell's: the cell and its reader wait for a run here.
+    NS._eval!(nb; wait_all = true)
+    @test NS.peer_ran_here!(nb, "z", sha("z = 8"), wire) == :stale
+    @test cell("z").state == RE.STALE && cell("w").state == RE.STALE
+    @test NS.peer_ran_here!(nb, "gone", sha("x"), wire) == :gone
+
+    # Let go, the hub asks the worker after the run until it is done, and takes it.
+    NS._eval!(nb; wait_all = true)
+    asked = Ref(0)
+    w = (; ran = (c, h) -> (asked[] += 1; asked[] < 3 ? (; state = "running") : (; state = "done", wire)))
+    NS._peer_ran_watch(nb, w, "z", sha("z = 7"), "Kahli")
+    @test asked[] == 3 && cell("z").output.value_repr == "7"
+end
+
 @testset "what a notebook tells its project's people of itself is its title and headings, never its code" begin
     nb, r = peer_notebook("#%% md id=intro\n# Reef survey\n\nNotes.\n#%% code id=a\n# a code comment, not a heading\nx = 1\n" *
                           "#%% md id=m\n## Bootstrap\n### The interval\n")

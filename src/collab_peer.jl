@@ -116,7 +116,8 @@ const RUN_ASK_SECONDS = 300.0
 
 """
 The notebook's worker, when it is one others can run code on (a gated worker serving CURVE):
-`(; endpoint, server_key, policy!)`, `policy!(toml)` giving it the policy.
+`(; endpoint, server_key, policy!, ran)`, `policy!(toml)` giving it the policy and `ran(cell, hash)`
+asking after a peer's run of a cell there (the worker's `__slate_peer_ran`).
 """
 function _shared_worker(nb)
     k = nb.kernel
@@ -124,7 +125,8 @@ function _shared_worker(nb)
     keys = ReportEngine._local_curve_keys()
     keys === nothing && error("This notebook's worker serves without CURVE, so it cannot tell who asks: it runs nothing for others")
     return (; server_key = keys.server, endpoint = "tcp://127.0.0.1:$(k.port)",
-              policy! = toml -> ReportEngine._tool(k, "__slate_peer_policy", Dict("policy" => toml)))
+              policy! = toml -> ReportEngine._tool(k, "__slate_peer_policy", Dict("policy" => toml)),
+              ran = (cell, hash) -> ReportEngine._tool(k, "__slate_peer_ran", Dict("label" => cell, "hash" => hash); timeout = 15.0))
 end
 "How a notebook's worker is reached: `_shared_worker`, or a stand-in."
 const _WORKER_OF = Ref{Any}(_shared_worker)
@@ -173,7 +175,7 @@ function _run_asked!(l::HubLink, p::HubPeer, m)
     collab_hosted() && lock(() -> (get!(() -> RunAllowance(p.name), _ALLOWED, (l.room, p.key)).always = true), _ALLOWED_LOCK)
     if _allowed(l.room, p.key, hash)
         lock(() -> (_LAST_RUN[(l.room, p.key, cell)] = source), _ALLOWED_LOCK)
-        return _run_go!(p, id, w, l.room)
+        return _run_go!(p, id, w, l.room; nb = l.nb, cell, hash, name = p.name)
     end
     ReportEngine._rlog("collab: $(p.name) asks to run $cell; waiting for this hub's person")
     was = lock(() -> get(_LAST_RUN, (l.room, p.key, cell), ""), _ALLOWED_LOCK)
@@ -181,9 +183,70 @@ function _run_asked!(l::HubLink, p::HubPeer, m)
     _hubs_changed(l)
 end
 
-function _run_go!(p::HubPeer, id, w, room::AbstractString)
+function _run_go!(p::HubPeer, id, w, room::AbstractString; nb = nothing, cell = "", hash = "", name = "")
     _push_policy!(w, room)
     _hub_send(p, Dict("t" => "run_answer", "id" => id, "ok" => true, "server_key" => w.server_key))
+    (nb === nothing || isempty(cell) || !hasproperty(w, :ran)) || errormonitor(Threads.@spawn _peer_ran_watch(nb, w, cell, hash, name))
+    return nothing
+end
+
+# How long the other hub has to start a run it was let go with, and the longest a run is waited for.
+const PEER_RAN_START_SECONDS = 90.0
+const PEER_RAN_MAX_SECONDS = 6 * 3600.0
+
+# A run let go on this notebook's worker computes into its namespace: once it is done, this notebook
+# takes its result (`peer_ran_here!`). Asked of the worker until it says so, or the run never starts.
+function _peer_ran_watch(nb, w, cell::AbstractString, hash::AbstractString, name::AbstractString)
+    t0, started, wait = time(), false, 0.25
+    while time() - t0 < PEER_RAN_MAX_SECONDS
+        sleep(wait); wait = min(2.0, wait * 1.5)
+        r = try w.ran(String(cell), String(hash)) catch; continue end
+        st = string(get(r, :state, "none"))
+        if st == "done"
+            peer_ran_here!(nb, cell, hash, r.wire; by = name)
+            return
+        end
+        started |= st == "running"
+        (!started && time() - t0 > PEER_RAN_START_SECONDS) && return
+    end
+end
+
+"""
+    peer_ran_here!(nb, cell, hash, wire; by) -> Symbol
+
+Another person's run of cell `cell` (code `hash`) has computed into notebook `nb`'s namespace on its
+worker. When the cell here is that code, it takes the run's output as its own run's (`:taken`): its
+hold lets go, and its readers wait for a run. Otherwise the values it writes are another version's,
+so it and its readers wait for a run (`:stale`). `:gone` when the cell is no longer here.
+"""
+function peer_ran_here!(nb, cell::AbstractString, hash::AbstractString, wire; by::AbstractString = "")
+    taken = lock(nb.lock) do
+        i = _index_of(nb.report.cells, cell)
+        i === nothing && return :gone
+        c = nb.report.cells[i]
+        c.run === nothing || return :busy
+        readers = dependents_of(nb.report, Set([String(cell)]))
+        if bytes2hex(SHA.sha256(c.source)) == hash
+            out = ReportEngine._wire_to_output(wire)
+            c.binds = out.binds
+            ReportEngine.mark_result!(c, out)
+            _release_held_on!(nb, cell, c.state)
+            touched = [c]
+        else
+            ReportEngine.restale!(c)
+            touched = [c]
+        end
+        for d in nb.report.cells
+            (d.id in readers && d.id != cell && d.run === nothing) && ReportEngine.restale!(d) && push!(touched, d)
+        end
+        nb.version += 1
+        foreach(x -> _broadcast_progress(nb, x), touched)
+        bytes2hex(SHA.sha256(c.source)) == hash ? :taken : :stale
+    end
+    taken == :taken && hold_cells!(nb, [String(cell)]; held = false)
+    ReportEngine._rlog("collab: $(isempty(by) ? "another hub" : by)'s run of $cell " *
+                       (taken == :taken ? "shows here" : taken == :stale ? "was of other code: it waits for a run here" : "is not shown ($taken)"))
+    return taken
 end
 
 """
@@ -214,7 +277,7 @@ function collab_answer!(nb, peer::AbstractString, cell::AbstractString, answer::
         push!(x.once, (; id = bytes2hex(rand(UInt8, 8)), hash = a.hash, at = time()))
         _LAST_RUN[(l.room, a.key, a.cell)] = a.source
     end
-    _run_go!(p, a.id, w, l.room)
+    _run_go!(p, a.id, w, l.room; nb, cell = a.cell, hash = a.hash, name = a.name)
     return (; cell = a.cell, answer)
 end
 
