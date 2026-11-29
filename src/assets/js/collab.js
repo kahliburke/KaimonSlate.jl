@@ -610,14 +610,14 @@
     let t = box && box.querySelector(':scope > .cw-held');
     if (held.length <= heldSeen) { heldSeen = Math.min(heldSeen, held.length); if (t) t.remove(); return; }
     const n = held.length;
-    const text = n === 1 ? '1 cell from the room is held' : `${n} cells from the room are held`;
+    const text = n === 1 ? '1 cell others wrote is waiting.' : `${n} cells others wrote are waiting.`;
     if (t) { t.querySelector('.cw-held-n').textContent = text; return; }
     if (!box) { box = document.createElement('div'); box.id = 'cw-asks'; document.body.appendChild(box); }
     t = document.createElement('div');
     t.className = 'cw-ask-toast cw-held';
-    t.innerHTML = `<div class="cw-ask-top">⏸ <span class="cw-held-n">${esc(text)}</span>` +
+    t.innerHTML = '<div class="cw-ask-top">⏸ <span>OK to run cells from the shared notebook?</span>' +
       '<button class="cw-go" data-x title="Put away until more arrive">✕</button></div>' +
-      '<div class="cw-mh">Others in the room wrote their code. It waits for you before it runs here.</div>' +
+      `<div class="cw-mh cw-held-n">${esc(text)}</div>` +
       '<div class="cw-row"><button class="cw-btn" data-show>Show me</button><button class="cw-btn go" data-all>Run them all</button></div>';
     t.onmousedown = e => e.preventDefault();
     t.querySelector('[data-x]').onclick = () => { heldSeen = cells().filter(c => window._heldHere(c)).length; t.remove(); };
