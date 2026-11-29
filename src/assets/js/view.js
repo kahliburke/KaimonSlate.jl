@@ -482,6 +482,11 @@ function blockedText(c) {
   return BLOCKED_TEXT[code] || code.replace(/_/g, ' ');
 }
 
+// A cell whose code others in the room wrote, waiting for this person to run it: shown as held, not
+// as a failure (see held_cells in collab.jl).
+const _heldHere = c => !!(c && c.state === 'blocked' && c.blocked === 'others_code' && (!c.blockedHost || c.blockedHost === c.id));
+window._heldHere = _heldHere;
+
 function cellRegionChip(c) {
   const set = _cellRegionSet();
   const blocked = !!(c && c.state === 'blocked' && c.blocked);
@@ -867,7 +872,7 @@ function cellHeaderInner(c) {
     `<span class="cdur">${c.duration != null ? window.slateDuration(c.duration) : ''}</span>` +
     `<span class="previewslot">${_previewBadge(c)}</span>` +
     `<span class="memoslot">${_memoBadge(c)}</span>` +
-    `<span class="badge">${c.state}</span>` +
+    `<span class="badge"${_heldHere(c) ? ' title="Written by others in the room: it runs here when you run it"' : ''}>${_heldHere(c) ? 'held' : c.state}</span>` +
     '</span>' +   /* end .cellhdr-info */
     '</span>';   /* end .cellhdr-trail */
 }

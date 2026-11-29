@@ -525,7 +525,8 @@ function Cell({ cell, selectedId, selSet, live, focusId, editingId, collapsed, q
       }
     }
     const badge = el.querySelector('.badge');     // header renders c.state; reflect the live state
-    if (badge && badge.textContent !== state) badge.textContent = state;
+    const word = window._heldHere && window._heldHere(c) ? 'held' : state;   // others' code waiting to be run here (view.js)
+    if (badge && badge.textContent !== word) badge.textContent = word;
     // Durable-cache badge — the memo verdict arrives with a run (celldone), AFTER the header mounted,
     // so patch it in place (like `.badge`) keyed on memo+reason rather than re-rendering the header.
     const head = el.querySelector('.cellhead');
