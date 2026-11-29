@@ -567,6 +567,7 @@
       if (!bar) return;
       el = document.createElement('button');
       el.id = 'cowrite-status';
+      el.onmousedown = e => e.preventDefault();   // the focus stays put, so nothing is drawn again under the press
       el.onclick = () => ui.open();
       bar.insertBefore(el, bar.querySelector('.menuwrap'));
     }
@@ -675,8 +676,10 @@
       span.innerHTML = html;
       span.dataset.html = html;
       kept.add(span);
-      // The header's lead takes a press for selecting and dragging the cell: not these.
-      span.onmousedown = span.onpointerdown = e => e.stopPropagation();
+      // The header's lead takes a press for selecting and dragging the cell: not these. A press keeps the
+      // focus where it is: an editor losing it saves and draws the cell again, chips included, before the click.
+      span.onpointerdown = e => e.stopPropagation();
+      span.onmousedown = e => { e.stopPropagation(); e.preventDefault(); };
       span.querySelectorAll('[data-where]').forEach(b => b.onclick = e => { e.stopPropagation(); whereMenu(b, b.dataset.where); });
       span.querySelectorAll('[data-ask]').forEach(b => b.onclick = e => { e.stopPropagation(); askMenu(b, b.dataset.ask, b.dataset.peer); });
       head.appendChild(span);

@@ -237,6 +237,37 @@ end
     end
 end
 
+@testset "code others in the room changed waits here until this hub's person runs it" begin
+    p = joinpath(mktempdir(), "held.jl"); write(p, "#%% code id=z\nz = 1\n#%% code id=w\nw = z + 1\n")
+    rep = RE.parse_report(read(p, String)); RE.build_dependencies!(rep)
+    nb = NS.LiveNotebook("held", p, rep, RE.InProcessKernel(), 1, String[], String[], ReentrantLock(),
+                         Channel{String}[], ReentrantLock(), "", false, Dict{String,String}())
+    cell(id) = nb.report.cells[findfirst(c -> c.id == id, nb.report.cells)]
+    NS._eval!(nb; wait_all = true)
+    @test cell("w").output.value_repr == "2"
+
+    # Another's change is saved and held, and its reader waits on it, through a run of the notebook too.
+    NS.collab_apply!(nb, [Dict("op" => "source", "id" => "z", "source" => "z = 10")])
+    @test cell("z").source == "z = 10" && "z" in NS.held_cells(nb)
+    NS._restale_blocked!(nb)
+    NS._eval!(nb; wait_all = true)
+    @test (cell("z").state, cell("z").blocked) == (RE.BLOCKED, NS.WAIT_OTHERS_CODE)
+    @test (cell("w").state, cell("w").blocked, cell("w").blocked_host) == (RE.BLOCKED, NS.WAIT_OTHERS_CODE, "z")
+    @test Base.invokelatest(getglobal, nb.report.mod, :z) == 1
+
+    # A cell the room adds is held too.
+    NS.collab_apply!(nb, [Dict("op" => "insert", "id" => "v", "kind" => "code", "source" => "v = 5", "after" => "w")])
+    @test "v" in NS.held_cells(nb)
+
+    # This hub's person runs the changed cell: it runs, and its reader with it. The added one still waits.
+    NS.edit_cell!(nb, "z", "z = 10"; force = true)
+    NS._eval!(nb; wait_all = true)
+    @test cell("z").output.value_repr == "10"
+    @test cell("w").output.value_repr == "11"
+    @test !("z" in NS.held_cells(nb)) && "v" in NS.held_cells(nb)
+    @test cell("v").state == RE.BLOCKED
+end
+
 @testset "what another's worker shows runs no script on this page" begin
     html(c) = String(copy(c.data))
     @test NS._peer_display("image/png", UInt8[1, 2]).mime == "image/png"

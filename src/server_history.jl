@@ -2010,6 +2010,8 @@ function edit_cell!(nb::LiveNotebook, id::AbstractString, source::AbstractString
         idx = findfirst(c -> c.id == id, cells)
         idx === nothing && return
         editable(cells[idx].kind) || return      # a cell a newer Slate wrote stays as written
+        # This hub's person running the cell: code another wrote in the room may now run here.
+        run && hold_cells!(nb, (String(id),); held = false)
         # A WEB cell's stored source must be the CANONICAL `@web(...)` skin, because the browser edits it
         # as three panes and reassembles it with `_webSkin` on every keystroke-check. Store a merely
         # equivalent spelling — `js"""x"""` where the skin writes `js"""\nx\n"""`, which is what an

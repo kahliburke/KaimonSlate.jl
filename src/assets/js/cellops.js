@@ -6,6 +6,8 @@ async function runCell(id, force = false) {
   // An ERRORED cell always re-runs on an explicit run (⇧⏎ / palette), even with unchanged source —
   // the whole point is to retry it. A clean cell with unchanged source is still skipped (advance-only).
   if (!force && before && before.state === 'errored') force = true;
+  // So does a cell held because others in the room wrote its code: running it is what lets it run here.
+  if (!force && before && before.state === 'blocked' && before.blocked === 'others_code') force = true;
   setState(id, 'running');
   // A DELIBERATE run (⇧⏎ / ▶) must re-execute even if the output is byte-identical: clear the output-swap
   // dedupe marker so `_swapOutput` re-renders (and re-runs a web fragment's <script>) instead of skipping

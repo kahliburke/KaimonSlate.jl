@@ -283,18 +283,55 @@ end
 # ── The room's changes, applied here ─────────────────────────────────────────────────────────────
 # What the others in the room changed in the notebook reaches this hub as operations on its cells.
 # None runs anything: another person's code runs on this machine only when its owner runs it. A cell
-# that gains or loses inputs is marked stale, as an edit marks it.
+# that gains or loses inputs is marked stale, as an edit marks it. A cell whose code another changed is
+# held (`held_cells`): no run of the notebook takes it up until this hub's person runs that cell.
+
+const _HELD = WeakKeyDict{Any,Set{String}}()
+const _HELD_LOCK = ReentrantLock()
+
+"""
+    held_cells(nb) -> Set{String}
+
+The cells of notebook `nb` whose code others in its room changed and this hub's person has not run
+since. Each waits until they run it (`edit_cell!`), and the cells reading it wait with it. Kept in the
+notebook's sidecar, so a restart holds them still.
+"""
+held_cells(nb) = lock(_HELD_LOCK) do
+    get!(_HELD, nb) do
+        Set{String}(String.(something(SlateHistory.read_side(nbdoc(nb), "held"), String[])))
+    end
+end
+
+"Hold cells `ids` of `nb` (`held = false`: let them go)."
+function hold_cells!(nb, ids; held::Bool = true)
+    s = held_cells(nb)
+    moved = lock(_HELD_LOCK) do
+        n = length(s)
+        held ? union!(s, ids) : setdiff!(s, ids)
+        length(s) != n
+    end
+    moved && SlateHistory.write_side!(nbdoc(nb), "held", sort!(collect(s)))
+    return moved
+end
+
+# Whether a cell with this kind and text runs code here: code, or a markdown or web cell with
+# expressions in it.
+_runs_code(kind, source) = ReportEngine.evaluates(kind) ||
+    (ReportEngine.interpolates(kind) && !isempty(ReportEngine.is_prose(kind) ? ReportEngine._md_interp_exprs(source) :
+                                                                              ReportEngine._web_interp_exprs(source)))
 
 """
     collab_apply!(nb, ops) -> Int
 
-Apply the room's operations to notebook `nb` without running any cell: `insert` (`id`, `kind`,
+Apply the room's operations to notebook `nb` without running any cell, holding each whose code they
+change until this hub's person runs it (`held_cells`): `insert` (`id`, `kind`,
 `source`, `tags`, after the cell `after`, first when empty), `delete` (`id`), `move` (`id` to after
 `after`), `kind` (`id`, `kind`), `tags` (`id`, `tags`) and `source` (`id`, `source`). One undo step
 for the structural ones. Returns how many applied.
 """
 function collab_apply!(nb, ops)
     applied = 0
+    held = String[]
     structural = any(op -> get(op, "op", "") in ("insert", "delete", "move"), ops)
     lock(nb.lock) do
         cells = nb.report.cells
@@ -310,6 +347,7 @@ function collab_apply!(nb, ops)
                 tags = get(op, "tags", nothing)
                 tags isa AbstractVector && union!(c.flags, setdiff(_parse_tag_symbols(tags), ReportEngine._INTERNAL_FLAGS))
                 insert!(cells, place(String(get(op, "after", ""))), c)
+                _runs_code(c.kind, c.source) && push!(held, id)
             elseif kind == "delete"
                 i === nothing && continue
                 _preempt_superseded!(nb, (cells[i],))
@@ -328,6 +366,7 @@ function collab_apply!(nb, ops)
             elseif kind == "source"
                 i === nothing && continue
                 replace_cells!(nb, Dict(id => String(get(op, "source", ""))); label = "from the room")
+                _runs_code(cells[i].kind, cells[i].source) && push!(held, id)
             else
                 continue
             end
@@ -342,6 +381,7 @@ function collab_apply!(nb, ops)
             end
             _persist!(nb; label = "from the room")
         end
+        isempty(held) || hold_cells!(nb, held)
     end
     return applied
 end

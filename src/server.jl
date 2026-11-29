@@ -1335,6 +1335,9 @@ const WAIT_LOCKED = "locked"
 # A cell reading a STOPPED one. It would run on whatever the stopped run left behind, so it waits for
 # that cell to run again; `blocked_host` carries the stopped cell's id, here and in cells further down.
 const WAIT_UPSTREAM_STOPPED = "upstream_stopped"
+# A cell whose code others in the notebook's room changed, held until this hub's person runs it
+# (`held_cells`); `blocked_host` carries its id, so a cell reading it says which cell it waits on.
+const WAIT_OTHERS_CODE = "others_code"
 
 # Why a notebook's first worker on region `r` has to go through preparing it, or `""` when it need not.
 # The machine's answer for this project on the kind of node the region gets (`env_readiness`), the same
@@ -5255,9 +5258,10 @@ function _drop_runs!(nb::LiveNotebook)
 end
 
 # Cells waiting on `cid` go back to stale once it has run: those held because it was stopped, and,
-# once it holds a result (computed or restored), those held because it was a locked cell without one.
+# once it holds a result (computed or restored), those held because it was a locked cell without one
+# or a cell whose code others wrote.
 function _release_held_on!(nb::LiveNotebook, cid::AbstractString, state)
-    waits = state == BLOCKED ? (WAIT_UPSTREAM_STOPPED,) : (WAIT_UPSTREAM_STOPPED, WAIT_LOCKED)
+    waits = state == BLOCKED ? (WAIT_UPSTREAM_STOPPED,) : (WAIT_UPSTREAM_STOPPED, WAIT_LOCKED, WAIT_OTHERS_CODE)
     for c in nb.report.cells
         (c.state == BLOCKED && c.blocked in waits && c.blocked_host == cid && c.id != cid) || continue
         ReportEngine.restale!(c) && _broadcast_progress(nb, c)
@@ -5330,6 +5334,8 @@ function _eval_one_run!(nb::LiveNotebook, cid::AbstractString, run::ReportEngine
         msg = ReportEngine.parse_error_text(cell.source)
         isempty(msg) || return _settle!(c -> ReportEngine.mark_errored!(c, msg), nb, cid, run)
     end
+    # Code another person wrote in the room runs here only when this hub's person runs it.
+    cid in held_cells(nb) && return _settle!(c -> ReportEngine.mark_blocked!(c, WAIT_OTHERS_CODE, cid), nb, cid, run)
     # A cell whose input is waiting waits too, for the same thing, and a cell whose input was stopped
     # waits for that cell to run again. Run now it could only fail on a name its upstream has not
     # produced, or compute from what a stopped run left behind. Whatever re-runs the upstream re-runs

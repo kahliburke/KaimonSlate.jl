@@ -471,7 +471,8 @@ function _cellRegionSet() {
 // itself rather than as nothing, so a new one is visible instead of silently blank.
 const BLOCKED_TEXT = { queued: 'queued', not_signed_in: 'not signed in', connecting: 'connecting',
                        not_requested: 'run to request a node', needs_prepare: 'prepare the region',
-                       preparing: 'preparing', locked: 'locked', upstream_stopped: 'upstream stopped' };
+                       preparing: 'preparing', locked: 'locked', upstream_stopped: 'upstream stopped',
+                       others_code: 'written in the room' };
 // The waits something is working through. The rest wait for a person (a run, a prepare, a sign-in),
 // and a clock on those reads as if they would end by themselves.
 const BLOCKED_TICKS = new Set(['queued', 'connecting', 'preparing']);
@@ -486,14 +487,17 @@ function cellRegionChip(c) {
   const blocked = !!(c && c.state === 'blocked' && c.blocked);
   // A locked cell with nothing to restore, or a cell reading one or one that was stopped: not a wait on
   // a machine, so no clock, but still WHERE it runs, and the cell it waits on as a link to that cell.
-  if (blocked && (c.blocked === 'locked' || c.blocked === 'upstream_stopped')) {
-    const own = c.blocked === 'locked' && (!c.blockedHost || c.blockedHost === c.id);
+  if (blocked && (c.blocked === 'locked' || c.blocked === 'upstream_stopped' || c.blocked === 'others_code')) {
+    const others = c.blocked === 'others_code';
+    const own = (c.blocked === 'locked' || others) && (!c.blockedHost || c.blockedHost === c.id);
     const tip = c.blocked === 'upstream_stopped' ? 'Reads ' + c.blockedHost + ', which was stopped. Running it again runs this one.'
+              : others ? (own ? 'Its code was written by others in the room. It runs here when you run it.'
+                              : 'Reads ' + c.blockedHost + ', whose code others in the room wrote and you have not run. Running it runs this one.')
               : own ? 'Locked, with no stored result to restore. Its own ▶ computes it.'
                     : 'Reads ' + c.blockedHost + ', a locked cell not computed yet. Its ▶ computes it.';
     const loc = _cellRunLoc(c);
     const place = loc ? `${loc.local ? '💻' : _regIcon(loc.name)} ${_esc(loc.name || 'local')} ` : '';
-    const wait = own ? '▶ to compute'
+    const wait = own ? (others ? 'written in the room · ▶ to run here' : '▶ to compute')
       : `waits on <a class="cregjump" title="go to ${_esc(c.blockedHost)}"` +
         ` onmousedown="event.stopPropagation(); window.selectCell && window.selectCell('${_esc(c.blockedHost)}', true)">` +
         `${_esc(c.blockedHost)}</a>`;
