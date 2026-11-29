@@ -355,6 +355,12 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
 /* Featured "Sites" strip (published local sites), full-width under the header. Collapses when empty. */
 .sitesband{max-width:1160px;margin:0 0 26px;}.sitesband:empty{display:none;}
 .nnproj select{width:100%;background:#0d1120;color:#d4d8e8;border:1px solid #2c3250;border-radius:6px;padding:5px 8px;font:inherit}.imrow label.nnwho{display:flex;align-items:center;gap:6px;margin:4px 0;font-size:.85rem;color:#c8cce0;text-transform:none;letter-spacing:normal;font-weight:400}.nnpeople{margin-left:20px;max-height:160px;overflow:auto}
+body.hosted .open,body.hosted .colL,body.hosted #sessions .empty{display:none}
+.hnnew{display:flex;gap:8px;align-items:center;margin-bottom:10px}.hnnew input{flex:1;max-width:520px;background:#0d1120;color:#d4d8e8;border:1px solid #2c3250;border-radius:7px;padding:7px 10px;font:inherit}
+.hnmsg{color:#e57575;font-size:.85rem}.hnlist{display:flex;flex-direction:column;border:1px solid #262b40;border-radius:10px;overflow:hidden}
+.hnrow{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.2fr) minmax(0,1.5fr) auto;gap:12px;align-items:center;padding:9px 12px;color:#d4d8e8;text-decoration:none;border-top:1px solid #1f2336}
+.hnrow:first-child{border-top:0}.hnrow:hover{background:#161a29}.hntitle{font-weight:600;overflow-wrap:anywhere}.hnname{color:#7a82a4;font-size:.82rem;font-family:ui-monospace,monospace;overflow-wrap:anywhere}
+.hnwho{font-size:.84rem;color:#c8cce0;display:flex;align-items:center;gap:6px}.hnwhen{color:#7a82a4;font-size:.8rem;white-space:nowrap}
 .workingband{max-width:1160px;margin:0 0 26px;}.workingband:empty{display:none;}
 .wkcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;}
 .wkcard{background:#141826;border:1px solid #262b40;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:5px;}
@@ -538,6 +544,7 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
 </div>
 <div id="published" class="sitesband"></div>
 <div id="working" class="workingband"></div>
+<div id="hostednbs" class="workingband"></div>
 <!-- Opener spans the full width ABOVE the columns, so the path input keeps a long line of its own
      (and doesn't get squeezed into the narrow notebooks column). -->
 <div class="open">
@@ -2136,7 +2143,8 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
 <link rel="stylesheet" href="/assets/shared.css">
 <link rel="stylesheet" href="/assets/ansi.css">
 <script src="/assets/js/esc.js"></script>
-<script src="/assets/js/working.js"></script>  <!-- Working now at the knowledge bases this hub is signed in to -->   <!-- window.slateEscHtml, for ansi.js -->
+<script src="/assets/js/working.js"></script>
+<script src="/assets/js/hostednb.js"></script>  <!-- a hosted hub: its project's notebooks, and a new one by title -->  <!-- Working now at the knowledge bases this hub is signed in to -->   <!-- window.slateEscHtml, for ansi.js -->
 <script src="/assets/js/ansi.js"></script>  <!-- window.slateAnsiHtml: a prepare's activity log in its own colours -->
 <script type="module" src="/assets/js/remotes.js"></script>
 <script type="module" src="/assets/js/sessions.js"></script>

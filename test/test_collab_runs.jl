@@ -764,3 +764,28 @@ end
     NS.collab_apply!(nb, [Dict("op" => "source", "id" => "z", "source" => "z = 7")])
     @test "z" in NS.held_cells(nb)
 end
+
+@testset "a hosted hub lists its project's notebooks, makes one from a title, and opens nothing outside its folder" begin
+    dir = mktempdir()
+    mkpath(joinpath(dir, "rooms"))
+    write(joinpath(dir, "survey.jl"), "#%% code id=a\n# a comment, not a title\na = 1\n#%% md id=intro\n@md\"\"\"\n# Reef survey\n\"\"\"\n")
+    write(joinpath(dir, "rooms", "copy.jl"), "#%% md id=intro\n# A joined copy\n")
+    old = Dict(k => get(ENV, k, nothing) for k in ("KAIMONSLATE_HOSTED", "KAIMONSLATE_PROJECT_DIR", "KAIMONSLATE_JOIN_DIR"))
+    h = (; notebooks = Dict{String,Any}(), lock = ReentrantLock())
+    try
+        @test NS.hosted_dir() == "" && NS.hosted_allows("/etc/passwd")              # a hub of one's own opens anything
+        ENV["KAIMONSLATE_HOSTED"] = "zemi"; ENV["KAIMONSLATE_JOIN_DIR"] = joinpath(dir, "rooms")
+        @test NS.hosted_dir() == normpath(dir)                                     # the folder holding its join folder
+        @test NS.hosted_allows(joinpath(dir, "survey.jl")) && NS.hosted_allows(joinpath(dir, "rooms", "copy.jl"))
+        @test !NS.hosted_allows("/etc/passwd") && !NS.hosted_allows(joinpath(dir, "..", "elsewhere.jl")) && !NS.hosted_allows(dir * "-other/x.jl")
+        nbs = NS.hosted_notebooks(h)
+        @test [n["name"] for n in nbs] == ["survey.jl"] && only(nbs)["title"] == "Reef survey" && only(nbs)["open"] == ""
+        p = NS.hosted_new_notebook!("Tide gauges: 2026")
+        @test basename(p) == "tide_gauges_2026.jl" && dirname(p) == normpath(dir) && NS._file_title(p) == "Tide gauges: 2026"
+        @test basename(NS.hosted_new_notebook!("Tide gauges 2026")) == "tide_gauges_2026_2.jl"
+        @test_throws ErrorException NS.hosted_new_notebook!("   ")
+        @test length(NS.hosted_notebooks(h)) == 3
+    finally
+        for (k, v) in old; v === nothing ? delete!(ENV, k) : (ENV[k] = v); end
+    end
+end

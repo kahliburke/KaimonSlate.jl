@@ -92,6 +92,87 @@ end
 
 collab_hosted() = get(ENV, "KAIMONSLATE_HOSTED", "") == "zemi"
 
+# ── A hosted hub's own notebooks ──────────────────────────────────────────────────────────────────
+# Its project's notebooks are kept in one folder (`KAIMONSLATE_PROJECT_DIR`, else the one holding its
+# join folder, `<project folder>/rooms`), and its front page lists them; a new one is made there from
+# a title. Nothing is opened from outside that folder: the container's other files are not its people's.
+
+"The folder a hosted hub keeps its project's notebooks in; `\"\"` on a hub that is not hosted."
+function hosted_dir()
+    collab_hosted() || return ""
+    d = strip(get(ENV, "KAIMONSLATE_PROJECT_DIR", ""))
+    isempty(d) || return normpath(abspath(String(d)))
+    j = strip(get(ENV, "KAIMONSLATE_JOIN_DIR", ""))
+    return isempty(j) ? "" : normpath(dirname(abspath(String(j))))
+end
+
+"Whether path `p` may be opened here: anywhere on a hub of one's own, within its project's folder on a hosted one."
+function hosted_allows(p::AbstractString)
+    collab_hosted() || return true
+    d = hosted_dir()
+    isempty(d) && return false
+    q = normpath(abspath(expanduser(String(p))))
+    return q == d || startswith(q, rstrip(d, '/') * "/")
+end
+
+# A notebook file's title: the first heading of its first markdown cells; `""` for none.
+function _file_title(path::AbstractString)
+    md = false
+    for l in eachline(path)
+        if startswith(l, "#%%")
+            md = occursin(r"^#%%\s*md\b", l)
+        elseif md
+            m = match(r"^\s{0,3}#\s+(.+?)\s*#*\s*$", l)
+            m === nothing || return first(String(m.captures[1]), 120)
+        end
+    end
+    return ""
+end
+
+"""
+    hosted_notebooks(h) -> Vector{Dict}
+
+The notebooks in this hosted hub's project folder (the copies it joined apart), each `path`, `name`,
+`title`, `changed` (its file's time), `open` (its id here when open) and `people` (who has it open).
+"""
+function hosted_notebooks(h)
+    d = hosted_dir()
+    (isempty(d) || !isdir(d)) && return Dict{String,Any}[]
+    open = Dict(normpath(abspath(String(nb.path))) => nb.id for nb in lock(() -> collect(values(h.notebooks)), h.lock))
+    out = Dict{String,Any}[]
+    for f in readdir(d)
+        p = joinpath(d, f)
+        (endswith(f, ".jl") && isfile(p)) || continue
+        id = get(open, p, "")
+        push!(out, Dict{String,Any}("path" => p, "name" => f, "title" => (try _file_title(p) catch; "" end),
+                                    "changed" => mtime(p), "open" => id, "people" => isempty(id) ? String[] : hosted_viewers(id)))
+    end
+    return sort!(out; by = x -> -x["changed"])
+end
+
+"""
+    hosted_new_notebook!(title) -> String
+
+Make a notebook titled `title` in this hosted hub's project folder, its file named from the title
+(another number on it when that name is taken). Returns its path.
+"""
+function hosted_new_notebook!(title::AbstractString)
+    d = hosted_dir()
+    isempty(d) && error("This hub keeps no project folder")
+    t = first(strip(replace(String(title), r"[\r\n]+" => " ")), 120)
+    isempty(t) && error("Give the notebook a title")
+    stem = strip(replace(lowercase(t), r"[^a-z0-9]+" => "_"), '_')
+    isempty(stem) && (stem = "notebook")
+    p, n = joinpath(d, stem * ".jl"), 1
+    while ispath(p)
+        n += 1
+        p = joinpath(d, "$(stem)_$n.jl")
+    end
+    mkpath(d)
+    write(p, "#%% md id=intro\n# $(t)\n")
+    return p
+end
+
 "Stamp the page's viewer and room into the notebook page of a hosted hub; the page as it is otherwise."
 function _inject_hosted(html::AbstractString, req, nb)
     collab_hosted() || return String(html)
@@ -216,20 +297,25 @@ end
 # the secret the two share), or when the hub, asking the knowledge base's check again with their
 # cookie every few minutes, is refused.
 
-const _SOCKET_PEOPLE = IdDict{Any,NamedTuple}()   # page socket → (; user, cookie)
+const _SOCKET_PEOPLE = IdDict{Any,NamedTuple}()   # page socket → (; user, cookie, name, nb)
 const _SOCKET_PEOPLE_LOCK = ReentrantLock()
 
 "The close code of a page socket whose person no longer reaches the hosted hub's project."
 const COLLAB_ACCESS_ENDED = 4403
 
-"Note who opened page socket `conn` (request `req`), on a hosted hub."
-function collab_socket_person!(conn, req)
+"Note who opened page socket `conn` (request `req`) of notebook `nb` (its id), on a hosted hub."
+function collab_socket_person!(conn, req; nb::AbstractString = "")
     collab_hosted() || return nothing
     user = HTTP.header(req, "X-Zemi-User", "")
     isempty(user) && return nothing
     cookie = something(match(r"(?:^|;\s*)zemi_hosted=([^;]*)", HTTP.header(req, "Cookie", "")), (; captures = [""])).captures[1]
-    lock(() -> (_SOCKET_PEOPLE[conn] = (; user, cookie = String(cookie))), _SOCKET_PEOPLE_LOCK)
+    lock(() -> (_SOCKET_PEOPLE[conn] = (; user, cookie = String(cookie), name = HTTP.header(req, "X-Zemi-Name", ""), nb = String(nb))), _SOCKET_PEOPLE_LOCK)
     return nothing
+end
+
+"Who has notebook `nbid` open now on this hosted hub, by name."
+hosted_viewers(nbid::AbstractString) = lock(_SOCKET_PEOPLE_LOCK) do
+    sort!(unique(String[p.name for p in values(_SOCKET_PEOPLE) if p.nb == nbid && !isempty(p.name)]))
 end
 
 "Page socket `conn` has closed."

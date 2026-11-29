@@ -1300,6 +1300,7 @@ function _make_router(h::Hub)
         b = _body(req)
         path = expanduser(strip(String(get(b, "path", ""))))   # resolve ~ (tab-complete emits ~ paths)
         isempty(path) && return HTTP.Response(400, "missing path")
+        hosted_allows(path) || return HTTP.Response(403, "On this hub, notebooks are opened from its project's folder")
         ReportEngine.ensure_notebook_file!(path)
         # Optional run-location chosen in the open/new-notebook picker ("host[,transport]"); "" = follow
         # the file's own choice / the global default. Only applied when the notebook isn't already open.
@@ -1332,6 +1333,7 @@ function _make_router(h::Hub)
         (endswith(lowercase(target), ".jl") && !isabspath(target) && !occursin(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", target)) ||
             return HTTP.Response(400, "not a relative notebook link: $href")
         path = normpath(joinpath(dirname(abspath(nb.path)), HTTP.URIs.unescapeuri(target)))
+        hosted_allows(path) || return HTTP.Response(403, "On this hub, notebooks are opened from its project's folder")
         isfile(path) || return HTTP.Response(404, "no notebook at $path")
         id = open_notebook!(h, path)
         _json(Dict("id" => id, "url" => "/n/$id"))
@@ -1413,6 +1415,7 @@ function _make_router(h::Hub)
     end)
     HTTP.register!(router, "GET", "/api/path-complete", req -> begin
         q = get(HTTP.queryparams(HTTP.URI(req.target)), "q", "")
+        hosted_allows(isempty(q) ? "/" : q) || return _json(Dict("completions" => String[], "truncated" => false))
         r = _path_completions(q)
         _json(Dict("completions" => r.items, "truncated" => r.truncated))
     end)
@@ -1420,6 +1423,7 @@ function _make_router(h::Hub)
     # subpaths for a directory / confirm-create for a new path.
     HTTP.register!(router, "GET", "/api/path-info", req -> begin
         p = expanduser(strip(String(get(HTTP.queryparams(HTTP.URI(req.target)), "q", ""))))
+        hosted_allows(p) || return HTTP.Response(403, "On this hub, notebooks are opened from its project's folder")
         # `standalone`: a self-contained `.jl` (Slate.bundle footer) → the open box offers the
         # import-into-a-project helper instead of opening it bare. `kind` is the fuller classification
         # (bundle / notebook / plain / html-bundle / html-static / foreign) that the open box routes on.
@@ -2952,6 +2956,17 @@ function _make_router(h::Hub)
         _collab_json(() -> (haskey(b, "add") ? kb_add!(String(b["add"])) :
                             haskey(b, "remove") ? kb_remove!(String(b["remove"])) : error("add or remove a knowledge base");
                             Dict("kbs" => kbs_status())))
+    end)
+    # A hosted hub's project notebooks, and a new one from a title (collab.jl).
+    HTTP.register!(router, "GET", "/api/hosted/notebooks", req ->
+        _json(Dict("hosted" => collab_hosted(), "project" => HTTP.header(req, "X-Zemi-Project", ""), "notebooks" => hosted_notebooks(h))))
+    HTTP.register!(router, "POST", "/api/hosted/new", req -> begin
+        collab_hosted() || return HTTP.Response(404)
+        p = try hosted_new_notebook!(String(get(_body(req), "title", ""))) catch e
+            return HTTP.Response(400, ["Content-Type" => "application/json"], JSON.json(Dict("error" => sprint(showerror, e))))
+        end
+        id = open_notebook!(h, p)
+        _json(Dict("id" => id, "url" => "/n/$id", "path" => p))
     end)
     HTTP.register!(router, "GET", "/api/kbs/working", req -> begin
         cards = get(HTTP.queryparams(HTTP.URI(req.target)), "cards", "") == "1"
@@ -4526,7 +4541,7 @@ function _ws_calls(stream, nb::LiveNotebook; app::Bool = false)
         c = _wsconn(1024)
         c.ws = ws                                # the drain task is a plain function of the connection
         _ws_register!(nb, c)
-        collab_socket_person!(c, stream.message)
+        collab_socket_person!(c, stream.message; nb = nb.id)
         ws_person!(nb, c, stream.message)        # whose page this is, for `slate_caller` and `slate_emit(…; to)`
         # The backlog drain. Only frames that could NOT take the fast path arrive here — a burst, or a
         # client slow enough to have a queue. It takes the same lock as the fast path (a WS cannot
