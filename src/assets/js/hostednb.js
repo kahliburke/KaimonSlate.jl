@@ -1,6 +1,7 @@
 // A hosted hub's front page (the one a knowledge base keeps for a project): the project's notebooks,
-// newest first, each with who has it open, and a new one made from a title. The path box and the
-// browser's recent paths are for a hub of one's own, so they are put away here.
+// newest first, each with who has it open, and a new one made from a title. The path box, the
+// browser's recent paths, and the hub's sites, remote machines and publishing are for a hub of one's
+// own, so they are put away here.
 (() => {
   const box = document.getElementById('hostednbs');
   if (!box) return;
