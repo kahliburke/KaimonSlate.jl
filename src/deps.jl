@@ -9,7 +9,7 @@
 
 import ExpressionExplorer as EE
 
-export infer_bindings!, build_dependencies!, dependents_of, update_source!, eval_stale!,
+export infer_bindings!, build_dependencies!, draft_dependencies, dependents_of, update_source!, eval_stale!,
        refine_usings!, prewarm_usings!, refine_macros!, prewarm_macros!
 
 # ── Binding inference ────────────────────────────────────────────────────────
@@ -1423,6 +1423,33 @@ function build_dependencies!(report::Report)
     _track_definitions!(report)
     close_staleness!(report)
     return report
+end
+
+"""
+    draft_dependencies(report, drafts) -> Dict{String,NamedTuple}
+
+Each cell's links as they would be were the texts in `drafts` (cell id → source) in place: its
+upstream cells (`deps`), the names it defines (`defs`), and whether it is a barrier (`opaque`). The
+analysis runs on a copy of the cells, so the notebook is unchanged and nothing runs. A cell not in
+`drafts` keeps its source and what its runs were seen to bind.
+"""
+function draft_dependencies(report::Report, drafts::AbstractDict)
+    r = Report(report.id, report.title)
+    r.meta = copy(report.meta)
+    for c in report.cells
+        d = get(drafts, c.id, nothing)
+        nc = Cell(c.id, c.kind, d === nothing ? c.source : String(d))
+        nc.flags = copy(c.flags)
+        nc.header = c.header
+        if d === nothing || String(d) == c.source
+            nc.observed, nc.observed_complete, nc.methods = copy(c.observed), c.observed_complete, copy(c.methods)
+        end
+        push!(r.cells, nc)
+    end
+    build_dependencies!(r)
+    return Dict{String,NamedTuple}(c.id => (deps = sort!(collect(c.deps)),
+                                           defs = in_dependency_graph(c.kind) ? sort!(String[string(w) for w in cell_definitions(c)]) : String[],
+                                           opaque = :opaque in c.flags) for c in r.cells)
 end
 
 # What changed in the notebook's definitions since the last build, by cell: which cells are gone,

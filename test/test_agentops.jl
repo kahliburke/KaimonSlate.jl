@@ -997,7 +997,7 @@ end
     else
         for script in ("agent_md.mjs", "click_background.mjs", "worker_rank.mjs", "vim_escape.mjs",
                        "dialog_message.mjs", "editor_reconfigure.mjs", "esc_html.mjs",
-                       "keymap_resolve.mjs", "bytes_fmt.mjs", "dag_spline.mjs", "sched_opts.mjs",
+                       "keymap_resolve.mjs", "bytes_fmt.mjs", "dag_spline.mjs", "dag_drafts.mjs", "sched_opts.mjs",
                        "rebaseline_all.mjs", "rebaseline_callsites.mjs", "reconcile_verdict.mjs",
                        "keymap_key_owner.mjs", "keep_focus.mjs", "ansi_html.mjs",
                        "settings_section_links.mjs", "agent_models.mjs", "logview_window.mjs",
@@ -1194,6 +1194,30 @@ end
             @test next(heardA) == ("", 0)
         end
         @test NS.collab_carrier(hub.notebooks[id]) == (; page = "", pages = 0)
+    end
+end
+
+# The dependency graph shows cells whose text the page has not committed: the hub works out their links
+# on a copy of the notebook, which stays as it was.
+@testset "the graph's draft cells get their links without the notebook changing" begin
+    HTTP, JSON = NS.HTTP, NS.JSON
+    src = "#%% code id=a\na = 1\n\n#%% code id=b\nb = 2\n\n#%% code id=c\nc = a + 1\n"
+    nbp = tempname() * ".jl"; write(nbp, src)
+    with_hub() do hub
+        id = NS.open_notebook!(hub, nbp; autorun = false)
+        saved = read(nbp, String)
+        ask(drafts) = JSON.parse(String(HTTP.post("http://127.0.0.1:$(hub.port)/api/$id/dag/drafts",
+                                                  ["Content-Type" => "application/json"], JSON.json(Dict("drafts" => drafts))).body))["cells"]
+        @test ask(Dict())["c"]["deps"] == ["a"]
+        # A draft's links and names come from its text.
+        r = ask(Dict("c" => "c = b * 2\nd = c"))
+        @test r["c"]["deps"] == ["b"] && r["c"]["defs"] == ["c", "d"]
+        # A draft that stops defining a name takes its readers' links to it away.
+        @test isempty(ask(Dict("a" => "z = 1"))["c"]["deps"])
+        nb = hub.notebooks[id]
+        c = nb.report.cells[findfirst(x -> x.id == "c", nb.report.cells)]
+        @test strip(c.source) == "c = a + 1" && collect(c.deps) == ["a"]
+        @test read(nbp, String) == saved
     end
 end
 

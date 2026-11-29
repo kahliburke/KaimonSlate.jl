@@ -1496,9 +1496,52 @@ function _dagSplineShapes(pts, end) {
   return out;
 }
 
+// ── Draft cells ─────────────────────────────────────────────────────────────────────────────────
+// Text in a cell's editor that is not yet run or committed (typed here, or arrived from the room) is a
+// draft: the hub's state still holds the cell's saved source, and the links drawn from it. While the
+// graph is open the drafts go to the hub, which answers every cell's links as if they were in place
+// (`/dag/drafts`, on a copy of the notebook), and the graph is drawn from those, each draft marked.
+let _dagDraftKey = '', _dagDraftLinks = null, _dagDraftIds = new Set();
+function _dagCurrentDrafts(cells) {
+  const d = {};
+  for (const c of cells) {
+    if (!(window.editors && window.editors[c.id]) || typeof window.edText !== 'function') continue;
+    const t = window.edText(c.id);
+    if (t != null && t !== (c.source || '') && t.trim() !== (c.source || '').trim()) d[c.id] = t;
+  }
+  return d;
+}
+// The graph's cells with the drafts' links in place of the saved ones.
+function _dagWithDrafts(cells) {
+  if (!_dagDraftLinks) return cells;
+  return cells.map(c => {
+    const l = _dagDraftLinks[c.id]; if (!l) return c;
+    const o = Object.assign({}, c, { deps: l.deps, defs: l.defs, draft: _dagDraftIds.has(c.id) });
+    if (l.opaque) o.opaque = true; else delete o.opaque;
+    return o;
+  });
+}
+async function _dagDraftSync() {
+  if (!_dagOpen()) return;
+  const st = window.__slateState; if (!st) return;
+  const d = _dagCurrentDrafts(st.cells || []);
+  const ids = Object.keys(d);
+  // The saved state is part of the key: a run elsewhere can change the other cells' links.
+  const key = ids.length ? (st.version || '') + '|' + (st.cells || []).map(c => c.id + ':' + (c.hash || '')).join(',') + '|' + JSON.stringify(d) : '';
+  if (key === _dagDraftKey) return;
+  _dagDraftKey = key;
+  if (!ids.length) { if (_dagDraftLinks) { _dagDraftLinks = null; _dagDraftIds = new Set(); _dagQueue(); } return; }
+  try {
+    const r = await api('POST', '/api/dag/drafts', { drafts: d });
+    if (key !== _dagDraftKey) return;                        // newer drafts are on their way
+    _dagDraftLinks = (r && r.cells) || null; _dagDraftIds = new Set(ids); _dagQueue();
+  } catch (_) { _dagDraftKey = ''; }
+}
+setInterval(() => { if (!document.hidden) _dagDraftSync(); }, 1200);
+
 function _dagOption() {
   const st = window.__slateState; if (!st) return null;
-  const m = _dagModel(st.cells || []);
+  const m = _dagModel(_dagWithDrafts(st.cells || []));
   const el = document.getElementById('dagcanvas');
   const w = el.clientWidth || 800, h = el.clientHeight || 400;
   const dir = _dagDir(w, h);
@@ -1871,7 +1914,7 @@ function _dagOption() {
             type: 'rect', shape: { x: p[0] - pw / 2, y: p[1] - ph / 2, width: pw, height: ph, r: 5 },
             style: { fill,                                   // type tint — or 🔥 cost ramp
                      stroke: col, lineWidth: running || sel ? 2.2 : 1.5,
-                     lineDash: cache && !running ? [4, 3] : null,
+                     lineDash: c.draft ? [6, 4] : cache && !running ? [4, 3] : null,   // a draft: its text is not yet run
                      shadowColor: col, shadowBlur: sel ? 10 : s === 'errored' ? 6 : 0,
                      opacity: s === 'stale' || s === 'edited' ? 0.85 : 1 },
           }];
@@ -1895,7 +1938,7 @@ function _dagOption() {
             const row2 = heatLine || b.defs;
             const two = !!row2 && tzH >= 30;
             children.push({ type: 'text', silent: true, style: {
-              text: `{a|${b.row1}}${b.dur ? `{d|  ${b.dur}}` : ''}`,
+              text: `{a|${b.row1}}${c.draft ? '{d|  draft}' : b.dur ? `{d|  ${b.dur}}` : ''}`,
               x: p[0], y: two ? tCy - 8 * k : tCy,
               align: 'center', verticalAlign: 'middle', textAlign: 'center', textVerticalAlign: 'middle',
               rich: { a: { fill: P.text, fontSize: 12.5 * k, fontWeight: 600 },

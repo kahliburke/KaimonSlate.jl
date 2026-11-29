@@ -3568,6 +3568,14 @@ function _make_router(h::Hub)
         end
         _json(state_json(nb))
     end))
+    # The graph's draft cells: each cell's links as they would be with the texts the page has not yet
+    # committed (an editor's text, or the room's) in place. Nothing is saved and nothing runs.
+    HTTP.register!(router, "POST", "/api/{id}/dag/drafts", req -> _withnb(h, req, nb -> begin
+        raw = get(_body(req), "drafts", nothing)
+        drafts = raw isa AbstractDict ? Dict{String,String}(String(k) => String(v) for (k, v) in raw if v isa AbstractString) : Dict{String,String}()
+        links = ReportEngine.draft_dependencies(nb.report, drafts)
+        _json(Dict("cells" => Dict(id => Dict("deps" => l.deps, "defs" => l.defs, "opaque" => l.opaque) for (id, l) in links)))
+    end))
     HTTP.register!(router, "POST", "/api/{id}/update-slate", req -> _withnb(h, req, nb -> _json(update_slate_env!(nb))))
     # Restart the worker. Body {side:"<region>"} restarts JUST that region's worker (leaving the main
     # kernel + other regions up); no side / "" restarts the main kernel (and tears regions down).
