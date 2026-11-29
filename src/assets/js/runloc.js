@@ -47,7 +47,7 @@ function renderRunLoc(state) {
   const host = canRemote ? wanted : '';
   const refused = !canRemote && !!wanted;
   el.classList.toggle('refused', refused);
-  document.getElementById('runlocicon').textContent = refused ? '⚠' : host ? '🖧' : '💻';
+  document.getElementById('runlocicon').textContent = refused ? '⚠' : host ? '🖧' : _localWorkerIcon();
   // Worker-health overlay: while the worker is (re)provisioning/connecting — a restart, a fresh remote
   // spawn, or a genuine disconnect of a runnable notebook — the pill must NOT sit there looking
   // connected. It goes amber and pulses with "· starting…"/"· reconnecting…" so a slow remote respawn
@@ -56,7 +56,7 @@ function renderRunLoc(state) {
   const runnable = ((state && state.cells) || []).some(c => kindInfo(c.kind).evaluates);
   const busy = !!(state && state.hydrating) || (w.kind === 'gate' && !w.connected && runnable);
   const suffix = busy ? (state.hydrating ? ' · starting…' : ' · reconnecting…') : '';
-  document.getElementById('runloclabel').textContent = (host || 'local') + suffix;
+  document.getElementById('runloclabel').textContent = (host || _localWorkerName()) + suffix;
   el.classList.toggle('remote', !!host);
   el.classList.toggle('reconnecting', busy);
   const srcTxt = src === 'session' ? 'session' : src === 'notebook' ? 'saved' : src === 'global' ? 'global' : '';

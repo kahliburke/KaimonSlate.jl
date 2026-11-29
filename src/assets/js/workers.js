@@ -135,9 +135,14 @@ function _wpPillStat(statsJson) {
   return p.join(' · ');
 }
 
+// What this hub's own machine is called: on a hub a knowledge base hosts, the project's server, as
+// its rooms name it.
+function _localWorkerName() { const h = window.__SLATE_HOSTED__; return h && h.project ? h.project + ' server' : 'local'; }
+function _localWorkerIcon() { const h = window.__SLATE_HOSTED__; return h && h.project ? '🖧' : '💻'; }
+
 // Display label for a worker. "" = the main/local kernel; a region shows "name · host".
 function _wpLabel(side, host) {
-  if (!side) return host || 'local';
+  if (!side) return host || _localWorkerName();
   return side + (host ? ' · ' + host : '');
 }
 
@@ -245,7 +250,7 @@ function _wpPaintStrip(ws) {
   if (!ws.length) { box.innerHTML = ''; return; }
   const ranked = ws.slice().sort((a, b) => _wpSeverity(b) - _wpSeverity(a));
   const top = ranked[0], side = top.side || '';
-  const icon = (!side && !top.host) ? '💻' : '🖧';
+  const icon = (!side && !top.host) ? _localWorkerIcon() : '🖧';
   const st = window.slateModel.workerStatus(top);
   const cls = st === 'degraded' ? ' degraded' : (st === 'ok' ? '' : ' reconnecting');
   const face = _wpFace(top);
