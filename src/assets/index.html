@@ -354,6 +354,16 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
 .nb:hover,.ritem:hover{transform:translateX(2px);box-shadow:0 4px 18px rgba(0,0,0,.28);}
 /* Featured "Sites" strip (published local sites), full-width under the header. Collapses when empty. */
 .sitesband{max-width:1160px;margin:0 0 26px;}.sitesband:empty{display:none;}
+.workingband{max-width:1160px;margin:0 0 26px;}.workingband:empty{display:none;}
+.wkcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;}
+.wkcard{background:#141826;border:1px solid #262b40;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:5px;}
+.wkhead{display:flex;align-items:baseline;gap:8px;}.wktitle{flex:1;font-weight:600;color:#e8eaf2;overflow-wrap:anywhere;}
+.wkproj{font-size:.72rem;font-weight:600;color:#9aa3c0;border:1px solid #2c3250;border-radius:6px;padding:0 6px;}
+.wkwho{font-size:.84rem;color:#c8cce0;display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+.wkdot{width:7px;height:7px;border-radius:50%;background:#3fb950;box-shadow:0 0 0 3px #3fb95033;}
+.wkdim{color:#7a82a4;font-size:.8rem;}.wkout{margin:2px 0 0;padding-left:1.1rem;font-size:.8rem;color:#9aa3c0;}
+.wkact{margin-top:4px;}.wkbtn{display:inline-block;padding:4px 12px;border-radius:7px;border:1px solid #2c3250;background:#1a1e2e;color:#d4d8e8;font:inherit;font-size:.85rem;text-decoration:none;cursor:pointer;}
+.wkbtn.go{border-color:#569cd6;background:#569cd638;color:#fff;}
 /* Remote activity monitor — a compact live `top` for pool/region workers */
 /* Plain container so the `.sect` heading sits OUTSIDE the card (matching Recent/Running/Sites);
    the meters live in `.actmon-body` (the bordered card). Hidden only when there are no pools/hosts. */
@@ -526,6 +536,7 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
   </div>
 </div>
 <div id="published" class="sitesband"></div>
+<div id="working" class="workingband"></div>
 <!-- Opener spans the full width ABOVE the columns, so the path input keeps a long line of its own
      (and doesn't get squeezed into the narrow notebooks column). -->
 <div class="open">
@@ -2085,7 +2096,8 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
 <script src="/assets/js/tooltip.js"></script>  <!-- styled, fast tooltips in place of the native `title` -->
 <link rel="stylesheet" href="/assets/shared.css">
 <link rel="stylesheet" href="/assets/ansi.css">
-<script src="/assets/js/esc.js"></script>   <!-- window.slateEscHtml, for ansi.js -->
+<script src="/assets/js/esc.js"></script>
+<script src="/assets/js/working.js"></script>  <!-- Working now at the knowledge bases this hub is signed in to -->   <!-- window.slateEscHtml, for ansi.js -->
 <script src="/assets/js/ansi.js"></script>  <!-- window.slateAnsiHtml: a prepare's activity log in its own colours -->
 <script type="module" src="/assets/js/remotes.js"></script>
 <script type="module" src="/assets/js/sessions.js"></script>

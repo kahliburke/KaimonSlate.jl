@@ -642,3 +642,34 @@ end
     NS.collab_left!(nb)
     @test NS.collab_record(nb) == Dict("kb" => "https://kb.example.org", "project" => "RF", "joined" => false)
 end
+
+@testset "a hub's front page shows who is working where, and asks to join for its person" begin
+    get_, post, persist = NS._BIB_GET[], NS._BIB_POST[], NS._KBS_PERSIST[]
+    NS._KBS_PERSIST[] = nothing; empty!(NS._KBS_MEM)
+    sent = Any[]
+    try
+        NS.kb_add!("https://kb.example.org")
+        NS.publish_secret_set!(NS.bib_token_ref("https://kb.example.org"), "tok")
+        card = Dict("room" => "RF/doc-1", "project" => "RF", "document" => "doc-1", "title" => "Reef survey", "drop_in" => "ask",
+                    "people" => [Dict("name" => "Ada"), Dict("name" => "Bea")], "others" => 1)
+        NS._BIB_GET[] = (url, headers) -> endswith(url, "/api/me") ? NS.HTTP.Response(200, NS.JSON.json(Dict("name" => "Cy"))) :
+            endswith(url, "/api/collab/working") ? NS.HTTP.Response(200, NS.JSON.json(Dict("cards" => [card]))) :
+            occursin("/api/collab/knock/", url) ? NS.HTTP.Response(200, NS.JSON.json(Dict("answer" => "yes"))) : NS.HTTP.Response(404)
+        NS._BIB_POST[] = (url, headers, body) -> (push!(sent, (url, Dict(headers), NS.JSON.parse(body))); NS.HTTP.Response(200, NS.JSON.json(Dict("id" => "k1"))))
+
+        w = only(NS.kbs_working(; cards = true))
+        @test w["people"] == 3 && w["notebooks"] == 1 && only(w["cards"])["title"] == "Reef survey"
+        @test !haskey(only(NS.kbs_working()), "cards")
+        @test NS.kb_knock("https://kb.example.org", "rf", "doc-1") == Dict("id" => "k1")
+        url, headers, body = only(sent)
+        @test url == "https://kb.example.org/api/projects/RF/collab/knock" && body == Dict("document" => "doc-1")
+        @test headers["Authorization"] == "Bearer tok" && headers["X-Zemi"] == "1"
+        @test NS.kb_knock_answer("https://kb.example.org", "k1") == "yes"
+        # Only the hub's own knowledge bases are asked.
+        @test haskey(NS.kb_knock("https://elsewhere.example.org", "RF", "doc-1"), "error") && length(sent) == 1
+        @test NS.kb_knock_answer("https://elsewhere.example.org", "k1") == "gone"
+    finally
+        NS._BIB_GET[], NS._BIB_POST[], NS._KBS_PERSIST[] = get_, post, persist
+        empty!(NS._KBS_MEM)
+    end
+end

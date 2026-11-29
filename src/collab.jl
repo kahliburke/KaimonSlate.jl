@@ -724,19 +724,56 @@ function collab_projects_here(nb)
 end
 
 """
-    kbs_working() -> Vector{Dict}
+    kbs_working(; cards = false) -> Vector{Dict}
 
 How many people are at work on notebooks of their projects, at each knowledge base this hub is
-signed in to, as its Working now page shows them: `url`, `people`, `notebooks`, and `page`, the page.
+signed in to, as its Working now page shows them: `url`, `people`, `notebooks`, and `page`, the page;
+with `cards`, the notebooks' `cards` as the knowledge base gives them.
 """
-function kbs_working()
+function kbs_working(; cards::Bool = false)
     out = Dict{String,Any}[]
     for k in kbs_status()
         k["signed_in"] === true || continue
         r = _kb_get(k["url"], "/api/collab/working")
-        cards = r isa AbstractDict ? get(r, "cards", Any[]) : Any[]
-        people = sum((length(get(c, "people", Any[])) + Int(get(c, "others", 0)) for c in cards); init = 0)
-        push!(out, Dict{String,Any}("url" => k["url"], "people" => people, "notebooks" => length(cards), "page" => k["url"] * "/working"))
+        cs = r isa AbstractDict ? get(r, "cards", Any[]) : Any[]
+        people = sum((length(get(c, "people", Any[])) + Int(get(c, "others", 0)) for c in cs); init = 0)
+        d = Dict{String,Any}("url" => k["url"], "people" => people, "notebooks" => length(cs), "page" => k["url"] * "/working")
+        cards && (d["cards"] = cs)
+        push!(out, d)
     end
     return out
+end
+
+# What a signed-in knowledge base answers to a POST of `body` at `path`, as parsed JSON, or `(; error)`.
+function _kb_post(origin::AbstractString, path::AbstractString, body)
+    token = try bib_access_token(origin) catch; "" end
+    isempty(token) && return (; error = "Not signed in to $origin")
+    r = try _BIB_POST[](origin * path, ["Content-Type" => "application/json", "Accept" => "application/json", "X-Zemi" => "1",
+                                        "Authorization" => "Bearer " * token], JSON.json(body)) catch
+        return (; error = "$origin did not answer")
+    end
+    d = try JSON.parse(String(r.body)) catch; Dict{String,Any}() end
+    r.status == 200 || return (; error = string(get(d, "error", "$origin answered $(r.status)")))
+    return d
+end
+
+"""
+    kb_knock(kb, project, document) -> Dict
+
+Ask the people in `document`'s room of `project`, at knowledge base `kb`, to let this hub's person
+join: `id`, to ask after the answer with [`kb_knock_answer`](@ref), or `error`.
+"""
+function kb_knock(kb::AbstractString, project::AbstractString, document::AbstractString)
+    origin = _bib_origin(String(kb))
+    origin in knowledge_bases() || return Dict("error" => "Not one of this hub's knowledge bases")
+    r = _kb_post(origin, "/api/projects/" * HTTP.escapeuri(uppercase(strip(project))) * "/collab/knock", Dict("document" => document))
+    return r isa AbstractDict ? Dict("id" => string(get(r, "id", ""))) : Dict("error" => r.error)
+end
+
+"The answer to ask `id` at knowledge base `kb`: `waiting`, `yes`, `no` or `gone`."
+function kb_knock_answer(kb::AbstractString, id::AbstractString)
+    origin = _bib_origin(String(kb))
+    origin in knowledge_bases() || return "gone"
+    r = _kb_get(origin, "/api/collab/knock/" * HTTP.escapeuri(id))
+    return r isa AbstractDict ? string(get(r, "answer", "gone")) : "gone"
 end

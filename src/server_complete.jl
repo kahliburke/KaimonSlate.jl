@@ -2950,7 +2950,26 @@ function _make_router(h::Hub)
                             haskey(b, "remove") ? kb_remove!(String(b["remove"])) : error("add or remove a knowledge base");
                             Dict("kbs" => kbs_status())))
     end)
-    HTTP.register!(router, "GET", "/api/kbs/working", _ -> _json(Dict("kbs" => kbs_working())))
+    HTTP.register!(router, "GET", "/api/kbs/working", req -> begin
+        cards = get(HTTP.queryparams(HTTP.URI(req.target)), "cards", "") == "1"
+        kbs = kbs_working(; cards)
+        # A notebook already open here is opened, not joined again.
+        if cards
+            open = Dict(String(get(nb.report.meta, "docid", "")) => nb.id for nb in lock(() -> collect(values(h.notebooks)), h.lock))
+            for k in kbs, c in get(k, "cards", Any[])
+                c isa AbstractDict && (c["here"] = get(open, string(get(c, "document", "")), ""))
+            end
+        end
+        _json(Dict("kbs" => kbs))
+    end)
+    HTTP.register!(router, "POST", "/api/kbs/knock", req -> begin
+        b = _body(req)
+        _json(kb_knock(String(get(b, "kb", "")), String(get(b, "project", "")), String(get(b, "document", ""))))
+    end)
+    HTTP.register!(router, "GET", "/api/kbs/knock", req -> begin
+        q = HTTP.queryparams(HTTP.URI(req.target))
+        _json(Dict("answer" => kb_knock_answer(get(q, "kb", ""), get(q, "id", ""))))
+    end)
     HTTP.register!(router, "GET", "/api/{id}/collab/projects", req -> _withnb(h, req, nb -> _json(collab_projects_here(nb))))
     HTTP.register!(router, "POST", "/api/kbs/signin", req -> begin
         kb = _bib_origin(String(strip(get(_body(req), "kb", ""))))
