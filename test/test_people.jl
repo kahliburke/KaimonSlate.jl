@@ -80,6 +80,8 @@ const BEA = (; id = "dev:Bea", name = "Bea")
     end
 
     @testset "whose page a socket opens" begin
+        @test match(NS._WS_RE, "/api/nb/ws").captures[1] == "nb"
+        @test match(NS._WS_RE, "/api/nb/ws?as=Bea").captures[1] == "nb"    # the page's `as` reaches the hub
         req(target, headers = Pair{String,String}[]) = HTTP.Request("GET", target, headers)
         withenv("KAIMONSLATE_HOSTED" => nothing, "KAIMONSLATE_DEV_PEOPLE" => nothing) do
             @test NS.ws_person(req("/api/nb/ws?as=Bea")).id == "local"       # no switch: the hub's user

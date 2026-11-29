@@ -3717,7 +3717,7 @@ function _make_router(h::Hub)
 end
 
 const _EVENTS_RE = r"^/api/([^/]+)/events$"
-const _WS_RE = r"^/api/([^/]+)/ws$"           # per-page WebSocket for JS→Julia calls (window.slateCall)
+const _WS_RE = r"^/api/([^/]+)/ws(?:\?[^/]*)?$"   # per-page WebSocket for JS→Julia calls (window.slateCall); `?as=` see people_hub.jl
 const _PUBLISH_RE = r"^/api/([^/]+)/publish-run\b"
 const _SITE_PUBLISH_RE = r"^/api/([^/]+)/site-publish\b"
 # Anchored to `?`/end so it matches the SSE endpoint `/api/publish/site-sync[?…]` but NOT its sibling
