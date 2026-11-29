@@ -1385,6 +1385,9 @@ function __slate_server_key()
     end
 end
 
+"The id this worker's hub gave it at its spawn: the hub checks it reached the worker it spawned."
+__slate_spawn_id() = (; id = String(get(ENV, "KAIMONSLATE_SPAWN_ID", "")))
+
 "The two auxiliary ports THIS worker bound, so the hub owns only the gate port (its first-contact anchor)
 and LEARNS the rest over the gate — no `gate+1`/`gate+2` assumption (PEER_TUNNEL_PLAN §2). `stream` is the
 telemetry/output PUB port (hub-assigned today); `blob` is the data-channel port, which a `:tunnel` worker
@@ -2141,7 +2144,7 @@ end
 const _CONTROL_TOOLS = Set([
     "__slate_running", "__slate_cancel", "__slate_cancel_cells", "__slate_ports",
     "__slate_client_key", "__slate_server_key", "__slate_authorize_client", "__slate_revoke_client",
-    "__slate_peer_policy", "__slate_peer_ran",
+    "__slate_peer_policy", "__slate_peer_ran", "__slate_spawn_id",
     "__slate_probe_peer",
     # The hub's answer to a cluster operation a task here is parked on. Queued behind the default
     # lane, it waits on the very calls that are waiting for it.
@@ -3104,6 +3107,7 @@ function tools()
     return KaimonGate.GateTool[
         KaimonGate.GateTool("__slate_peer_policy", __slate_peer_policy),
         KaimonGate.GateTool("__slate_peer_ran", __slate_peer_ran),
+        KaimonGate.GateTool("__slate_spawn_id", __slate_spawn_id),
         KaimonGate.GateTool("__slate_cluster_status", __slate_cluster_status),
         KaimonGate.GateTool("__slate_cluster_forget", __slate_cluster_forget),
         KaimonGate.GateTool("__slate_matrix_render", __slate_matrix_render),

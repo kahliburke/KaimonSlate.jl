@@ -1055,6 +1055,37 @@ end
 _credential_var(name::AbstractString) =
     !startswith(name, "KAIMON") && occursin(r"TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|CREDENTIAL|PRIVATE_KEY|AUTH"i, name)
 
+# Hubs on one machine take worker ports from the same range, and two starting together can each find
+# a port free and spawn on it. The worker that loses dies at its bind, but its hub still reaches the
+# port and so connects to the winner: another hub's worker, whose namespace it then runs cells in. So
+# each worker is given an id when it is spawned, the one reached is asked for it, and one that is not
+# ours is let go for a fresh port.
+const _OWN_WORKER_TRIES = 4
+const _SPAWN_IDS = WeakKeyDict{Any,String}()
+const _SPAWN_IDS_LOCK = ReentrantLock()
+
+function _spawn_and_connect_own!(k::GateKernel)
+    for i in 1:_OWN_WORKER_TRIES
+        _spawn_worker!(k)
+        _connect!(k)
+        _is_own_worker(k) && return k
+        _rlog("gate connect: port $(k.port) is another process's worker (another hub took it first); " *
+              "starting this one on another port")
+        _kill_worker!(k)
+    end
+    error("slate: could not start a worker of this notebook's own: every port tried was taken by another worker")
+end
+
+# Whether the worker `k` reached is the one it spawned. A worker that cannot say (one older than
+# `__slate_spawn_id`) is taken at its word.
+function _is_own_worker(k::GateKernel)
+    want = lock(() -> get(_SPAWN_IDS, k, ""), _SPAWN_IDS_LOCK)
+    isempty(want) && return true
+    r = try _tool(k, "__slate_spawn_id", Dict{String,Any}(); timeout = 15.0) catch; return true end
+    got = hasproperty(r, :id) ? String(r.id) : ""
+    return isempty(got) || got == want
+end
+
 function _spawn_worker!(k::GateKernel)
     # A project that names KaimonSlate keeps the versions it last resolved, and a worker started on ones
     # this Slate cannot run with exits at boot. Say why instead of starting it.
@@ -1109,6 +1140,9 @@ function _spawn_worker!(k::GateKernel)
     # Memo-store cap: forward the panel/config setting into the worker (its env/adaptive default
     # applies when unset — passing nothing keeps the worker's own resolution intact).
     MEMO_CAP_GB[] > 0 && (cmd = addenv(cmd, "KAIMONSLATE_MEMO_CAP_GB" => string(MEMO_CAP_GB[])))
+    sid = bytes2hex(rand(UInt8, 8))
+    lock(() -> (_SPAWN_IDS[k] = sid), _SPAWN_IDS_LOCK)
+    cmd = addenv(cmd, "KAIMONSLATE_SPAWN_ID" => sid)
     cmd = _confined_worker(cmd, k)
     # Stream the worker's stdout/stderr through a pipe into the log file, flushing
     # each chunk, so the log is tailable in real time. A plain `stdout=<file>`
@@ -1582,8 +1616,7 @@ function prepare!(k::GateKernel, report::Report; explicit::Bool = false)
             _kill_worker!(k)                      # tear down a dead/old proc before replacing (no leak/orphan)
             fork_refresh(k, report)               # a forked env behind its parent project is re-resolved first
             _sync_fork_preferences(k)             # and takes up the project's preferences
-            _spawn_worker!(k)
-            _connect!(k)
+            _spawn_and_connect_own!(k)
             lock(_GATE_SESSION_LOCK) do; _GATE_SESSION[k.conn.name] = report.id; end   # route this worker's stream events back to the notebook
             _ensure_poller!()
             _attach_emit!(k)                      # its `slate_emit` traffic, on the worker's own channel
