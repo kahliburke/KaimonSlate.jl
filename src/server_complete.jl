@@ -4551,7 +4551,7 @@ function _ws_calls(stream, nb::LiveNotebook; app::Bool = false)
         c = _wsconn(1024)
         c.ws = ws                                # the drain task is a plain function of the connection
         _ws_register!(nb, c)
-        collab_socket_person!(c, stream.message; nb = nb.id)
+        collab_socket_person!(c, stream.message; nb = nb.id, live = nb)
         ws_person!(nb, c, stream.message)        # whose page this is, for `slate_caller` and `slate_emit(…; to)`
         # The backlog drain. Only frames that could NOT take the fast path arrive here — a burst, or a
         # client slow enough to have a queue. It takes the same lock as the fast path (a WS cannot

@@ -67,6 +67,26 @@ people_changed!(nb) =
     (@async try; _do_slate_call(nb, ReportEngine.PEOPLE_CHANNEL, Dict{String,Any}("people" => people_json(nb))); catch; end; nothing)
 
 """
+    access_ended!(people) -> Vector{Task}
+
+Tell each notebook that people whose access ended had open, on `slate:access_ended`, with
+`{"people": [{id, name}]}`, the ids `slate_caller` and `slate_people` give. `people` are the page
+sockets' people (`_SOCKET_PEOPLE`'s entries: `user`, `name`, and the notebook, `live`). Returns the
+calls' tasks.
+"""
+function access_ended!(people)
+    by = IdDict{Any,Vector{Dict{String,Any}}}()
+    for p in people
+        p.live === nothing && continue
+        ps = get!(() -> Dict{String,Any}[], by, p.live)
+        id = "zemi:" * p.user
+        any(q -> q["id"] == id, ps) || push!(ps, Dict{String,Any}("id" => id, "name" => isempty(p.name) ? p.user : p.name))
+    end
+    return [@async(try; _do_slate_call(nb, ReportEngine.ACCESS_ENDED_CHANNEL, Dict{String,Any}("people" => ps)); catch; end)
+            for (nb, ps) in by]
+end
+
+"""
     emit_target(channel) -> (channel, to)
 
 A `slate_emit` channel and the person it is for, when `slate_emit(…; to)` named one (`to` is then

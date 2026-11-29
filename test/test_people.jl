@@ -58,6 +58,20 @@ const BEA = (; id = "dev:Bea", name = "Bea")
         @test NS._do_slate_call(nb2, "slate:people", Dict{String,Any}("people" => Any[]))["ok"]
     end
 
+    @testset "a notebook hears whose access ended" begin
+        nb, m = people_notebook("people-ended")
+        heard = Any[]
+        Core.eval(m, :(slate_on("slate:access_ended", a -> push!($heard, [(p.id, p.name) for p in a.people]))))
+        quiet, _ = people_notebook("people-ended-quiet")
+        gone = [(; user = "5", name = "Bea", live = nb), (; user = "5", name = "Bea", live = nb),
+                (; user = "6", name = "", live = quiet), (; user = "7", name = "Cy", live = nothing)]
+        tasks = NS.access_ended!(gone)
+        @test length(tasks) == 2
+        foreach(wait, tasks)
+        @test heard == [[("zemi:5", "Bea")]]                   # each person once, with the id slate_caller gives
+        @test NS._do_slate_call(quiet, "slate:access_ended", Dict{String,Any}("people" => Any[]))["ok"]
+    end
+
     @testset "an emit for one person reaches only their pages" begin
         nb, m = people_notebook("people-emit")
         a1 = page!(nb, ADA); a2 = page!(nb, ADA); b = page!(nb, BEA)

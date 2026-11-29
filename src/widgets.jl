@@ -2032,6 +2032,9 @@ _person(d::AbstractDict) = (; id = String(get(d, "id", "")), name = String(get(d
 "The channel the hub calls with the people in the notebook whenever someone comes or goes."
 const PEOPLE_CHANNEL = "slate:people"
 
+"The channel the hub calls with the people whose access to a hosted hub's project ended, after closing their pages."
+const ACCESS_ENDED_CHANNEL = "slate:access_ended"
+
 # Who is in each notebook, as the hub last said: keyed by notebook id in the hub's own process, and
 # by "" in a worker, which serves one notebook.
 const _SLATE_PEOPLE = Dict{String,Vector{SlatePerson}}()
@@ -2067,8 +2070,8 @@ function _call_slate_handler(m::Module, channel, args, progress; notebook::Abstr
     hs = try; Base.invokelatest(getglobal, m, :__slate_handlers); catch; nothing; end
     hs isa AbstractDict || return (; found = false, ok = false, value = nothing, error = "call handlers unavailable")
     f = get(hs, String(channel), nothing)
-    # The hub tells every notebook who is in it; one that does not listen has still been told.
-    f === nothing && String(channel) == PEOPLE_CHANNEL && return (; found = true, ok = true, value = nothing, error = "")
+    # The hub tells every notebook who is in it, and whose access ended; one that does not listen has still been told.
+    f === nothing && String(channel) in (PEOPLE_CHANNEL, ACCESS_ENDED_CHANNEL) && return (; found = true, ok = true, value = nothing, error = "")
     f === nothing && return (; found = false, ok = false, value = nothing,
                              error = "no slate_on handler registered for channel '$channel'")
     try

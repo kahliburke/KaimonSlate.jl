@@ -1056,13 +1056,21 @@ See also `save_asset`, `FileUpload`."""),
 
     SlateApiEntry("slate_people", "Live stream",
         "WHO is in the notebook now — the people with a page of it open.",
-        ["who", "people", "presence", "present", "here", "viewers", "multiplayer", "several people", "join", "leave"],
+        ["who", "people", "presence", "present", "here", "viewers", "multiplayer", "several people", "join", "leave",
+         "access ended", "removed", "revoked"],
         "slate_people() -> Vector{(; id, name)}",
         """The people with a page of this notebook open, each once, in the order they came. The notebook
         also hears when someone comes or goes: the hub calls `slate_on("slate:people", a -> …)` with
         `a.people`. Send each their own view with `slate_emit(…; to = p)`:
         ```julia
         slate_on("slate:people", a -> foreach(p -> slate_emit("view", view_for(p); to = p), a.people))
+        ```
+        Leaving is not losing access: a closed tab is only a change on `slate:people`. On a hub a
+        knowledge base hosts, when a person's access to the project ends, the hub closes their pages
+        and calls `slate_on("slate:access_ended", a -> …)` with `a.people`, the same ids. Drop what
+        the notebook keeps for them there (a seat, a lock, a draft):
+        ```julia
+        slate_on("slate:access_ended", a -> foreach(p -> delete!(seats, p.id), a.people))
         ```"""),
 
     SlateApiEntry("slate_on", "Live stream",

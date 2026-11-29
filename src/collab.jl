@@ -297,19 +297,19 @@ end
 # the secret the two share), or when the hub, asking the knowledge base's check again with their
 # cookie every few minutes, is refused.
 
-const _SOCKET_PEOPLE = IdDict{Any,NamedTuple}()   # page socket → (; user, cookie, name, nb)
+const _SOCKET_PEOPLE = IdDict{Any,NamedTuple}()   # page socket → (; user, cookie, name, nb, live)
 const _SOCKET_PEOPLE_LOCK = ReentrantLock()
 
 "The close code of a page socket whose person no longer reaches the hosted hub's project."
 const COLLAB_ACCESS_ENDED = 4403
 
-"Note who opened page socket `conn` (request `req`) of notebook `nb` (its id), on a hosted hub."
-function collab_socket_person!(conn, req; nb::AbstractString = "")
+"Note who opened page socket `conn` (request `req`) of notebook `nb` (its id; `live` the notebook), on a hosted hub."
+function collab_socket_person!(conn, req; nb::AbstractString = "", live = nothing)
     collab_hosted() || return nothing
     user = HTTP.header(req, "X-Zemi-User", "")
     isempty(user) && return nothing
     cookie = something(match(r"(?:^|;\s*)zemi_hosted=([^;]*)", HTTP.header(req, "Cookie", "")), (; captures = [""])).captures[1]
-    lock(() -> (_SOCKET_PEOPLE[conn] = (; user, cookie = String(cookie), name = HTTP.header(req, "X-Zemi-Name", ""), nb = String(nb))), _SOCKET_PEOPLE_LOCK)
+    lock(() -> (_SOCKET_PEOPLE[conn] = (; user, cookie = String(cookie), name = HTTP.header(req, "X-Zemi-Name", ""), nb = String(nb), live)), _SOCKET_PEOPLE_LOCK)
     return nothing
 end
 
@@ -325,13 +325,16 @@ collab_socket_gone!(conn) = (lock(() -> delete!(_SOCKET_PEOPLE, conn), _SOCKET_P
     collab_end_people!(users, why; close = conn -> …) -> Int
 
 Close the page sockets opened by `users` (the knowledge base's account ids, as strings), telling
-each page `why`. Returns how many closed.
+each page `why`, then tell each notebook they were on (`tell`, see `access_ended!`). Returns how many
+closed. Only the knowledge base, which knows who is a member, ends access this way.
 """
-function collab_end_people!(users, why::AbstractString; close = conn -> _close_socket(conn, why))
+function collab_end_people!(users, why::AbstractString; close = conn -> _close_socket(conn, why),
+                            tell = access_ended!)
     ends = lock(_SOCKET_PEOPLE_LOCK) do
-        [conn for (conn, p) in _SOCKET_PEOPLE if p.user in users]
+        [(conn, p) for (conn, p) in _SOCKET_PEOPLE if p.user in users]
     end
-    foreach(close, ends)
+    foreach(close ∘ first, ends)
+    tell(last.(ends))
     return length(ends)
 end
 
