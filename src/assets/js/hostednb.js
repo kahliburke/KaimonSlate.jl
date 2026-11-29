@@ -27,6 +27,7 @@
       };
       document.getElementById('hncreate').onclick = go;
       document.getElementById('hntitle').onkeydown = e => { if (e.key === 'Enter') go(); };
+      if (location.hash === '#new') document.getElementById('hntitle').focus();   // from the project's page's New notebook
     }
     const list = document.getElementById('hnlist');
     list.innerHTML = r.notebooks.length ? r.notebooks.map(n => `<a class="hnrow" href="${n.open ? '/n/' + encodeURIComponent(n.open) : '#'}" data-path="${esc(n.path)}">` +

@@ -2960,6 +2960,15 @@ function _make_router(h::Hub)
     # A hosted hub's project notebooks, and a new one from a title (collab.jl).
     HTTP.register!(router, "GET", "/api/hosted/notebooks", req ->
         _json(Dict("hosted" => collab_hosted(), "project" => HTTP.header(req, "X-Zemi-Project", ""), "notebooks" => hosted_notebooks(h))))
+    # A hosted notebook opened by its file's name, as the knowledge base's project page links to it.
+    HTTP.register!(router, "GET", "/hosted/open", req -> begin
+        collab_hosted() || return HTTP.Response(404)
+        name = String(get(HTTP.queryparams(HTTP.URI(req.target)), "name", ""))
+        (occursin(r"^[^/\\]+\.jl$", name) && !startswith(name, ".")) || return HTTP.Response(400, "a notebook's file name")
+        p = joinpath(hosted_dir(), name)
+        (hosted_allows(p) && isfile(p)) || return HTTP.Response(404, "no such notebook")
+        HTTP.Response(303, ["Location" => "/n/" * open_notebook!(h, p)])
+    end)
     HTTP.register!(router, "POST", "/api/hosted/new", req -> begin
         collab_hosted() || return HTTP.Response(404)
         p = try hosted_new_notebook!(String(get(_body(req), "title", ""))) catch e
