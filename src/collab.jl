@@ -302,6 +302,8 @@ const _SOCKET_PEOPLE_LOCK = ReentrantLock()
 
 "The close code of a page socket whose person no longer reaches the hosted hub's project."
 const COLLAB_ACCESS_ENDED = 4403
+"The close code of a page socket whose person's sign-in to the hosted hub has lapsed."
+const COLLAB_SIGNIN_ENDED = 4401
 
 "Note who opened page socket `conn` (request `req`) of notebook `nb` (its id; `live` the notebook), on a hosted hub."
 function collab_socket_person!(conn, req; nb::AbstractString = "", live = nothing)
@@ -312,6 +314,12 @@ function collab_socket_person!(conn, req; nb::AbstractString = "", live = nothin
     lock(() -> (_SOCKET_PEOPLE[conn] = (; user, cookie = String(cookie), name = HTTP.header(req, "X-Zemi-Name", ""), nb = String(nb), live)), _SOCKET_PEOPLE_LOCK)
     return nothing
 end
+
+"""
+How a browser may keep a notebook's outputs: for good where they are the person's own; on a hosted
+hub not at all, so nothing of them outlasts the person's access.
+"""
+_output_cache() = collab_hosted() ? "private, no-store" : "public, max-age=31536000, immutable"
 
 "Who has notebook `nbid` open now on this hosted hub, by name."
 hosted_viewers(nbid::AbstractString) = lock(_SOCKET_PEOPLE_LOCK) do
@@ -338,8 +346,8 @@ function collab_end_people!(users, why::AbstractString; close = conn -> _close_s
     return length(ends)
 end
 
-_close_socket(conn, why) = try
-    HTTP.WebSockets.close(conn.ws, HTTP.WebSockets.CloseFrameBody(COLLAB_ACCESS_ENDED, why))
+_close_socket(conn, why; code = COLLAB_ACCESS_ENDED) = try
+    HTTP.WebSockets.close(conn.ws, HTTP.WebSockets.CloseFrameBody(code, why))
 catch
 end
 
@@ -356,6 +364,7 @@ function collab_access_ended(req)
         return HTTP.Response(403, "Not the knowledge base")
     users = Set{String}(string(u) for u in get(_body(req), "users", Any[]))
     n = collab_end_people!(users, "You are no longer a member of this notebook's project")
+    @info "slate collab: the knowledge base ended people's access" users = collect(users) closed = n
     return _json(Dict("closed" => n))
 end
 
@@ -367,27 +376,33 @@ _same_secret(a::AbstractString, b::AbstractString) = (x = codeunits(a); y = code
 
 Ask the knowledge base's check (`KAIMONSLATE_HOSTED_CHECK`, e.g.
 `https://slate.example.org/.zemi/check`) about each page socket's person again, with the cookie they
-came with, and close the sockets of those it refuses. Returns how many closed.
+came with, and close the sockets of those it refuses: with `COLLAB_SIGNIN_ENDED` when their sign-in
+has lapsed (`ask` gives `:signin`), else with `COLLAB_ACCESS_ENDED` (`:member`, or `false`). Returns
+how many closed.
 """
 function collab_recheck_sockets!(check::AbstractString; ask = cookie -> _ask_check(check, cookie),
-                                 close = conn -> _close_socket(conn, "You are no longer a member of this notebook's project"))
+                                 close = (conn, v) -> v === :signin ?
+                                     _close_socket(conn, "Your sign-in to this notebook's project has lapsed"; code = COLLAB_SIGNIN_ENDED) :
+                                     _close_socket(conn, "You are no longer a member of this notebook's project"))
     people = lock(() -> collect(_SOCKET_PEOPLE), _SOCKET_PEOPLE_LOCK)
-    verdict = Dict{String,Bool}()
-    ends = [conn for (conn, p) in people if !get!(() -> ask(p.cookie), verdict, p.cookie)]
-    foreach(close, ends)
+    verdict = Dict{String,Any}()
+    ends = [(conn, v) for (conn, p) in people for v in (get!(() -> ask(p.cookie), verdict, p.cookie),) if !(v === true || v === :ok)]
+    foreach(((conn, v),) -> close(conn, v), ends)
+    isempty(ends) || @info "slate collab: closed the pages of people the knowledge base's check now refuses" closed = length(ends)
     return length(ends)
 end
 
-# Whether the check still lets in whoever holds `cookie`; an answer other than a refusal keeps them.
+# What the check says of whoever holds `cookie`: `:ok`; `:signin` when it does not know them (401);
+# `:member` when they no longer reach the project (403). An answer other than a refusal keeps them.
 function _ask_check(check, cookie)
-    isempty(cookie) && return false
+    isempty(cookie) && return :signin
     r = try
         HTTP.get(check, ["Cookie" => "zemi_hosted=$cookie", "Accept" => "application/json"]; status_exception = false,
                  retry = false, redirect = false, request_timeout = 10)
     catch
-        return true
+        return :ok
     end
-    return !(r.status in (401, 403))
+    return r.status == 401 ? :signin : r.status == 403 ? :member : :ok
 end
 
 const _FOLLOWING_SOCKETS = Ref{Any}(nothing)

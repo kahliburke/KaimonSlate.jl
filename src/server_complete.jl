@@ -2241,11 +2241,12 @@ function _make_router(h::Hub)
     end))
     # Content-addressed output image (see server_history.jl `_externalize_blobs`): immutable, so the
     # browser caches it forever — a reload re-uses the cached image instead of re-downloading it.
+    # Not on a hosted hub (`_output_cache`).
     HTTP.register!(router, "GET", "/api/{id}/blob/{hash}", req -> begin
         # memory tier (plot rasters) → durable disk tier (animation stacks); the latter may be gzip'd.
         b = blob_lookup(string(HTTP.getparam(req, "id"), "/", HTTP.getparam(req, "hash")))
         b === nothing && return HTTP.Response(404, "no such blob")
-        hdrs = ["Content-Type" => b[1], "Cache-Control" => "public, max-age=31536000, immutable"]
+        hdrs = ["Content-Type" => b[1], "Cache-Control" => _output_cache()]
         isempty(b[3]) || (push!(hdrs, "Content-Encoding" => b[3]); return HTTP.Response(200, hdrs, b[2]))
         # A clip (a slide figure's step) is seeked by byte range: answered with the whole body, the
         # browser cannot seek it at all.
@@ -2260,7 +2261,7 @@ function _make_router(h::Hub)
         isfile(path) || (path = _fetch_overflow!(h, id, name))
         path === nothing && return HTTP.Response(404, "The full output is no longer on the machine that produced it.")
         mime = endswith(path, ".html") ? "text/html; charset=utf-8" : "text/plain; charset=utf-8"
-        HTTP.Response(200, ["Content-Type" => mime, "Cache-Control" => "public, max-age=31536000, immutable"], read(path))
+        HTTP.Response(200, ["Content-Type" => mime, "Cache-Control" => _output_cache()], read(path))
     end)
     # The workbook scratchpad: run a throwaway snippet in the notebook's kernel without adding a
     # cell. A reader can't add cells, so without this the only place to try something is inside an

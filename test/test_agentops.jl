@@ -1255,9 +1255,9 @@ end
             @test ("B", 1) in (next(bh), next(bh), next(bh))
             @test !isready(be)
             @test timedwait(() -> length(NS._SOCKET_PEOPLE) == 1, 5.0) == :ok
-            # Asking the check again: a cookie it refuses closes that socket.
-            @test NS.collab_recheck_sockets!("unused"; ask = cookie -> cookie != "c-5") == 1
-            @test next(be)[1] == NS.COLLAB_ACCESS_ENDED
+            # Asking the check again: a cookie it no longer knows closes that socket as a lapsed sign-in.
+            @test NS.collab_recheck_sockets!("unused"; ask = cookie -> cookie == "c-5" ? :signin : :ok) == 1
+            @test next(be) == (NS.COLLAB_SIGNIN_ENDED, "Your sign-in to this notebook's project has lapsed")
             @test timedwait(() -> isempty(NS._SOCKET_PEOPLE), 5.0) == :ok
             put!(done, 1); put!(done, 1)
         end

@@ -52,6 +52,44 @@
   }
 
   let ended = null;                       // why the hub ended this page's socket for good, once it has
+  // The hub ended this page for good: its person can no longer use the notebook, or their sign-in
+  // lapsed (a hosted hub, collab.jl). The page's outputs hear it first, as `slate:access-ended` on
+  // window, so a widget can stop itself. Then nothing of the notebook is left to copy: the page's
+  // content and this origin's storage are dropped, and the page leaves for the knowledge base's
+  // ended page on the hub's host, which takes the whole JS runtime with it and clears the browser's
+  // cache and storage for this host. Back does not return to the notebook (`replace`), and a reload
+  // is refused, since the knowledge base no longer lets the person in.
+  function accessEnded(reason, signin) {
+    try { window.dispatchEvent(new CustomEvent('slate:access-ended', { detail: { reason, signin } })); } catch (_) {}
+    // The page's own leave-time handlers would hold the page open (an unsaved file's prompt) or write
+    // the cells' edits back to storage: capturing listeners run before them at the window, and stop them.
+    const stop = e => { e.stopImmediatePropagation(); try { localStorage.clear(); sessionStorage.clear(); } catch (_) {} };
+    for (const t of ['beforeunload', 'pagehide', 'unload']) window.addEventListener(t, stop, true);
+    const hosted = !!window.__SLATE_HOSTED__;
+    try { window.slateCollab && window.slateCollab.leave && window.slateCollab.leave(); } catch (_) {}
+    // No timer runs again, so nothing repaints or refetches what is being dropped.
+    try { const top = setTimeout(() => {}, 0); for (let i = 0; i <= top; i++) { clearTimeout(i); clearInterval(i); } } catch (_) {}
+    try { document.documentElement.innerHTML = '<head></head><body></body>'; } catch (_) {}
+    try { localStorage.clear(); sessionStorage.clear(); } catch (_) {}
+    // Every value the page's scripts hung on window (the notebook's state, sources, editors, outputs)
+    // is let go: what a fresh page's window does not have. Leaving the page then drops the rest.
+    try {
+      const f = document.createElement('iframe'); f.style.display = 'none'; document.body.appendChild(f);
+      const clean = new Set(Object.getOwnPropertyNames(f.contentWindow)); f.remove();
+      for (const k of Object.getOwnPropertyNames(window)) {
+        if (clean.has(k)) continue;
+        try { window[k] = null; } catch (_) {}
+        try { delete window[k]; } catch (_) {}
+      }
+    } catch (_) {}
+    if (hosted) { location.replace('/.zemi/ended?why=' + (signin ? 'signin' : 'member')); return; }
+    const d = document.createElement('div');
+    d.style.cssText = 'max-width:440px;margin:22vh auto;padding:26px 30px;border-radius:12px;background:#151a2b;color:#e8eaf2;' +
+      'font:15px/1.5 -apple-system,"Helvetica Neue",sans-serif;text-align:center';
+    d.innerHTML = '<h2 style="margin:0 0 8px;font-size:19px">Your access to this notebook ended</h2><p style="margin:0;color:#aab2cc"></p>';
+    d.querySelector('p').textContent = reason;
+    document.body.appendChild(d);
+  }
   function connect() {
     if (ended) return Promise.reject(new Error(ended));
     if (ready) return ready;
@@ -101,14 +139,14 @@
         scheduleReconnect();                                  // the socket must stay live for the emit stream
       };
       sock.onclose = ev => {
-        // The hub closed it because this page's person no longer reaches its project (a hosted hub,
-        // collab.jl): nothing to reconnect to.
-        if (ev.code === 4403) {
+        // The hub closed it because this page's person no longer reaches its project, or their sign-in
+        // lapsed (a hosted hub, collab.jl): nothing to reconnect to.
+        if (ev.code === 4403 || ev.code === 4401) {
           ended = ev.reason || 'You can no longer use this notebook';
           if (ws === sock) { ws = null; ready = null; }
           for (const [, p] of pending) p.reject(new Error(ended));
           pending.clear(); progressCbs.clear();
-          try { window.toast && window.toast(ended, 600000, 'error'); } catch (_) {}
+          accessEnded(ended, ev.code === 4401);
           return;
         }
         drop();

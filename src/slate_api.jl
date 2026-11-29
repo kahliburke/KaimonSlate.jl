@@ -1071,7 +1071,9 @@ See also `save_asset`, `FileUpload`."""),
         the notebook keeps for them there (a seat, a lock, a draft):
         ```julia
         slate_on("slate:access_ended", a -> foreach(p -> delete!(seats, p.id), a.people))
-        ```"""),
+        ```
+        Their own page hears it too, as a `slate:access-ended` event on `window` (`e.detail.reason`),
+        just before the page drops everything of the notebook and leaves: an output stops itself there."""),
 
     SlateApiEntry("slate_on", "Live stream",
         "Answer CALLS from browser JS — register a handler that `window.slateCall` invokes (JS → Julia).",

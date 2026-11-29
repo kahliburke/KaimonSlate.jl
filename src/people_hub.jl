@@ -82,8 +82,12 @@ function access_ended!(people)
         id = "zemi:" * p.user
         any(q -> q["id"] == id, ps) || push!(ps, Dict{String,Any}("id" => id, "name" => isempty(p.name) ? p.user : p.name))
     end
-    return [@async(try; _do_slate_call(nb, ReportEngine.ACCESS_ENDED_CHANNEL, Dict{String,Any}("people" => ps)); catch; end)
-            for (nb, ps) in by]
+    return [@async(try
+                r = _do_slate_call(nb, ReportEngine.ACCESS_ENDED_CHANNEL, Dict{String,Any}("people" => ps))
+                @info "slate: told a notebook whose access ended" notebook = nb.id people = [p["id"] for p in ps] ok = get(r, "ok", false) error = get(r, "error", "")
+            catch e
+                @warn "slate: could not tell a notebook whose access ended" notebook = nb.id exception = e
+            end) for (nb, ps) in by]
 end
 
 """
