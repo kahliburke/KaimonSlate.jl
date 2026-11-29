@@ -35,13 +35,13 @@
   background:var(--bg,#0d1120);border:1px solid var(--border,#2a2e40);border-radius:6px}
 #collabpanel .cw-in:focus{outline:none;border-color:var(--accent,#569cd6)}
 #collabpanel .cw-actions{display:flex;gap:8px;justify-content:flex-end}
-#collabpanel .cw-btn{padding:5px 14px;font:inherit;color:var(--text,#d4d8e8);background:var(--bg3,#1a1e2e);
+:is(#collabpanel,#cw-grantmenu,#setkbs) .cw-btn{padding:5px 14px;font:inherit;color:var(--text,#d4d8e8);background:var(--bg3,#1a1e2e);
   border:1px solid var(--border,#2a2e40);border-radius:7px;cursor:pointer}
-#collabpanel .cw-btn:hover{border-color:var(--dim,#6a7090)}
-#collabpanel .cw-btn.go{color:var(--strong,#fff);border-color:var(--accent,#569cd6);
+:is(#collabpanel,#cw-grantmenu,#setkbs) .cw-btn:hover{border-color:var(--dim,#6a7090)}
+:is(#collabpanel,#cw-grantmenu,#setkbs) .cw-btn.go{color:var(--strong,#fff);border-color:var(--accent,#569cd6);
   background:color-mix(in srgb,var(--accent,#569cd6) 22%,transparent)}
-#collabpanel .cw-btn.go:hover{background:color-mix(in srgb,var(--accent,#569cd6) 34%,transparent)}
-#collabpanel .cw-btn.leave:hover{color:var(--red,#e57575);border-color:var(--red,#e57575)}
+:is(#collabpanel,#cw-grantmenu,#setkbs) .cw-btn.go:hover{background:color-mix(in srgb,var(--accent,#569cd6) 34%,transparent)}
+:is(#collabpanel,#cw-grantmenu,#setkbs) .cw-btn.leave:hover{color:var(--red,#e57575);border-color:var(--red,#e57575)}
 #collabpanel .cw-msg{padding:6px 9px;border-left:3px solid var(--accent,#569cd6);border-radius:4px;
   background:color-mix(in srgb,var(--accent,#569cd6) 10%,transparent)}
 #collabpanel .cw-msg.warn{border-left-color:var(--gold,#ffd700);background:color-mix(in srgb,var(--gold,#ffd700) 10%,transparent)}
@@ -118,6 +118,7 @@
 .cw-ask-toast .cw-diff .add{color:var(--green,#56d364)} .cw-ask-toast .cw-diff .del{color:var(--red,#e57575)}
 .cw-ask-toast .cw-row{display:flex;gap:6px;justify-content:flex-end;padding:2px 4px}
 .cw-err{color:var(--red,#e57575)!important}
+#cw-grantmenu.cw-memenu select{font:12px system-ui,sans-serif;color:inherit;background:var(--bg,#0d1120);border:1px solid var(--border,#2a2e40);border-radius:5px;padding:2px 4px}#cw-grantmenu.cw-memenu a{color:var(--accent,#569cd6);text-decoration:none}#cw-grantmenu.cw-memenu a:hover{text-decoration:underline}#cw-grantmenu.cw-memenu .cw-btn{padding:4px 12px}#cw-grantmenu.cw-memenu{min-width:280px;max-width:360px;padding:8px}#cw-grantmenu .cw-mtitle{display:flex;align-items:center;gap:8px;padding:4px 6px 8px;font-weight:600;font-size:13px}#cw-grantmenu .cw-msec{padding:8px 6px 3px;color:var(--dim,#6a7090);font-size:10.5px;text-transform:uppercase;letter-spacing:.05em}#cw-grantmenu .cw-mrow{display:flex;align-items:center;gap:8px;padding:3px 6px}#cw-grantmenu .cw-mrow button{margin:2px 0}#cw-grantmenu .cw-mhost{flex:1;overflow-wrap:anywhere}#cw-grantmenu .cw-mrow select{margin-left:auto;max-width:220px}#cw-grantmenu .cw-mtitle i,#cowrite-status i.anon{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--c,#3a3f55);color:#fff;font:600 9.5px system-ui,sans-serif;font-style:normal}#cowrite-status i.anon{background:var(--bg3,#2a2e40);color:var(--dim,#9aa3c0)}
 #setkbs{flex-direction:column;align-items:stretch;gap:6px}#setkbs .kbrow{display:flex;align-items:center;gap:10px}#setkbs .kburl{flex:1;overflow-wrap:anywhere}#setkbs .kbadd{display:flex;gap:8px}#setkbs .kbadd input{flex:1}#setkbs .kbmsg:empty{display:none}
 .md[data-collab-preview]{outline:1px dashed color-mix(in srgb,var(--gold,#ffd700) 60%,transparent);outline-offset:4px}`;
   document.head.appendChild(style);
@@ -574,19 +575,39 @@
     }, PREVIEW_MS);
   }
 
-  // Who is in which cell, and which cells are not in the room, on the cells' headers.
-  // The room in the top bar, beside the menu: how it is connected, and who is in it by their initials.
+  // ── The person's initials in the top bar, and their menu ─────────────────────────────────────────
+  // Always there. Before a knowledge base is added it offers to add one; signed in, it shows the person
+  // by their initials and shares this notebook with one of their projects; in a room, the others in it
+  // follow, and the menu says how the notebook is seen and joined, and leaves the room. Another
+  // person's initials open the room's details (the panel below).
+  let ME = { name: '', kbs: [] };
+  async function loadMe() {
+    const kbs = await (window.slateKbs ? window.slateKbs() : Promise.resolve([])).catch(() => []);
+    const k = kbs.find(x => x.signed_in && x.name);
+    ME = { name: k ? k.name : '', kbs };
+    topbar();
+  }
+  window.addEventListener('focus', () => loadMe());          // back from signing in, in another tab
+  setTimeout(loadMe, 0);
+  const initials = n => (String(n || '').trim().split(/\s+/).filter(Boolean).map(w => w.charAt(0)).join('').slice(0, 2) || '?').toUpperCase();
+  const host = u => String(u || '').replace(/^https?:\/\//, '');
+  const PERSON = '<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="5" r="3"/><path d="M2.5 14c.6-3 2.8-4.5 5.5-4.5s4.9 1.5 5.5 4.5z"/></svg>';
+
   function topbar() {
     let el = document.getElementById('cowrite-status');
-    if (!S) { if (el) el.remove(); return; }
     if (!el) {
       const bar = document.querySelector('.topbar-actions');
       if (!bar) return;
       el = document.createElement('button');
       el.id = 'cowrite-status';
       el.onmousedown = e => e.preventDefault();   // the focus stays put, so nothing is drawn again under the press
-      el.onclick = () => ui.open();
+      el.onclick = e => { e.stopPropagation(); e.target.closest('i[data-other]') ? ui.open() : meMenu(el); };
       bar.insertBefore(el, bar.querySelector('.menuwrap'));
+    }
+    if (!S) {
+      el.title = ME.name ? `${ME.name}: your knowledge bases, and writing this notebook together` : 'Write notebooks together with your groups';
+      el.innerHTML = ME.name ? `<i class="me" style="--c:#5b7bd5">${esc(initials(ME.name))}</i>` : `<i class="me anon">${PERSON}</i>`;
+      return;
     }
     const p = S.provider, peers = [...p.peers.values()];
     const level = p.sockState !== 'open' && !peers.some(x => x.state === 'direct') ? 'bad'
@@ -598,8 +619,91 @@
     el.title = `Writing together: ${S.room}\n` + people.map(x => x.name + (x.me ? ' (you)' : '')).join(', ') +
                (how.length ? '\n' + how.join('; ') : '');
     el.innerHTML = `<span class="cw-dot ${level}"></span>` +
-      people.map(x => `<i style="--c:${esc(x.color || '#888')}"${x.me ? ' class="me"' : ''}>${esc((x.name || '?').charAt(0).toUpperCase())}</i>`).join('');
+      people.map(x => `<i style="--c:${esc(x.color || '#888')}"${x.me ? ' class="me"' : ' data-other="1"'} title="${esc(x.name || '')}${x.me ? ' (you)' : ': the room'}">` +
+                      `${esc(initials(x.name))}</i>`).join('');
   }
+
+  async function meMenu(anchor) {
+    const open = document.getElementById('cw-grantmenu');
+    if (open && open.classList.contains('cw-memenu')) return closeMenu();
+    closeMenu();
+    const m = document.createElement('div');
+    m.id = 'cw-grantmenu'; m.className = 'cw-memenu';
+    m.innerHTML = '<div class="cw-mh">…</div>';
+    document.body.appendChild(m);
+    const place = () => {
+      const rc = anchor.getBoundingClientRect();
+      m.style.left = Math.max(8, Math.min(rc.right + scrollX - m.offsetWidth, scrollX + innerWidth - m.offsetWidth - 8)) + 'px';
+      m.style.top = (rc.bottom + scrollY + 6) + 'px';
+    };
+    place();
+    m.onclick = e => e.stopPropagation();
+    m.onmousedown = e => { if (!e.target.closest('select,input')) e.preventDefault(); };
+    setTimeout(() => document.addEventListener('click', closeMenu), 0);
+    const getJSON = path => fetch(path, { headers: { 'Content-Type': 'application/json' } }).then(r => r.json()).catch(() => null);
+    const [kbs, here, working] = await Promise.all([
+      (window.slateKbs ? window.slateKbs() : Promise.resolve([])).catch(() => []),
+      S ? Promise.resolve(null) : api('GET', '/api/collab/projects').catch(() => null),
+      getJSON('/api/kbs/working')]);
+    if (!document.body.contains(m)) return;
+    const signedIn = kbs.filter(k => k.signed_in);
+    const me = signedIn.find(k => k.name);
+    let h = me ? `<div class="cw-mtitle"><i class="me" style="--c:#5b7bd5">${esc(initials(me.name))}</i>${esc(me.name)}</div>` : '';
+    h += '<div class="cw-msec">Knowledge bases</div>' +
+      (kbs.length ? kbs.map(k => `<div class="cw-mrow"><span class="cw-mhost" title="${esc(k.url)}">${esc(host(k.url))}</span>` +
+        (k.signed_in ? `<small>signed in${k.name ? ' as ' + esc(k.name) : ''}</small>` : `<button class="cw-btn go" data-signin="${esc(k.url)}">Sign in</button>`) + '</div>').join('')
+                  : '<div class="cw-mh">None yet. Add your group\'s to write notebooks together with its people.</div>') +
+      '<div class="cw-mrow"><button class="cw-btn" data-kbs>Knowledge bases…</button></div>';
+    h += '<div class="cw-msec">This notebook</div>';
+    if (S) {
+      const c = S.card || {};
+      h += `<div class="cw-mrow">Shared with <b>${esc(S.project)}</b><small>on ${esc(host(S.kb))}</small></div>` +
+        (HOSTED ? '' :
+          `<label class="cw-mrow">Seen <select data-card="show">${[['', 'as its people choose'], ['off', 'not listed'], ['visible', 'visible'], ['details', 'with details']]
+            .map(([v, l]) => `<option value="${v}"${(c.show || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>` +
+          `<label class="cw-mrow">Joined <select data-card="drop_in">${[['', 'as its people choose'], ['no', 'no'], ['ask', 'ask first'], ['open', 'open']]
+            .map(([v, l]) => `<option value="${v}"${(c.drop_in || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`) +
+        '<div class="cw-mrow"><button class="cw-btn" data-room>Room details…</button><button class="cw-btn leave" data-leave>Leave the room</button></div>';
+    } else if (HOSTED) {
+      h += '<div class="cw-mh">Its project\'s people write it together here.</div><div class="cw-mrow"><button class="cw-btn go" data-hjoin>Join the room</button></div>';
+    } else if (here && (here.kbs || []).some(k => (k.projects || []).length)) {
+      const opts = here.kbs.flatMap(k => (k.projects || []).map(p => ({ kb: k.url, p, multi: here.kbs.length > 1 })));
+      const pick = opts.find(o => o.p.codebase) || opts[0];
+      h += (pick.p.codebase ? `<div class="cw-mh">This notebook's repository is ${esc(pick.p.name)}'s codebase.</div>` : '') +
+        `<label class="cw-mrow">Project <select data-project>${opts.map((o, i) => `<option value="${i}"${o === pick ? ' selected' : ''}>` +
+          `${esc(o.p.name)} (${esc(o.p.key)})${o.multi ? ' · ' + esc(host(o.kb)) : ''}${o.p.codebase ? ' · this repository' : ''}</option>`).join('')}</select></label>` +
+        '<div class="cw-mrow"><button class="cw-btn go" data-share title="Its people can join it, as each of them chooses to be seen and joined">Share with its people</button></div>';
+      m._opts = opts;
+    } else if (signedIn.length) {
+      h += '<div class="cw-mh">You write notebooks in none of your knowledge bases\' projects yet.</div>';
+    } else {
+      h += '<div class="cw-mh">Sign in to a knowledge base to share this notebook with a project\'s people.</div>';
+    }
+    const busy = ((working && working.kbs) || []).filter(w => w.people > 0);
+    if (busy.length) h += '<div class="cw-msec">Working now</div>' + busy.map(w => `<div class="cw-mrow"><a href="${esc(w.page)}" target="_blank" rel="noopener">` +
+      `${w.people === 1 ? '1 person' : w.people + ' people'} in ${w.notebooks === 1 ? '1 notebook' : w.notebooks + ' notebooks'}</a>` +
+      (busy.length > 1 || kbs.length > 1 ? `<small>${esc(host(w.url))}</small>` : '') + '</div>').join('');
+    m.innerHTML = h;
+    place();
+    m.querySelectorAll('[data-signin]').forEach(b => b.onclick = async () => {
+      const r = await fetch('/api/kbs/signin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kb: b.dataset.signin }) })
+        .then(x => x.json()).catch(() => null);
+      if (r && r.to) window.open(r.to, '_blank', 'noopener');
+      closeMenu();
+    });
+    const kb = m.querySelector('[data-kbs]'); if (kb) kb.onclick = () => { closeMenu(); window.openSettings && window.openSettings('global', 'Knowledge bases'); };
+    m.querySelectorAll('[data-card]').forEach(x => x.onchange = () => setCard(x.dataset.card, x.value));
+    const room = m.querySelector('[data-room]'); if (room) room.onclick = () => { closeMenu(); ui.open(); };
+    const lv = m.querySelector('[data-leave]'); if (lv) lv.onclick = () => { closeMenu(); leave(); };
+    const hj = m.querySelector('[data-hjoin]'); if (hj) hj.onclick = () => { closeMenu(); join({ mode: 'auto' }); };
+    const sh = m.querySelector('[data-share]');
+    if (sh) sh.onclick = () => {
+      const o = m._opts[+m.querySelector('[data-project]').value];
+      closeMenu();
+      join({ kb: o.kb, project: o.p.key, mode: 'auto' });
+    };
+  }
+  window.slateMeMenu = () => { const el = document.getElementById('cowrite-status'); if (el) meMenu(el); };
 
   // The cells others in the room wrote that wait here until this person runs them: one notice for them
   // all, to go through them or to take the room's code as it is now and run it. Put away, it comes back
@@ -1311,7 +1415,7 @@
       join({ kb, project, mode });
     },
   };
-  window.openCollab = () => ui.open();
+  window.openCollab = () => window.slateMeMenu();
   window.slateCollab = { join, leave, get session() { return S; } };
 
   // A tab in a room goes back into it after a reload, once the notebook has loaded; Leave stops that.

@@ -651,3 +651,59 @@ function kbs_status()
     end
     return out
 end
+
+# What a signed-in knowledge base says at `path`, as parsed JSON, or `(; error)`.
+function _kb_get(origin::AbstractString, path::AbstractString)
+    token = try bib_access_token(origin) catch; "" end
+    isempty(token) && return (; error = "Not signed in to $origin")
+    r = try _BIB_GET[](origin * path, ["Accept" => "application/json", "Authorization" => "Bearer " * token]) catch e
+        return (; error = "$origin did not answer")
+    end
+    r.status == 200 || return (; error = "$origin answered $(r.status)")
+    return try JSON.parse(String(r.body)) catch; (; error = "$origin answered something other than JSON") end
+end
+
+"The address of the git repository notebook `nb`'s folder is a clone of (its `origin`), or `\"\"`."
+function notebook_remote(nb)
+    dir = dirname(abspath(String(nb.path)))
+    return try strip(read(pipeline(`git -C $dir remote get-url origin`; stderr = devnull), String)) catch; "" end
+end
+
+"""
+    collab_projects_here(nb) -> Dict
+
+The projects notebook `nb` could be shared with, at each knowledge base this hub is signed in to:
+`remote`, the notebook folder's repository, and `kbs`, each `url` with its `projects` (those whose
+codebase is that repository first, see the knowledge base's `/api/collab/projects`) or an `error`.
+"""
+function collab_projects_here(nb)
+    remote = notebook_remote(nb)
+    q = isempty(remote) ? "" : "?remote=" * HTTP.escapeuri(remote)
+    kbs = Dict{String,Any}[]
+    for k in kbs_status()
+        k["signed_in"] === true || continue
+        r = _kb_get(k["url"], "/api/collab/projects" * q)
+        push!(kbs, Dict{String,Any}("url" => k["url"], "name" => k["name"],
+                                    "projects" => r isa AbstractDict ? get(r, "projects", Any[]) : Any[],
+                                    "error" => r isa AbstractDict ? "" : r.error))
+    end
+    return Dict{String,Any}("remote" => remote, "kbs" => kbs)
+end
+
+"""
+    kbs_working() -> Vector{Dict}
+
+How many people are at work on notebooks of their projects, at each knowledge base this hub is
+signed in to, as its Working now page shows them: `url`, `people`, `notebooks`, and `page`, the page.
+"""
+function kbs_working()
+    out = Dict{String,Any}[]
+    for k in kbs_status()
+        k["signed_in"] === true || continue
+        r = _kb_get(k["url"], "/api/collab/working")
+        cards = r isa AbstractDict ? get(r, "cards", Any[]) : Any[]
+        people = sum((length(get(c, "people", Any[])) + Int(get(c, "others", 0)) for c in cards); init = 0)
+        push!(out, Dict{String,Any}("url" => k["url"], "people" => people, "notebooks" => length(cards), "page" => k["url"] * "/working"))
+    end
+    return out
+end

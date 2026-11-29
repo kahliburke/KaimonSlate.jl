@@ -598,3 +598,33 @@ end
         empty!(NS._KBS_MEM)
     end
 end
+
+@testset "a hub asks its knowledge bases which projects a notebook could be shared with, by its folder's repository" begin
+    get_, persist = NS._BIB_GET[], NS._KBS_PERSIST[]
+    NS._KBS_PERSIST[] = nothing; empty!(NS._KBS_MEM)
+    dir = mktempdir()
+    run(`git -C $dir init -q`); run(`git -C $dir remote add origin git@github.com:reefs/survey.git`)
+    p = joinpath(dir, "survey.jl"); write(p, "#%% code id=a\na = 1\n")
+    rep = RE.parse_report(read(p, String))
+    nb = NS.LiveNotebook("survey", p, rep, RE.InProcessKernel(), 1, String[], String[], ReentrantLock(),
+                         Channel{String}[], ReentrantLock(), "", false, Dict{String,String}())
+    asked = String[]
+    try
+        NS.kb_add!("https://kb.example.org")
+        NS.publish_secret_set!(NS.bib_token_ref("https://kb.example.org"), "tok")
+        NS._BIB_GET[] = (url, headers) -> begin
+            push!(asked, url)
+            endswith(url, "/api/me") && return NS.HTTP.Response(200, NS.JSON.json(Dict("name" => "Ada")))
+            NS.HTTP.Response(200, NS.JSON.json(Dict("projects" => [Dict("key" => "RF", "name" => "Reefs", "codebase" => true, "members" => [])])))
+        end
+        @test NS.notebook_remote(nb) == "git@github.com:reefs/survey.git"
+        here = NS.collab_projects_here(nb)
+        @test here["remote"] == "git@github.com:reefs/survey.git"
+        k = only(here["kbs"])
+        @test k["url"] == "https://kb.example.org" && only(k["projects"])["key"] == "RF" && isempty(k["error"])
+        @test any(u -> occursin("/api/collab/projects?remote=git%40github.com%3Areefs%2Fsurvey.git", u), asked)
+    finally
+        NS._BIB_GET[], NS._KBS_PERSIST[] = get_, persist
+        empty!(NS._KBS_MEM)
+    end
+end
