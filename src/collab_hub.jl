@@ -123,7 +123,11 @@ function _hub_forget!(l::HubLink, p::HubPeer)
         get(l.peers, p.id, nothing) === p && delete!(l.peers, p.id)
     end
     _hub_drop!(p)
+    _hubs_changed(l)
 end
+
+# The notebook's pages see the room's hubs, and the asks on this one, again at once (`collab_hubs`).
+_hubs_changed(l::HubLink) = (try; _broadcast(l.nb, "collabhubs:"); catch; end; nothing)
 
 # Whose `key` is, asking the authority again when it is one it has not heard of (a hub that joined
 # after this one took its ticket), at most every few seconds.
@@ -191,7 +195,7 @@ function _hub_message(l::HubLink, raw)
         _hub_signal!(l, from, get(d, "signal", nothing))
     elseif kind == "bye"
         p = lock(() -> pop!(l.peers, from, nothing), l.lock)
-        p === nothing || _hub_drop!(p)
+        p === nothing || (_hub_drop!(p); _hubs_changed(l))
     end
 end
 
@@ -289,6 +293,7 @@ function _hub_control!(l::HubLink, p::HubPeer, m)
         # a worker does (gate protocol v3), this tells who to expect there.
         p.key = string(get(m, "key", ""))
         p.vouched = _vouch(l, p.key)
+        _hubs_changed(l)
     elseif t == "ping"
         _hub_send(p, Dict("t" => "pong", "id" => m["id"]))
     elseif t == "run_ask"

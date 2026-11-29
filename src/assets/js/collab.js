@@ -104,6 +104,18 @@
   font:12px/1.45 var(--mono,ui-monospace,monospace);white-space:pre}
 #cw-grantmenu .cw-diff .add{color:var(--green,#56d364)} #cw-grantmenu .cw-diff .del{color:var(--red,#e57575)}
 #cw-grantmenu .cw-row{display:flex;gap:6px;justify-content:flex-end}
+#cw-asks{position:fixed;right:16px;bottom:64px;z-index:1001;display:flex;flex-direction:column;gap:8px;max-width:min(560px,calc(100vw - 32px))}
+.cw-ask-toast{padding:8px;background:var(--bg2,#141826);color:var(--text,#d4d8e8);border:1px solid var(--gold,#ffd700);border-radius:8px;
+  box-shadow:0 8px 28px rgba(0,0,0,.45);font:12.5px system-ui,sans-serif}
+.cw-ask-toast .cw-ask-top{display:flex;align-items:center;gap:6px;padding:0 6px 4px;color:var(--gold,#ffd700);font-weight:600}
+.cw-ask-toast .cw-go{margin-left:auto;background:none;border:0;color:var(--dim,#6a7090);cursor:pointer;font:12px var(--mono,ui-monospace,monospace)}
+.cw-ask-toast .cw-go:hover{color:var(--text,#d4d8e8)}
+.cw-ask-toast .cw-mh{padding:3px 6px 6px;color:var(--dim,#6a7090);font-size:11.5px}
+.cw-ask-toast .cw-diff{margin:4px 6px;padding:6px 8px;max-height:220px;overflow:auto;background:var(--bg,#0d1120);border-radius:5px;
+  font:12px/1.45 var(--mono,ui-monospace,monospace);white-space:pre}
+.cw-ask-toast .cw-diff .add{color:var(--green,#56d364)} .cw-ask-toast .cw-diff .del{color:var(--red,#e57575)}
+.cw-ask-toast .cw-row{display:flex;gap:6px;justify-content:flex-end;padding:2px 4px}
+.cw-err{color:var(--red,#e57575)!important}
 .md[data-collab-preview]{outline:1px dashed color-mix(in srgb,var(--gold,#ffd700) 60%,transparent);outline-offset:4px}`;
   document.head.appendChild(style);
 
@@ -648,7 +660,7 @@
   }
   function compute() {
     const h = S && S.hubs;
-    if (!h) { document.querySelectorAll('.collab-compute').forEach(el => el.remove()); return; }
+    if (!h) { document.querySelectorAll('.collab-compute, #cw-asks').forEach(el => el.remove()); return; }
     const kept = new Set();
     const asks = new Map();
     for (const a of h.asks || []) (asks.get(a.cell) || asks.set(a.cell, []).get(a.cell)).push(a);
@@ -685,24 +697,20 @@
       head.appendChild(span);
     });
     document.querySelectorAll('.collab-compute').forEach(el => kept.has(el) || el.remove());
+    askToasts();
   }
 
-  // An ask, on the owner's page, with the answers. The code is shown only where it is not what the owner
-  // already sees: what changed since its asker last ran the cell here, or how it differs from the cell
-  // as it is on this page. A first ask for the cell as it stands needs no copy of it.
-  function askMenu(anchor, id, peer) {
-    closeMenu();
-    const a = ((S.hubs && S.hubs.asks) || []).find(x => x.cell === id && x.peer === peer);
-    if (!a) return;
-    const m = document.createElement('div');
-    m.id = 'cw-grantmenu'; m.className = 'cw-askmenu';
-    const yt = S.texts.get(id), c = cells().find(x => x.id === id);
+  // An ask, on the owner's page: who asks to run which cell, and the answers. The code is shown only where
+  // it is not what the owner already sees: what changed since its asker last ran the cell here, or how it
+  // differs from the cell as it is on this page. A first ask for the cell as it stands needs no copy of it.
+  function askHtml(a) {
+    const id = a.cell, yt = S.texts.get(id), c = cells().find(x => x.id === id);
     const here = yt ? yt.toString() : (c ? c.source || '' : null);
     const base = a.was || here;
     const same = base != null && srcEq(base, a.source);
     const why = a.was ? ' What changed since they last ran it here:'
               : (same ? ' The cell as it stands here.' : ' It differs from the cell here:');
-    m.innerHTML = `<div class="cw-mh"><b>${esc(a.name)}</b> wants to run <b>${esc(id)}</b> on your worker.${why}</div>` +
+    return `<div class="cw-mh"><b>${esc(a.name)}</b> wants to run <b>${esc(id)}</b> on your worker.${why}</div>` +
       (same ? '' : `<pre class="cw-diff">${(base != null ? lineDiff(base, a.source) : a.source.split('\n').map(x => ['+', x]))
         .map(([k, l]) => `<span class="${k === '+' ? 'add' : k === '-' ? 'del' : ''}">${k} ${esc(l)}</span>`).join('\n')}</pre>`) +
       '<div class="cw-row">' +
@@ -710,18 +718,58 @@
       `<button class="cw-btn" data-answer="code" title="This exact code, whenever ${esc(a.name)} runs it">This code</button>` +
       `<button class="cw-btn" data-answer="always" title="Anything ${esc(a.name)} runs, until you take it back in the panel">Always</button>` +
       '<button class="cw-btn" data-answer="deny">Deny</button></div>';
+  }
+  // The answers in `el` answer ask `a`; `done` once one is taken.
+  function bindAnswers(el, a, done) {
+    el.querySelectorAll('[data-answer]').forEach(b => b.onclick = async () => {
+      const res = await api('POST', '/api/collab/answer', { peer: a.peer, cell: a.cell, answer: b.dataset.answer });
+      if (res && res.error) { const d = document.createElement('div'); d.className = 'cw-mh cw-err'; d.textContent = res.error; el.appendChild(d); return; }
+      await pollHubs(); done && done();
+    });
+  }
+
+  // From the cell's header chip.
+  function askMenu(anchor, id, peer) {
+    closeMenu();
+    const a = ((S.hubs && S.hubs.asks) || []).find(x => x.cell === id && x.peer === peer);
+    if (!a) return;
+    const m = document.createElement('div');
+    m.id = 'cw-grantmenu'; m.className = 'cw-askmenu';
+    m.innerHTML = askHtml(a);
     document.body.appendChild(m);
     const rc = anchor.getBoundingClientRect();
     m.style.left = Math.max(8, Math.min(rc.left + scrollX, scrollX + innerWidth - m.offsetWidth - 8)) + 'px';
     m.style.top = (rc.bottom + scrollY + 4) + 'px';
     m.onclick = e => e.stopPropagation();
-    m.querySelectorAll('[data-answer]').forEach(b => b.onclick = async () => {
-      const res = await api('POST', '/api/collab/answer', { peer, cell: id, answer: b.dataset.answer });
-      if (res && res.error) { const d = document.createElement('div'); d.className = 'cw-mh'; d.style.color = 'var(--red,#e57575)'; d.textContent = res.error; m.appendChild(d); return; }
-      await pollHubs(); closeMenu();
-    });
+    bindAnswers(m, a, closeMenu);
     setTimeout(() => document.addEventListener('click', closeMenu), 0);
   }
+
+  // Each ask also stands in a corner of the page until it is answered, wherever its cell is scrolled to.
+  function askToasts() {
+    const asks = (S && S.hubs && S.hubs.asks) || [];
+    let box = document.getElementById('cw-asks');
+    if (!asks.length) { if (box) box.remove(); return; }
+    if (!box) { box = document.createElement('div'); box.id = 'cw-asks'; document.body.appendChild(box); }
+    const key = a => `${a.peer}\u0000${a.cell}\u0000${a.hash}`;
+    const want = new Set(asks.map(key));
+    box.querySelectorAll(':scope > .cw-ask-toast').forEach(t => want.has(t.dataset.key) || t.remove());
+    for (const a of asks) {
+      if (box.querySelector(`:scope > .cw-ask-toast[data-key="${CSS.escape(key(a))}"]`)) continue;
+      const t = document.createElement('div');
+      t.className = 'cw-ask-toast'; t.dataset.key = key(a);
+      t.innerHTML = '<div class="cw-ask-top">✋ <span>Run on your worker?</span>' +
+        `<button class="cw-go" title="Go to the cell">${esc(a.cell)} ↗</button></div>` + askHtml(a);
+      t.onmousedown = e => e.preventDefault();   // the editor keeps its focus, so nothing is drawn again under the press
+      t.querySelector('.cw-go').onclick = () => {
+        const el = document.getElementById('cell-' + a.cell);
+        if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      };
+      bindAnswers(t, a, () => t.remove());
+      box.appendChild(t);
+    }
+  }
+
 
   function closeMenu() { const m = document.getElementById('cw-grantmenu'); if (m) m.remove(); document.removeEventListener('click', closeMenu); }
 
@@ -1003,6 +1051,8 @@
   }
   // A hub that restarted has left the room while this page stayed in it: a ticket asked for again
   // (which the hub takes as joining) puts it back.
+  // The hub says when the room's hubs, or the asks on it, changed.
+  window.onCollabHubs = () => { if (S) pollHubs(); };
   async function pollHubs() {
     if (!S || HOSTED) return;
     try {

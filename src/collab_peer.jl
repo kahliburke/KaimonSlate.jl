@@ -106,8 +106,8 @@ end
 RunAllowance(name) = RunAllowance(name, false, Set{String}(), NamedTuple[])
 
 const _ALLOWED = Dict{String,RunAllowance}()            # by the other hub's key
-"The text each hub last ran of each cell here, `(key, cell) → source`: what a new ask is compared with."
-const _LAST_RUN = Dict{Tuple{String,String},String}()
+"The text each hub last ran of each notebook's cells here, `(notebook, key, cell) → source`: what a new ask is compared with."
+const _LAST_RUN = Dict{Tuple{String,String,String},String}()
 const _ALLOWED_LOCK = ReentrantLock()
 "How long a one-time allowance waits to be used."
 const RUN_ONCE_SECONDS = 600
@@ -171,11 +171,12 @@ function _run_asked!(l::HubLink, p::HubPeer, m)
     # room sends (the project's contributors), with no one to ask.
     collab_hosted() && lock(() -> (get!(() -> RunAllowance(p.name), _ALLOWED, p.key).always = true), _ALLOWED_LOCK)
     if _allowed(p.key, hash)
-        lock(() -> (_LAST_RUN[(p.key, cell)] = source), _ALLOWED_LOCK)
+        lock(() -> (_LAST_RUN[(l.nb_id, p.key, cell)] = source), _ALLOWED_LOCK)
         return _run_go!(p, id, w)
     end
-    was = lock(() -> get(_LAST_RUN, (p.key, cell), ""), _ALLOWED_LOCK)
+    was = lock(() -> get(_LAST_RUN, (l.nb_id, p.key, cell), ""), _ALLOWED_LOCK)
     lock(() -> (l.asks[(p.id, cell)] = (; peer = p.id, name = p.name, key = p.key, cell, hash, source, was, id, at = time())), l.lock)
+    _hubs_changed(l)
 end
 
 function _run_go!(p::HubPeer, id, w)
@@ -209,7 +210,7 @@ function collab_answer!(nb, peer::AbstractString, cell::AbstractString, answer::
         answer == "always" ? (x.always = true) :
         answer == "code" ? push!(x.hashes, a.hash) :
         push!(x.once, (; id = bytes2hex(rand(UInt8, 8)), hash = a.hash, at = time()))
-        _LAST_RUN[(a.key, a.cell)] = a.source
+        _LAST_RUN[(l.nb_id, a.key, a.cell)] = a.source
     end
     _run_go!(p, a.id, w)
     return (; cell = a.cell, answer)

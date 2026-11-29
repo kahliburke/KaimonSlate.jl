@@ -561,6 +561,7 @@ function connectLive() {
     if (e.data.startsWith('allocevent:')) { try { window.onAllocEvent && window.onAllocEvent(JSON.parse(e.data.slice(11))); } catch (_) {} return; }   // a region's node was kept or released, from here or elsewhere
     if (e.data.startsWith('probe-progress:')) { try { window.onProbeProgress && window.onProbeProgress(JSON.parse(e.data.slice(15))); } catch (_) {} return; }   // recalculate: per-pair i/n probe progress → peer-plan panel status
     if (e.data.startsWith('mesh-build:')) { try { window.onMeshBuild && window.onMeshBuild(JSON.parse(e.data.slice(11))); } catch (_) {} return; }   // arming the mesh: per-pair i/n keygen/grant progress → consent popup
+    if (e.data.startsWith('collabhubs:')) { window.onCollabHubs && window.onCollabHubs(); return; }   // the room's hubs or the asks on this one changed
     if (e.data.startsWith('bringup:')) { window.onBringup && window.onBringup(e.data.slice(8)); return; }               // worker bring-up: raw instantiate/precompile line → banner build log
     if (e.data.startsWith('prepare:')) { window.onPrepare && window.onPrepare(e.data.slice(8)); return; }               // structured env-prep status → "Preparing packages" banner (phase/k-N/pkg)
     if (e.data.startsWith('workerreset:')) { window.onWorkerReset && window.onWorkerReset(parseInt(e.data.slice(12), 10)); return; }   // worker replaced → drop page state held for the old one (generation-gated)

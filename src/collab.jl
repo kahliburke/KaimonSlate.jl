@@ -381,7 +381,13 @@ function collab_apply!(nb, ops)
             end
             _persist!(nb; label = "from the room")
         end
-        isempty(held) || hold_cells!(nb, held)
+        if !isempty(held)
+            hold_cells!(nb, held)
+            # Shown held at once, not only once a run reaches them.
+            for c in nb.report.cells          # an edit replaces a cell: the ones there now
+                (c.id in held && c.run === nothing) && ReportEngine.mark_blocked!(c, WAIT_OTHERS_CODE, c.id)
+            end
+        end
     end
     return applied
 end

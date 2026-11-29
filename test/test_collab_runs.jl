@@ -249,6 +249,7 @@ end
     # Another's change is saved and held, and its reader waits on it, through a run of the notebook too.
     NS.collab_apply!(nb, [Dict("op" => "source", "id" => "z", "source" => "z = 10")])
     @test cell("z").source == "z = 10" && "z" in NS.held_cells(nb)
+    @test (cell("z").state, cell("z").blocked) == (RE.BLOCKED, NS.WAIT_OTHERS_CODE)    # shown held at once
     NS._restale_blocked!(nb)
     NS._eval!(nb; wait_all = true)
     @test (cell("z").state, cell("z").blocked) == (RE.BLOCKED, NS.WAIT_OTHERS_CODE)
