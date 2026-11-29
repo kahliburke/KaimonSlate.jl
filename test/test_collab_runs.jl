@@ -359,6 +359,19 @@ end
     end
 end
 
+@testset "a name another's worker lacks says which cell computes it" begin
+    nb, r = peer_notebook("#%% code id=sites\ndepths = [1.0, 2.0]\n#%% code id=b\nsum(depths)\n")
+    try
+        k = NS.PeerKernel(nb, r.p.key, "Bea")
+        note = NS._peer_missing_note(k, "UndefVarError: `depths` not defined in `Main.NB`")
+        @test occursin("computed by cell sites", note) && occursin("Bea's worker", note)
+        @test NS._peer_missing_note(k, "DomainError") == "DomainError"
+        @test NS._peer_missing_note(k, "UndefVarError: `nowhere` not defined") == "UndefVarError: `nowhere` not defined"
+    finally
+        done!(r)
+    end
+end
+
 @testset "what another's worker shows runs no script on this page" begin
     html(c) = String(copy(c.data))
     @test NS._peer_display("image/png", UInt8[1, 2]).mime == "image/png"

@@ -396,6 +396,19 @@ _peer_chart_value(v::AbstractDict) = Dict{String,Any}(string(k) => _peer_chart_v
 _peer_chart_value(v::AbstractVector) = Any[_peer_chart_value(x) for x in v]
 _peer_chart_value(v) = v
 
+# A name their worker does not have: each person's worker computes the notebook's values itself, so the
+# cell that writes it has to have run there. Says which cell that is, after the error.
+function _peer_missing_note(k::PeerKernel, exc::AbstractString)
+    m = match(r"UndefVarError: `([^`]+)` not defined", exc)
+    m === nothing && return String(exc)
+    name = Symbol(m.captures[1])
+    writer = findfirst(c -> name in c.writes, k.nb.report.cells)
+    writer === nothing && return String(exc)
+    id = k.nb.report.cells[writer].id
+    return string(exc, "\n\n`", name, "` is computed by cell ", id, ", which has not run on ", k.name,
+                  "'s worker: values are not sent between people's workers, so ", k.name, " runs it there first.")
+end
+
 _peer_output(err) = ReportEngine.CellOutput("", ReportEngine.MimeChunk[], Any[], Any[], ReportEngine.BindSpec[],
                                             "", String(err), nothing, 0.0)
 
@@ -425,7 +438,7 @@ function ReportEngine.eval_capture(k::PeerKernel, report::ReportEngine.Report, s
         c === nothing || push!(display, c)
     end
     charts = Any[_peer_chart(JSON.parse(string(c))) for c in get(r, "echarts", Any[])]
-    exc = string(get(r, "exception", ""))
+    exc = _peer_missing_note(k, string(get(r, "exception", "")))
     return ReportEngine.CellOutput(string(get(r, "stdout", "")), display, charts, Any[], ReportEngine.BindSpec[],
                                    string(get(r, "value", "")), isempty(exc) ? nothing : exc, nothing,
                                    Float64(get(r, "duration_ms", 0.0)), Any[], string(get(r, "stderr", "")))
