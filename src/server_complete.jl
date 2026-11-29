@@ -2870,6 +2870,17 @@ function _make_router(h::Hub)
     # The hubs this one has met in the room and how each is reached; a probe of a channel's speed
     # (body {peer, bytes}); and leaving the room.
     HTTP.register!(router, "GET", "/api/{id}/collab/hubs", req -> _withnb(h, req, nb -> _json(collab_hubs(nb))))
+    # Joining a notebook's room from a knowledge base's link: the page saying what it means, and the press
+    # on it that opens this hub's copy (collab.jl).
+    HTTP.register!(router, "GET", "/collab/join", req -> _html(collab_join_page(h, HTTP.queryparams(HTTP.URI(req.target)))))
+    HTTP.register!(router, "POST", "/collab/join", req -> begin
+        q = HTTP.queryparams(String(req.body))
+        try
+            HTTP.Response(303, ["Location" => collab_join!(h, q)])
+        catch e
+            _html("<p>" * _esc(sprint(showerror, e)) * "</p>")
+        end
+    end)
     HTTP.register!(router, "POST", "/api/{id}/collab/probe", req -> _withnb(h, req, nb -> begin
         b = _body(req)
         r = try

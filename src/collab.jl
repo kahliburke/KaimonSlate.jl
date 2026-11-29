@@ -424,3 +424,88 @@ end
 collab_render(nb, id::AbstractString, source::AbstractString) =
     (c = (i = _index_of(nb.report.cells, id)) === nothing ? nothing : nb.report.cells[i];
      markdown_html(source, c === nothing ? CellOutput[] : c.interp))
+
+
+# ── Joining a notebook's room from a link ────────────────────────────────────────────────────────
+# A knowledge base lists the notebooks its people are working on (Working now) and links to this hub's
+# `/collab/join` to join one. The link alone changes nothing: it shows what joining means, and only a
+# press on this hub's own page (a POST, which another site cannot send here) opens a copy of the
+# notebook, empty, under the room's document id. The page joins the room and the room fills it, each
+# cell held until this hub's person runs it (see `held_cells`).
+
+const _COLLAB_DOCUMENT = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+
+"Where this hub keeps the copies of notebooks it joined: `KAIMONSLATE_JOIN_DIR`, else `rooms/<PROJECT>` in its data folder."
+collab_join_dir(project::AbstractString) =
+    (d = strip(get(ENV, "KAIMONSLATE_JOIN_DIR", ""))) |> isempty ? joinpath(SlateHome.data_home(), "rooms", uppercase(String(project))) : String(d)
+
+# The join's parameters, checked: `(; kb, project, document, title)`, or a string saying what is wrong.
+function _collab_join_params(q::AbstractDict)
+    kb = _bib_origin(String(strip(get(q, "kb", ""))))
+    project = uppercase(strip(String(get(q, "project", ""))))
+    document = strip(String(get(q, "document", "")))
+    title = first(strip(String(get(q, "title", ""))), 200)
+    isempty(kb) && return "A knowledge base's address starts with http:// or https://"
+    occursin(r"^[A-Z][A-Z0-9]{0,15}$", project) || return "A project's key is letters and digits"
+    occursin(_COLLAB_DOCUMENT, document) || return "A document's id is letters, digits and . _ : -"
+    return (; kb, project, document, title)
+end
+
+"The notebook open in hub `h` whose document id is `document`, or `nothing`."
+function _open_by_docid(h, document::AbstractString)
+    nbs = lock(() -> collect(values(h.notebooks)), h.lock)
+    i = findfirst(nb -> get(nb.report.meta, "docid", "") == document, nbs)
+    return i === nothing ? nothing : nbs[i]
+end
+
+"""
+    collab_join_page(h, q) -> String
+
+The page `/collab/join?kb=…&project=…&document=…&title=…` shows: the notebook to join, where, and a
+button that joins it (see [`collab_join!`](@ref)).
+"""
+function collab_join_page(h, q::AbstractDict)
+    p = _collab_join_params(q)
+    body = if p isa AbstractString
+        "<p>$(_esc(p)).</p>"
+    else
+        here = _open_by_docid(h, p.document) !== nothing
+        name = isempty(p.title) ? p.document : p.title
+        "<h1>Join $(_esc(name))</h1>" *
+        "<p>A notebook of $(_esc(p.project)) at $(_esc(p.kb)), written together in its room there.</p>" *
+        (here ? "<p>It is open in this hub already.</p>" :
+                "<p>An empty copy opens here and fills from the room. Code the others wrote runs here only when you run it.</p>") *
+        "<form method=\"post\" action=\"/collab/join\">" *
+        join(("<input type=\"hidden\" name=\"$k\" value=\"$(_esc(getfield(p, Symbol(k))))\">" for k in ("kb", "project", "document", "title")), "") *
+        "<button>$(here ? "Open it" : "Join")</button></form>"
+    end
+    return "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Join a notebook</title><style>" *
+           "body{font:16px/1.5 system-ui,sans-serif;background:#141826;color:#d4d8e8;display:grid;place-items:center;min-height:100vh;margin:0}" *
+           "main{max-width:32rem;padding:2rem}h1{font-size:1.3rem}button{font:inherit;padding:.5rem 1.2rem;border-radius:8px;border:0;" *
+           "background:#3fb950;color:#0d1117;cursor:pointer}</style></head><body><main>$body</main></body></html>"
+end
+
+"""
+    collab_join!(h, q) -> String
+
+Open the notebook of the room `q` names (`kb`, `project`, `document`, `title`) in hub `h`: the one open
+with that document id, else this hub's copy of it (see [`collab_join_dir`](@ref)), made empty if there
+is none. Returns the address its page opens at, which joins the room.
+"""
+function collab_join!(h, q::AbstractDict)
+    p = _collab_join_params(q)
+    p isa AbstractString && error(p)
+    nb = _open_by_docid(h, p.document)
+    if nb === nothing
+        path = joinpath(collab_join_dir(p.project), p.document * ".jl")
+        mkpath(dirname(path))
+        ReportEngine.ensure_notebook_file!(path)
+        nb = h.notebooks[open_notebook!(h, path; autorun = false)]
+        lock(nb.lock) do
+            nb.report.meta["docid"] = p.document
+            isempty(p.title) || (nb.report.title = p.title)
+            _persist!(nb; label = "joined its room")
+        end
+    end
+    return "/n/$(nb.id)?collab_kb=" * HTTP.escapeuri(p.kb) * "&collab_project=" * HTTP.escapeuri(p.project)
+end

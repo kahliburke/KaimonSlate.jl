@@ -1196,6 +1196,13 @@
     }
     let r = null;
     try { r = JSON.parse(sessionStorage.getItem(inRoomKey()) || 'null'); } catch (_) {}
+    // Opened to join a room (the hub's /collab/join): its knowledge base and project are in the address.
+    const q = new URLSearchParams(location.search);
+    if (q.get('collab_kb') && q.get('collab_project')) {
+      r = { kb: q.get('collab_kb'), project: q.get('collab_project'), mode: 'auto' };
+      q.delete('collab_kb'); q.delete('collab_project');
+      history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash);
+    }
     if (!r || !r.kb || !r.project) return;
     const loaded = () => cells().length > 0 && typeof api === 'function';
     const go = () => (loaded() ? join(r) : setTimeout(go, 300));

@@ -283,6 +283,37 @@ end
     end
 end
 
+@testset "a link joins a notebook's room only through a press on this hub's own page" begin
+    dir = mktempdir()
+    withenv("KAIMONSLATE_JOIN_DIR" => dir) do
+        hub = NS.start_hub(; port = freeport())
+        try
+            base = "http://127.0.0.1:$(hub.port)"
+            q = "kb=" * NS.HTTP.escapeuri("https://kb.example.org") * "&project=WT&document=doc-77&title=" * NS.HTTP.escapeuri("Reef <survey>")
+            page = String(NS.HTTP.get("$base/collab/join?$q").body)
+            @test occursin("Join Reef &lt;survey&gt;", page) && occursin("action=\"/collab/join\"", page) && !occursin("<survey>", page)
+            @test occursin("letters and digits", String(NS.HTTP.get("$base/collab/join?kb=https://kb.example.org&project=w%20t&document=d").body))
+            @test isempty(readdir(dir))                                   # the link alone made nothing
+            # Another site cannot send the press.
+            r = NS.HTTP.post("$base/collab/join", ["Content-Type" => "application/x-www-form-urlencoded", "Sec-Fetch-Site" => "cross-site"],
+                             q; status_exception = false)
+            @test r.status == 403 && isempty(readdir(dir))
+            post() = NS.HTTP.post("$base/collab/join", ["Content-Type" => "application/x-www-form-urlencoded"], q; redirect = false, status_exception = false)
+            r = post()
+            loc = NS.HTTP.header(r, "Location")
+            @test r.status == 303 && startswith(loc, "/n/") && occursin("collab_kb=https%3A%2F%2Fkb.example.org", loc) && occursin("collab_project=WT", loc)
+            @test isfile(joinpath(dir, "doc-77.jl"))
+            nb = only(values(hub.notebooks))
+            @test nb.report.meta["docid"] == "doc-77"
+            @test occursin("doc-77", read(joinpath(dir, "doc-77.jl"), String))
+            # Joined again, the same notebook opens.
+            @test NS.HTTP.header(post(), "Location") == loc && length(hub.notebooks) == 1
+        finally
+            NS.stop_hub(hub)
+        end
+    end
+end
+
 @testset "what another's worker shows runs no script on this page" begin
     html(c) = String(copy(c.data))
     @test NS._peer_display("image/png", UInt8[1, 2]).mime == "image/png"
