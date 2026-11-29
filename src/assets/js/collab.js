@@ -851,12 +851,12 @@
   function askToasts() {
     const asks = (S && S.hubs && S.hubs.asks) || [];
     let box = document.getElementById('cw-asks');
-    if (!asks.length) { if (box) box.querySelectorAll(':scope > .cw-ask-toast:not(.cw-knock)').forEach(t => t.remove()); return; }
+    if (!asks.length) { if (box) box.querySelectorAll(':scope > .cw-ask-toast:not(.cw-knock):not(.cw-held)').forEach(t => t.remove()); return; }
     if (!box) { box = document.createElement('div'); box.id = 'cw-asks'; document.body.appendChild(box); }
     const key = a => `${a.peer} ${a.cell} ${a.hash}`;
     const want = new Set(asks.map(key));
     const shown = new Set();
-    box.querySelectorAll(':scope > .cw-ask-toast:not(.cw-knock)').forEach(t => want.has(t.dataset.key) ? shown.add(t.dataset.key) : t.remove());
+    box.querySelectorAll(':scope > .cw-ask-toast:not(.cw-knock):not(.cw-held)').forEach(t => want.has(t.dataset.key) ? shown.add(t.dataset.key) : t.remove());
     for (const a of asks) {
       if (shown.has(key(a))) continue;
       const t = document.createElement('div');
