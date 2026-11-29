@@ -708,7 +708,7 @@
     const here = yt ? yt.toString() : (c ? c.source || '' : null);
     const base = a.was || here;
     const same = base != null && srcEq(base, a.source);
-    const why = a.was ? ' What changed since they last ran it here:'
+    const why = a.was ? (same ? ' The code they last ran here.' : ' What changed since they last ran it here:')
               : (same ? ' The cell as it stands here.' : ' It differs from the cell here:');
     return `<div class="cw-mh"><b>${esc(a.name)}</b> wants to run <b>${esc(id)}</b> on your worker.${why}</div>` +
       (same ? '' : `<pre class="cw-diff">${(base != null ? lineDiff(base, a.source) : a.source.split('\n').map(x => ['+', x]))
@@ -751,11 +751,12 @@
     let box = document.getElementById('cw-asks');
     if (!asks.length) { if (box) box.remove(); return; }
     if (!box) { box = document.createElement('div'); box.id = 'cw-asks'; document.body.appendChild(box); }
-    const key = a => `${a.peer}\u0000${a.cell}\u0000${a.hash}`;
+    const key = a => `${a.peer} ${a.cell} ${a.hash}`;
     const want = new Set(asks.map(key));
-    box.querySelectorAll(':scope > .cw-ask-toast').forEach(t => want.has(t.dataset.key) || t.remove());
+    const shown = new Set();
+    box.querySelectorAll(':scope > .cw-ask-toast').forEach(t => want.has(t.dataset.key) ? shown.add(t.dataset.key) : t.remove());
     for (const a of asks) {
-      if (box.querySelector(`:scope > .cw-ask-toast[data-key="${CSS.escape(key(a))}"]`)) continue;
+      if (shown.has(key(a))) continue;
       const t = document.createElement('div');
       t.className = 'cw-ask-toast'; t.dataset.key = key(a);
       t.innerHTML = '<div class="cw-ask-top">✋ <span>Run on your worker?</span>' +

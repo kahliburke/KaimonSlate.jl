@@ -174,6 +174,7 @@ function _run_asked!(l::HubLink, p::HubPeer, m)
         lock(() -> (_LAST_RUN[(l.nb_id, p.key, cell)] = source), _ALLOWED_LOCK)
         return _run_go!(p, id, w)
     end
+    ReportEngine._rlog("collab: $(p.name) asks to run $cell; waiting for this hub's person")
     was = lock(() -> get(_LAST_RUN, (l.nb_id, p.key, cell), ""), _ALLOWED_LOCK)
     lock(() -> (l.asks[(p.id, cell)] = (; peer = p.id, name = p.name, key = p.key, cell, hash, source, was, id, at = time())), l.lock)
     _hubs_changed(l)
@@ -403,6 +404,7 @@ function ReportEngine.eval_capture(k::PeerKernel, report::ReportEngine.Report, s
     cell = startswith(filename, "cell:") ? filename[6:end] : String(filename)
     p = _open_peer(k.nb, k.key)
     p === nothing && return _peer_output("$(k.name) has left the room")
+    ReportEngine._rlog("collab: asking $(k.name)'s hub to run $cell")
     r = try
         collab_run_on(k.nb, cell, p.id, source)
     catch e
