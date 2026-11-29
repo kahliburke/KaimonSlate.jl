@@ -499,7 +499,8 @@ function collab_join!(h, q::AbstractDict)
     if nb === nothing
         path = joinpath(collab_join_dir(p.project), p.document * ".jl")
         mkpath(dirname(path))
-        ReportEngine.ensure_notebook_file!(path)
+        # Empty: every cell comes from the room. A cell of its own would meet the room's of the same id.
+        isfile(path) || write(path, "")
         nb = h.notebooks[open_notebook!(h, path; autorun = false)]
         lock(nb.lock) do
             nb.report.meta["docid"] = p.document
