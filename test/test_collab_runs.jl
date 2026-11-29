@@ -628,3 +628,17 @@ end
         empty!(NS._KBS_MEM)
     end
 end
+
+@testset "a shared notebook says which room it is in, and goes back in while its person keeps it shared" begin
+    p = joinpath(mktempdir(), "shared.jl"); write(p, "#%% code id=a\na = 1\n")
+    rep = RE.parse_report(read(p, String))
+    nb = NS.LiveNotebook("shared", p, rep, RE.InProcessKernel(), 1, String[], String[], ReentrantLock(),
+                         Channel{String}[], ReentrantLock(), "", false, Dict{String,String}())
+    @test NS.collab_record(nb) == Dict("kb" => "", "project" => "", "joined" => false)
+    NS.collab_shared!(nb, "https://kb.example.org", "RF")
+    @test NS.collab_record(nb) == Dict("kb" => "https://kb.example.org", "project" => "RF", "joined" => true)
+    back = RE.parse_report(read(p, String)).meta                                              # in its file, for a copy's reader
+    @test back["collab_kb"] == "https://kb.example.org" && back["collab_project"] == "RF"
+    NS.collab_left!(nb)
+    @test NS.collab_record(nb) == Dict("kb" => "https://kb.example.org", "project" => "RF", "joined" => false)
+end

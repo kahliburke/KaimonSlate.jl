@@ -2845,6 +2845,9 @@ function _make_router(h::Hub)
         t.ok && try collab_hub_join!(nb, t) catch e
             @warn "slate collab: the hub could not join the room" exception = e
         end
+        t.ok && try collab_shared!(nb, t.origin, t.project) catch e
+            @warn "slate collab: could not record the notebook's room" exception = e
+        end
         _json(t)
     end))
     # A knowledge base that does not offer signing in is given an API token (body {kb, token}; empty
@@ -2927,7 +2930,8 @@ function _make_router(h::Hub)
         b = _body(req)
         _collab_json(() -> runs_on!(nb, String(get(b, "cell", "")), String(get(b, "key", "")), String(get(b, "name", ""))))
     end))
-    HTTP.register!(router, "POST", "/api/{id}/collab/leave", req -> _withnb(h, req, nb -> (collab_hub_leave!(nb); _json(Dict("ok" => true)))))
+    HTTP.register!(router, "POST", "/api/{id}/collab/leave", req -> _withnb(h, req, nb -> (collab_hub_leave!(nb); collab_left!(nb); _json(Dict("ok" => true)))))
+    HTTP.register!(router, "GET", "/api/{id}/collab/record", req -> _withnb(h, req, nb -> _json(collab_record(nb))))
     # A hosted hub's knowledge base, saying whose access to its project ended (collab.jl).
     HTTP.register!(router, "POST", "/api/collab/access-ended", collab_access_ended)
     HTTP.register!(router, "POST", "/api/{id}/collab/signin", req -> _withnb(h, req, nb -> begin

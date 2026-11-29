@@ -641,10 +641,11 @@
     m.onmousedown = e => { if (!e.target.closest('select,input')) e.preventDefault(); };
     setTimeout(() => document.addEventListener('click', closeMenu), 0);
     const getJSON = path => fetch(path, { headers: { 'Content-Type': 'application/json' } }).then(r => r.json()).catch(() => null);
-    const [kbs, here, working] = await Promise.all([
+    const [kbs, here, working, rec] = await Promise.all([
       (window.slateKbs ? window.slateKbs() : Promise.resolve([])).catch(() => []),
       S ? Promise.resolve(null) : api('GET', '/api/collab/projects').catch(() => null),
-      getJSON('/api/kbs/working')]);
+      getJSON('/api/kbs/working'),
+      S || HOSTED ? Promise.resolve(null) : api('GET', '/api/collab/record').catch(() => null)]);
     if (!document.body.contains(m)) return;
     const signedIn = kbs.filter(k => k.signed_in);
     const me = signedIn.find(k => k.name);
@@ -664,6 +665,13 @@
           `<label class="cw-mrow">Joined <select data-card="drop_in">${[['', 'as its people choose'], ['no', 'no'], ['ask', 'ask first'], ['open', 'open']]
             .map(([v, l]) => `<option value="${v}"${(c.drop_in || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`) +
         '<div class="cw-mrow"><button class="cw-btn" data-room>Room details…</button><button class="cw-btn leave" data-leave>Leave the room</button></div>';
+    } else if (rec && rec.kb && rec.project) {
+      // Its file says which room it was shared into: that one first.
+      const ok = kbs.some(k => k.url === rec.kb && k.signed_in);
+      h += `<div class="cw-mrow">Shared with <b>${esc(rec.project)}</b><small>on ${esc(host(rec.kb))}</small></div>` +
+        (ok ? '<div class="cw-mrow"><button class="cw-btn go" data-recjoin>Join its room</button></div>'
+            : `<div class="cw-mh">Sign in to ${esc(host(rec.kb))} to join its room.</div>`);
+      m._rec = rec;
     } else if (HOSTED) {
       h += '<div class="cw-mh">Its project\'s people write it together here.</div><div class="cw-mrow"><button class="cw-btn go" data-hjoin>Join the room</button></div>';
     } else if (here && (here.kbs || []).some(k => (k.projects || []).length)) {
@@ -695,6 +703,7 @@
     m.querySelectorAll('[data-card]').forEach(x => x.onchange = () => setCard(x.dataset.card, x.value));
     const room = m.querySelector('[data-room]'); if (room) room.onclick = () => { closeMenu(); ui.open(); };
     const lv = m.querySelector('[data-leave]'); if (lv) lv.onclick = () => { closeMenu(); leave(); };
+    const rj = m.querySelector('[data-recjoin]'); if (rj) rj.onclick = () => { closeMenu(); join({ kb: m._rec.kb, project: m._rec.project, mode: 'auto' }); };
     const hj = m.querySelector('[data-hjoin]'); if (hj) hj.onclick = () => { closeMenu(); join({ mode: 'auto' }); };
     const sh = m.querySelector('[data-share]');
     if (sh) sh.onclick = () => {
@@ -1436,11 +1445,19 @@
       q.delete('collab_kb'); q.delete('collab_project');
       history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash);
     }
-    if (!r || !r.kb || !r.project) return;
     // A copy opened to join a room starts empty: it waits for the page, not for a cell of its own.
     const loaded = () => typeof api === 'function' && (fromLink || cells().length > 0);
-    const go = () => (loaded() ? join(r) : setTimeout(go, 300));
-    go();
+    if (r && r.kb && r.project) { const go = () => (loaded() ? join(r) : setTimeout(go, 300)); return go(); }
+    // Opened afresh: a notebook its person keeps shared goes back into its room, when this hub is signed
+    // in at its knowledge base (collab.jl's record of it).
+    const fresh = async () => {
+      if (!loaded()) return setTimeout(fresh, 300);
+      const rec = await api('GET', '/api/collab/record').catch(() => null);
+      if (!rec || !rec.joined || !rec.kb || !rec.project || S) return;
+      const kbs = await (window.slateKbs ? window.slateKbs() : Promise.resolve([])).catch(() => []);
+      if (kbs.some(k => k.url === rec.kb && k.signed_in)) join({ kb: rec.kb, project: rec.project, mode: 'auto' });
+    };
+    fresh();
   })();
 })();
 

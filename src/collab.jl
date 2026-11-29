@@ -579,6 +579,39 @@ function collab_set_card!(nb; show::AbstractString = "", drop_in::AbstractString
     return collab_push_card(nb)
 end
 
+# ── The notebook's record of its room ────────────────────────────────────────────────────────────
+# A notebook shared into a project's room says so in its file (`collab_kb`, `collab_project`), so
+# whoever opens a copy of it, from a repository or a message, is offered that room. Whether this
+# hub's person keeps it shared is theirs alone, kept beside the notebook (its sidecar): they joined
+# from here and have not left. Such a notebook goes back into its room when it is opened.
+
+"""
+    collab_record(nb) -> Dict
+
+The room notebook `nb` was shared into, as its file says (`kb`, `project`; empty for none), and
+whether this hub's person keeps it shared (`joined`).
+"""
+function collab_record(nb)
+    side = SlateHistory.read_side(nbdoc(nb), "collab")
+    return Dict{String,Any}("kb" => String(get(nb.report.meta, "collab_kb", "")), "project" => String(get(nb.report.meta, "collab_project", "")),
+                            "joined" => side isa AbstractDict && get(side, "joined", false) === true)
+end
+
+"Notebook `nb` was shared into `project`'s room at knowledge base `kb` from this hub: its file says so, and its person keeps it shared."
+function collab_shared!(nb, kb::AbstractString, project::AbstractString)
+    lock(nb.lock) do
+        if get(nb.report.meta, "collab_kb", "") != kb || get(nb.report.meta, "collab_project", "") != project
+            nb.report.meta["collab_kb"], nb.report.meta["collab_project"] = String(kb), String(project)
+            _persist!(nb; label = "shared with $project")
+        end
+    end
+    SlateHistory.write_side!(nbdoc(nb), "collab", Dict("joined" => true))
+    return nothing
+end
+
+"This hub's person left notebook `nb`'s room: it no longer goes back in when opened. Its file still says which room it is."
+collab_left!(nb) = (SlateHistory.write_side!(nbdoc(nb), "collab", Dict("joined" => false)); nothing)
+
 "Send `bytes`, an image (`type`) of notebook `nb`'s latest figure, to its knowledge base for its card."
 collab_push_shot(nb, bytes::AbstractVector{UInt8}, type::AbstractString) =
     _room_kb_post(nb, "/collab/shot?document=" * HTTP.escapeuri(_ensure_docid!(nb)), bytes, type)
