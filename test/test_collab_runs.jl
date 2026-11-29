@@ -269,6 +269,12 @@ end
     @test cell("w").output.value_repr == "11"
     @test !("z" in NS.held_cells(nb)) && "v" in NS.held_cells(nb)
     @test cell("v").state == RE.BLOCKED
+
+    # An empty cell has nothing to hold, and one the room clears is let go.
+    NS.collab_apply!(nb, [Dict("op" => "insert", "id" => "e", "kind" => "code", "source" => "", "after" => "v")])
+    @test !("e" in NS.held_cells(nb))
+    NS.collab_apply!(nb, [Dict("op" => "source", "id" => "v", "source" => "  \n")])
+    @test !("v" in NS.held_cells(nb)) && cell("v").state != RE.BLOCKED
 end
 
 @testset "what a notebook tells its project's people of itself is its title and headings, never its code" begin

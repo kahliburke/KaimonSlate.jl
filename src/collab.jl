@@ -343,11 +343,11 @@ function hold_cells!(nb, ids; held::Bool = true)
     return moved
 end
 
-# Whether a cell with this kind and text runs code here: code, or a markdown or web cell with
-# expressions in it.
-_runs_code(kind, source) = ReportEngine.evaluates(kind) ||
+# Whether a cell with this kind and text runs code here: code that is not blank, or a markdown or web
+# cell with expressions in it.
+_runs_code(kind, source) = !isempty(strip(source)) && (ReportEngine.evaluates(kind) ||
     (ReportEngine.interpolates(kind) && !isempty(ReportEngine.is_prose(kind) ? ReportEngine._md_interp_exprs(source) :
-                                                                              ReportEngine._web_interp_exprs(source)))
+                                                                              ReportEngine._web_interp_exprs(source))))
 
 """
     collab_apply!(nb, ops) -> Int
@@ -360,7 +360,7 @@ for the structural ones. Returns how many applied.
 """
 function collab_apply!(nb, ops)
     applied = 0
-    held = String[]
+    held, freed = String[], String[]      # freed: cleared by the room, so nothing of theirs is left to run
     structural = any(op -> get(op, "op", "") in ("insert", "delete", "move"), ops)
     lock(nb.lock) do
         cells = nb.report.cells
@@ -394,8 +394,9 @@ function collab_apply!(nb, ops)
                 set_cell_tags!(nb, id, op["tags"])
             elseif kind == "source"
                 i === nothing && continue
-                replace_cells!(nb, Dict(id => String(get(op, "source", ""))); label = "from the room")
-                _runs_code(cells[i].kind, cells[i].source) && push!(held, id)
+                source = String(get(op, "source", ""))
+                replace_cells!(nb, Dict(id => source); label = "from the room")
+                push!(_runs_code(cells[i].kind, source) ? held : freed, id)
             else
                 continue
             end
@@ -415,6 +416,12 @@ function collab_apply!(nb, ops)
             # Shown held at once, not only once a run reaches them.
             for c in nb.report.cells          # an edit replaces a cell: the ones there now
                 (c.id in held && c.run === nothing) && ReportEngine.mark_blocked!(c, WAIT_OTHERS_CODE, c.id)
+            end
+        end
+        if !isempty(freed) && hold_cells!(nb, freed; held = false)
+            for c in nb.report.cells          # the cleared cells, and those that waited on them
+                (c.state == BLOCKED && c.blocked == WAIT_OTHERS_CODE && c.blocked_host in freed) &&
+                    ReportEngine.restale!(c) && _broadcast_progress(nb, c)
             end
         end
     end
