@@ -42,7 +42,7 @@ mutable struct HubLink
     const sending::ReentrantLock             # the room's socket, apart: a stalled send holds up no one else
     const key::String                        # this hub's CURVE public key
     authority::Any                           # who vouches for the others' keys (collab_keys.jl)
-    const asks::Dict{Tuple{String,String},NamedTuple}  # others asking to run code here: (peer id, cell) → the ask (collab_peer.jl)
+    const asks::Dict{Tuple{String,String,String},NamedTuple}  # others asking to run code here: (peer id, person asked for, cell) → the ask (collab_peer.jl)
     const nb::Any                            # the notebook
     ws::Any
     closed::Bool
@@ -79,7 +79,7 @@ function collab_hub_join!(nb, t)
         end
         old === nothing || _hub_leave!(old)
         l = HubLink(nb.id, t.room, t.ws, bytes2hex(rand(UInt8, 6)), t.name, Dict{String,HubPeer}(), ReentrantLock(), ReentrantLock(),
-                    t.hub_key, authority, Dict{Tuple{String,String},NamedTuple}(), nb, nothing, false)
+                    t.hub_key, authority, Dict{Tuple{String,String,String},NamedTuple}(), nb, nothing, false)
         HUB_LINKS[nb.id] = l
         errormonitor(Threads.@spawn _hub_run(l))
         errormonitor(Threads.@spawn _hub_keys_watch(l))
@@ -429,7 +429,7 @@ end
 # for `p`'s key and this hub's owner has allowed it something (collab_peer.jl), else closed.
 function _worker_tunnel_in!(l::HubLink, p::HubPeer, dc)
     wait_open(dc; timeout = HUB_TIMEOUT) || return
-    allowed = p.vouched !== nothing && lock(() -> haskey(_ALLOWED, (l.room, p.key)), _ALLOWED_LOCK)
+    allowed = p.vouched !== nothing && lock(() -> any(k -> k[1] == l.room && k[2] == p.key, keys(_ALLOWED)), _ALLOWED_LOCK)
     w = allowed ? (try _WORKER_OF[](l.nb) catch; nothing end) : nothing
     m = w === nothing ? nothing : match(r"^tcp://([0-9.]+):(\d+)$", w.endpoint)
     m === nothing && return close(dc)

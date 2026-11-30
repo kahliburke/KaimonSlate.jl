@@ -21,7 +21,7 @@ function room(; worker = true, endpoint = "tcp://127.0.0.1:5999", nb = (; id = "
     w = (; endpoint, server_key = "S"^40, policy! = t -> push!(pushed, t))
     NS._WORKER_OF[] = nb -> worker ? w : error("This notebook's worker is not a gated one: it runs nothing for others")
     l = NS.HubLink(nb.id, "WT/doc", "ws://kb", "ada1", "Ada", Dict{String,NS.HubPeer}(), ReentrantLock(), ReentrantLock(),
-                   "A"^40, nothing, Dict{Tuple{String,String},NamedTuple}(), nb, nothing, false)
+                   "A"^40, nothing, Dict{Tuple{String,String,String},NamedTuple}(), nb, nothing, false)
     p = NS.HubPeer("bea1", "Bea")
     p.state, p.key, p.vouched, p.dc = :open, "B"^40, (; name = "Bea", label = "laptop", user_id = 2), SentChannel(Any[])
     l.peers[p.id] = p
@@ -40,6 +40,32 @@ ask!(r, src; id = "q1", cell = "c1", hash = bytes2hex(SHA.sha256(src))) =
     NS._run_asked!(r.l, r.p, Dict("t" => "run_ask", "id" => id, "cell" => cell, "hash" => hash, "source" => src))
 waiting(r) = NS.collab_allowances(r.nb, r.l).asks
 policy(r) = TOML.parse(last(r.pushed))
+
+@testset "a project's server asks for the person who ran the cell, and what its owner allows is that person's" begin
+    r = room()
+    r.p.name = "WT server"
+    asks!(src, who, name; id = "q-$who") = NS._run_asked!(r.l, r.p, Dict("t" => "run_ask", "id" => id, "cell" => "c1",
+        "hash" => bytes2hex(SHA.sha256(src)), "source" => src, "for" => Dict("id" => who, "name" => name)))
+    try
+        asks!("x = 1", "zemi:2", "Bea")
+        a = only(waiting(r))
+        @test (a.name, a.who) == ("Bea, on WT server", "zemi:2")
+        NS.collab_answer!(r.nb, r.p.id, "c1", "code"; who = "zemi:2")
+        @test only(r.sent)["ok"] === true
+        @test only(NS.collab_allowances(r.nb, r.l).allowed).name == "Bea, on WT server"
+        # The same code, run by someone else on the server, is asked of the owner again.
+        asks!("x = 1", "zemi:3", "Rowan")
+        @test length(r.sent) == 1 && only(waiting(r)).name == "Rowan, on WT server"
+        # Bea's again goes through; taking hers back leaves Rowan's ask.
+        asks!("x = 1", "zemi:2", "Bea"; id = "q-again")
+        @test r.sent[end]["id"] == "q-again" && r.sent[end]["ok"] === true
+        NS.collab_disallow!(r.nb, r.p.key; who = "zemi:2")
+        @test isempty(NS.collab_allowances(r.nb, r.l).allowed) && length(waiting(r)) == 1
+        @test_throws ErrorException NS.collab_answer!(r.nb, r.p.id, "c1", "once")      # an ask is answered for its person
+    finally
+        done!(r)
+    end
+end
 
 @testset "an ask the owner has not allowed waits for them, and their answer goes back to the asker" begin
     r = room()
@@ -98,7 +124,7 @@ end
         @test r.sent[end]["id"] == "q2" && r.sent[end]["ok"] === true
         @test only(NS.collab_allowances(r.nb, r.l).allowed).always
         # Given in this notebook's room, for its worker: nothing in another notebook's.
-        @test !NS._allowed("WT/another-doc", "B"^40, "x") && isempty(TOML.parse(NS._policy_toml("WT/another-doc"))["keys"])
+        @test !NS._allowed("WT/another-doc", "B"^40, "", "x") && isempty(TOML.parse(NS._policy_toml("WT/another-doc"))["keys"])
 
         NS.collab_disallow!(r.nb, "B"^40)
         @test isempty(policy(r)["keys"])
@@ -497,7 +523,7 @@ end
         @test talk(t.endpoint, "hello") == ""
         t.close()
 
-        lock(() -> (NS._ALLOWED[(r.l.room, r.p.key)] = NS.RunAllowance("Bea")), NS._ALLOWED_LOCK)
+        lock(() -> (NS._ALLOWED[(r.l.room, r.p.key, "")] = NS.RunAllowance("Bea")), NS._ALLOWED_LOCK)
         t = NS._worker_tunnel(asker)
         @test talk(t.endpoint, "hello") == "HELLO"
         @test talk(t.endpoint, "again") == "AGAIN"           # each connection a channel of its own
@@ -570,7 +596,7 @@ end
         id = NS.open_notebook!(hub, nbp; autorun = false)
         nb = hub.notebooks[id]
         l = NS.HubLink(id, "WT/doc", "ws://kb.invalid", "me", "Ada", Dict{String,NS.HubPeer}(), ReentrantLock(), ReentrantLock(),
-                       "A"^40, nothing, Dict{Tuple{String,String},NamedTuple}(), nb, nothing, false)
+                       "A"^40, nothing, Dict{Tuple{String,String,String},NamedTuple}(), nb, nothing, false)
         lock(() -> (NS.HUB_LINKS[id] = l), NS.HUB_LINKS_LOCK)
         @test NS.close_notebook!(hub, id)
         @test l.closed

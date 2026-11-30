@@ -161,6 +161,7 @@ function _withnb(h::Hub, req, f)
     nb = lock(h.lock) do; get(h.notebooks, id, nothing); end
     nb === nothing && (nb = _reopen_persisted!(h, id))
     nb === nothing && return HTTP.Response(404, "no such notebook: $id")
+    String(req.method) == "GET" || run_actor!(nb, req)
     try
         return f(nb)
     catch e

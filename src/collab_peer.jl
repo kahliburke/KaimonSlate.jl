@@ -105,9 +105,12 @@ mutable struct RunAllowance
 end
 RunAllowance(name) = RunAllowance(name, false, Set{String}(), NamedTuple[])
 
-const _ALLOWED = Dict{Tuple{String,String},RunAllowance}()   # by room, and the other hub's key: given in a notebook's room, for its worker
-"The text each hub last ran of each cell here, by room (the notebook's document), `(room, key, cell) → source`: what a new ask is compared with."
-const _LAST_RUN = Dict{Tuple{String,String,String},String}()
+# By room, the other hub's key, and the person it asks for: given in a notebook's room, for its worker.
+# A hosted hub (a project's server) asks for whichever of its people pressed Run, and what its owner
+# allows one of them is theirs alone; another person's own hub asks for no one (`""`).
+const _ALLOWED = Dict{Tuple{String,String,String},RunAllowance}()
+"The text each hub last ran of each cell here, for each person, by room (the notebook's document), `(room, key, person, cell) → source`: what a new ask is compared with."
+const _LAST_RUN = Dict{Tuple{String,String,String,String},String}()
 const _ALLOWED_LOCK = ReentrantLock()
 "How long a one-time allowance waits to be used."
 const RUN_ONCE_SECONDS = 600
@@ -135,13 +138,19 @@ const _WORKER_OF = Ref{Any}(_shared_worker)
 function _policy_toml(room::AbstractString)
     keys, allow = Dict{String,String}(), Dict{String,Any}()
     lock(_ALLOWED_LOCK) do
-        mine = sort!([(k[2], a) for (k, a) in _ALLOWED if k[1] == room]; by = first)
-        for (i, (key, a)) in enumerate(mine)
-            filter!(o -> time() - o.at < RUN_ONCE_SECONDS, a.once)
+        # The worker knows hubs by key alone: a hosted hub's entry is what any of its people may run,
+        # and the hub, its project's server, asks for each person before it sends their code.
+        bykey = Dict{String,Vector{RunAllowance}}()
+        for (k, a) in _ALLOWED
+            k[1] == room && push!(get!(Vector{RunAllowance}, bykey, k[2]), a)
+        end
+        for (i, key) in enumerate(sort!(collect(Base.keys(bykey))))
+            as = bykey[key]
+            foreach(a -> filter!(o -> time() - o.at < RUN_ONCE_SECONDS, a.once), as)
             id = "p$i"
             keys[key] = id
-            allow[id] = Dict("always" => a.always, "hashes" => sort!(collect(a.hashes)),
-                             "once" => [Dict("id" => o.id, "hash" => o.hash) for o in a.once])
+            allow[id] = Dict("always" => any(a -> a.always, as), "hashes" => sort!(collect(union((a.hashes for a in as)...))),
+                             "once" => [Dict("id" => o.id, "hash" => o.hash) for a in as for o in a.once])
         end
     end
     return sprint(TOML.print, Dict("keys" => keys, "allow" => allow))
@@ -156,8 +165,8 @@ function _push_policy_everywhere!()
     end
 end
 
-_allowed(room, key, hash) = lock(_ALLOWED_LOCK) do
-    a = get(_ALLOWED, (String(room), String(key)), nothing)
+_allowed(room, key, who, hash) = lock(_ALLOWED_LOCK) do
+    a = get(_ALLOWED, (String(room), String(key), String(who)), nothing)
     a !== nothing && (a.always || hash in a.hashes)
 end
 
@@ -166,20 +175,25 @@ end
 function _run_asked!(l::HubLink, p::HubPeer, m)
     id, cell = string(get(m, "id", "")), string(get(m, "cell", ""))
     hash, source = string(get(m, "hash", "")), string(get(m, "source", ""))
+    # The person a hosted hub asks for: allowances are theirs, and the ask names them.
+    f = get(m, "for", nothing)
+    who = f isa AbstractDict ? first(string(get(f, "id", "")), 120) : ""
+    whoname = f isa AbstractDict ? first(string(get(f, "name", "")), 120) : ""
+    name = isempty(who) ? p.name : string(isempty(whoname) ? who : whoname, ", on ", p.name)
     no(why) = _hub_send(p, Dict("t" => "run_answer", "id" => id, "ok" => false, "why" => why))
     p.vouched === nothing && return no("The knowledge base does not vouch for your hub's key")
     bytes2hex(SHA.sha256(source)) == hash || return no("The code is not the code its hash names")
     w = try _WORKER_OF[](l.nb) catch e; return no(sprint(showerror, e)) end
     # A hosted hub is its project's server: it runs what anyone the knowledge base vouches for in the
     # room sends (the project's contributors), with no one to ask.
-    collab_hosted() && lock(() -> (get!(() -> RunAllowance(p.name), _ALLOWED, (l.room, p.key)).always = true), _ALLOWED_LOCK)
-    if _allowed(l.room, p.key, hash)
-        lock(() -> (_LAST_RUN[(l.room, p.key, cell)] = source), _ALLOWED_LOCK)
-        return _run_go!(p, id, w, l.room; nb = l.nb, cell, hash, name = p.name)
+    collab_hosted() && lock(() -> (get!(() -> RunAllowance(name), _ALLOWED, (l.room, p.key, who)).always = true), _ALLOWED_LOCK)
+    if _allowed(l.room, p.key, who, hash)
+        lock(() -> (_LAST_RUN[(l.room, p.key, who, cell)] = source), _ALLOWED_LOCK)
+        return _run_go!(p, id, w, l.room; nb = l.nb, cell, hash, name)
     end
-    ReportEngine._rlog("collab: $(p.name) asks to run $cell; waiting for this hub's person")
-    was = lock(() -> get(_LAST_RUN, (l.room, p.key, cell), ""), _ALLOWED_LOCK)
-    lock(() -> (l.asks[(p.id, cell)] = (; peer = p.id, name = p.name, key = p.key, cell, hash, source, was, id, at = time())), l.lock)
+    ReportEngine._rlog("collab: $name asks to run $cell; waiting for this hub's person")
+    was = lock(() -> get(_LAST_RUN, (l.room, p.key, who, cell), ""), _ALLOWED_LOCK)
+    lock(() -> (l.asks[(p.id, who, cell)] = (; peer = p.id, who, name, key = p.key, cell, hash, source, was, id, at = time())), l.lock)
     _hubs_changed(l)
 end
 
@@ -255,12 +269,12 @@ end
 Answer hub `peer`'s ask to run cell `cell`'s text on this notebook's worker: `"once"` this run,
 `"code"` this text whenever they run it, `"always"` anything they send until taken back, `"deny"`.
 """
-function collab_answer!(nb, peer::AbstractString, cell::AbstractString, answer::AbstractString)
+function collab_answer!(nb, peer::AbstractString, cell::AbstractString, answer::AbstractString; who::AbstractString = "")
     answer in ("once", "code", "always", "deny") || error("An answer is once, code, always or deny")
     l = lock(() -> get(HUB_LINKS, nb.id, nothing), HUB_LINKS_LOCK)
     l === nothing && error("This notebook is in no room")
     a, p = lock(l.lock) do
-        pop!(l.asks, (String(peer), String(cell)), nothing), get(l.peers, String(peer), nothing)
+        pop!(l.asks, (String(peer), String(who), String(cell)), nothing), get(l.peers, String(peer), nothing)
     end
     a === nothing && error("No such ask")
     (p === nothing || p.state != :open) && error("$(a.name)'s hub has left the room")
@@ -270,24 +284,24 @@ function collab_answer!(nb, peer::AbstractString, cell::AbstractString, answer::
     end
     w = _WORKER_OF[](nb)
     lock(_ALLOWED_LOCK) do
-        x = get!(() -> RunAllowance(a.name), _ALLOWED, (l.room, a.key))
+        x = get!(() -> RunAllowance(a.name), _ALLOWED, (l.room, a.key, a.who))
         x.name = a.name
         answer == "always" ? (x.always = true) :
         answer == "code" ? push!(x.hashes, a.hash) :
         push!(x.once, (; id = bytes2hex(rand(UInt8, 8)), hash = a.hash, at = time()))
-        _LAST_RUN[(l.room, a.key, a.cell)] = a.source
+        _LAST_RUN[(l.room, a.key, a.who, a.cell)] = a.source
     end
     _run_go!(p, a.id, w, l.room; nb, cell = a.cell, hash = a.hash, name = a.name)
     return (; cell = a.cell, answer)
 end
 
-"Take back what hub key `key` was allowed to run on notebook `nb`'s worker, in its room."
-function collab_disallow!(nb, key::AbstractString)
+"Take back what hub key `key` was allowed to run on notebook `nb`'s worker, in its room, for person `who` (`\"\"` for a hub that asks for no one)."
+function collab_disallow!(nb, key::AbstractString; who::AbstractString = "")
     l = lock(() -> get(HUB_LINKS, nb.id, nothing), HUB_LINKS_LOCK)
     l === nothing && error("This notebook is in no room")
-    lock(() -> delete!(_ALLOWED, (l.room, String(key))), _ALLOWED_LOCK)
+    lock(() -> delete!(_ALLOWED, (l.room, String(key), String(who))), _ALLOWED_LOCK)
     try _push_policy!(_WORKER_OF[](nb), l.room) catch end
-    return (; key = String(key))
+    return (; key = String(key), who = String(who))
 end
 
 """
@@ -300,16 +314,32 @@ notebook's worker can run code for others, `why_not` why it cannot.
 """
 function collab_allowances(nb, l)
     here = Set(p.id for p in lock(() -> collect(values(l.peers)), l.lock) if p.state == :open)
-    asks = [(; a.peer, a.name, a.cell, a.hash, a.source, a.was)
+    asks = [(; a.peer, a.who, a.name, a.cell, a.hash, a.source, a.was)
             for a in sort!(lock(() -> collect(values(l.asks)), l.lock); by = a -> a.at) if a.peer in here]
     allowed = lock(_ALLOWED_LOCK) do
-        [(; key = k[2], a.name, a.always, codes = length(a.hashes)) for (k, a) in _ALLOWED if k[1] == l.room && (a.always || !isempty(a.hashes))]
+        [(; key = k[2], who = k[3], a.name, a.always, codes = length(a.hashes)) for (k, a) in _ALLOWED if k[1] == l.room && (a.always || !isempty(a.hashes))]
     end
     why_not = try _WORKER_OF[](nb); "" catch e; sprint(showerror, e) end
     return (; asks, allowed, can_share = isempty(why_not), why_not)
 end
 
 # ── Running elsewhere, on the asking hub ─────────────────────────────────────────────────────────
+
+# Who did what last on each notebook of a hosted hub, which serves many people: the person whose
+# action a run follows, named when the run is asked of another person's hub (`collab_run_on`).
+const _RUN_ACTOR = Dict{String,NamedTuple}()
+const _RUN_ACTOR_LOCK = ReentrantLock()
+
+"Note that the person `req` comes from (a page of a hosted hub) acted on notebook `nb`. Nothing on a hub of one's own."
+function run_actor!(nb, req)
+    collab_hosted() || return nothing
+    p = ws_person(req)
+    isempty(p.id) || lock(() -> (_RUN_ACTOR[nb.id] = p), _RUN_ACTOR_LOCK)
+    return nothing
+end
+
+"The person who acted last on notebook `nb` of a hosted hub, `(; id, name)`, or `nothing`."
+run_actor(nb) = lock(() -> get(_RUN_ACTOR, nb.id, nothing), _RUN_ACTOR_LOCK)
 
 """
     collab_run_on(nb, cell, peer, source) -> Dict
@@ -319,14 +349,16 @@ asked of its owner's hub, which answers at once when its owner has allowed it, e
 answered. The run's `stdout`, `stderr`, `value`, `displays`, `exception` and `duration_ms`, with
 `ran_on`, whose worker it was, or `error`.
 """
-function collab_run_on(nb, cell::AbstractString, peer::AbstractString, source::AbstractString)
+function collab_run_on(nb, cell::AbstractString, peer::AbstractString, source::AbstractString; who = nothing)
     l = lock(() -> get(HUB_LINKS, nb.id, nothing), HUB_LINKS_LOCK)
     l === nothing && error("This notebook is in no room")
     p = lock(() -> get(l.peers, String(peer), nothing), l.lock)
     (p === nothing || p.state != :open) && error("That hub is not in the room")
     hash = bytes2hex(SHA.sha256(source))
     r = try
-        _hub_ask(p, Dict("t" => "run_ask", "cell" => String(cell), "hash" => hash, "source" => String(source)); timeout = RUN_ASK_SECONDS)
+        ask = Dict{String,Any}("t" => "run_ask", "cell" => String(cell), "hash" => hash, "source" => String(source))
+        who === nothing || (ask["for"] = Dict("id" => who.id, "name" => who.name))
+        _hub_ask(p, ask; timeout = RUN_ASK_SECONDS)
     catch e
         return Dict{String,Any}("error" => "$(p.name) did not answer: " * sprint(showerror, e), "ran_on" => p.name)
     end
@@ -493,7 +525,7 @@ function ReportEngine.eval_capture(k::PeerKernel, report::ReportEngine.Report, s
     # The run ends when their hub leaves: it cannot finish there, and waiting for it to time out would
     # hold the cell. Its next run goes where it runs while they are away.
     t = Threads.@spawn try
-        collab_run_on(k.nb, cell, p.id, source)
+        collab_run_on(k.nb, cell, p.id, source; who = collab_hosted() ? run_actor(k.nb) : nothing)
     catch e
         Dict{String,Any}("error" => sprint(showerror, e))
     end

@@ -942,7 +942,7 @@
   // The answers in `el` answer ask `a`; `done` once one is taken.
   function bindAnswers(el, a, done) {
     el.querySelectorAll('[data-answer]').forEach(b => b.onclick = async () => {
-      const res = await api('POST', '/api/collab/answer', { peer: a.peer, cell: a.cell, answer: b.dataset.answer });
+      const res = await api('POST', '/api/collab/answer', { peer: a.peer, who: a.who || '', cell: a.cell, answer: b.dataset.answer });
       if (res && res.error) { const d = document.createElement('div'); d.className = 'cw-mh cw-err'; d.textContent = res.error; el.appendChild(d); return; }
       await pollHubs(); done && done();
     });
@@ -1084,12 +1084,13 @@
     const hubs = (h.peers || []).filter(x => x.state === 'open' && x.vouched && x.key);
     const row = (key, name, note) => `<label data-key="${esc(key)}" data-name="${esc(name)}"><input type="radio" name="cw-where"` +
       `${(pref ? pref.key : '') === key ? ' checked' : ''}>${esc(name)}${note ? ` <small>${esc(note)}</small>` : ''}</label>`;
-    const rows = [row('', 'Here', 'your worker')];
+    // On a hosted hub the choice is the notebook's, for everyone on its project's server.
+    const rows = [HOSTED ? row('', HOSTED.project + ' server', 'the project\'s hub') : row('', 'Here', 'your worker')];
     for (const x of hubs) rows.push(row(x.key, x.vouched, x.vouched !== x.name ? x.name : ''));
     if (pref && !hubs.some(x => x.key === pref.key)) rows.push(row(pref.key, pref.name, 'away'));
     const m = document.createElement('div');
     m.id = 'cw-grantmenu';
-    m.innerHTML = '<div class="cw-mh">Where this cell runs for you</div>' + rows.join('');
+    m.innerHTML = `<div class="cw-mh">${HOSTED ? 'Where this cell runs, for everyone here' : 'Where this cell runs for you'}</div>` + rows.join('');
     document.body.appendChild(m);
     const rc = anchor.getBoundingClientRect();
     m.style.left = Math.max(8, Math.min(rc.left + scrollX, scrollX + innerWidth - m.offsetWidth - 8)) + 'px';
@@ -1336,7 +1337,7 @@
                      `${x.rtt_ms != null ? ' <small>· ' + esc(x.rtt_ms) + ' ms</small>' : ''}</td></tr>`;
     // Who may run code on this hub's worker without asking, each with a button to take it back.
     const allowed = (h.allowed || []).map(a => `<tr><td>${esc(a.name)}</td><td>${a.always ? 'anything' : esc(a.codes) + (a.codes === 1 ? ' code' : ' codes')}` +
-      ` <button class="cw-x" data-disallow="${esc(a.key)}" title="Take it back: ${esc(a.name)} is asked again">✕</button></td></tr>`).join('');
+      ` <button class="cw-x" data-disallow="${esc(a.key)}" data-who="${esc(a.who || '')}" title="Take it back: ${esc(a.name)} is asked again">✕</button></td></tr>`).join('');
     return '<table class="cw-peers"><tr><th>Hub</th><th>Reached</th></tr>' + h.peers.map(row).join('') + '</table>' +
       (allowed ? '<table class="cw-peers"><tr><th>Runs on your worker</th><th>Allowed</th></tr>' + allowed + '</table>' : '');
   }
@@ -1345,12 +1346,12 @@
   // The hub says when the room's hubs, or the asks on it, changed.
   window.onCollabHubs = () => { if (S) pollHubs(); };
   async function pollHubs() {
-    if (!S || HOSTED) return;
+    if (!S) return;
     try {
       S.hubs = await api('GET', '/api/collab/hubs');
       const here = (S.hubs.peers || []).filter(x => x.state === 'open' && x.vouched).map(x => x.key).sort().join(',');
       if (here !== S.peopleHere) { S.peopleHere = here; document.dispatchEvent(new CustomEvent('slate:regions')); }
-      if (S && S.base && S.hubs && S.hubs.room !== S.room && !S.rejoiningHub) {
+      if (!HOSTED && S && S.base && S.hubs && S.hubs.room !== S.room && !S.rejoiningHub) {
         S.rejoiningHub = true;
         try { await api('POST', '/api/collab/ticket', { kb: S.kb, project: S.project }); } finally { if (S) S.rejoiningHub = false; }
       }
@@ -1457,7 +1458,7 @@
       });
       el.querySelectorAll('[data-act]').forEach(b => b.onclick = () => this.act(b.dataset.act));
       el.querySelectorAll('[data-card]').forEach(x => x.onchange = () => setCard(x.dataset.card, x.value));
-      el.querySelectorAll('[data-disallow]').forEach(b => b.onclick = async () => { await api('POST', '/api/collab/disallow', { key: b.dataset.disallow }); pollHubs(); });
+      el.querySelectorAll('[data-disallow]').forEach(b => b.onclick = async () => { await api('POST', '/api/collab/disallow', { key: b.dataset.disallow, who: b.dataset.who || '' }); pollHubs(); });
     },
     field(f) { const i = this.el.querySelector(`[data-f="${f}"]`); return i ? i.value.trim() : ''; },
     async act(a) {
@@ -1486,13 +1487,7 @@
 
   // A tab in a room goes back into it after a reload, once the notebook has loaded; Leave stops that.
   (function rejoin() {
-    if (HOSTED) {
-      const loaded = () => cells().length > 0 && typeof api === 'function';
-      const go = () => (loaded() ? join({ mode: 'auto' }) : setTimeout(go, 300));
-      return go();
-    }
     let r = null;
-    try { r = JSON.parse(sessionStorage.getItem(inRoomKey()) || 'null'); } catch (_) {}
     // Opened to join a room (the hub's /collab/join): its knowledge base and project are in the address.
     const q = new URLSearchParams(location.search);
     let fromLink = false;
@@ -1506,6 +1501,9 @@
     }
     // A copy opened to join a room starts empty: it waits for the page, not for a cell of its own.
     const loaded = () => typeof api === 'function' && (fromLink || cells().length > 0);
+    // On a hosted hub every notebook is its project's, and its page goes into its room.
+    if (HOSTED) { const go = () => (loaded() ? join({ mode: 'auto' }) : setTimeout(go, 300)); return go(); }
+    try { r = r || JSON.parse(sessionStorage.getItem(inRoomKey()) || 'null'); } catch (_) {}
     if (r && r.kb && r.project) { const go = () => (loaded() ? join(r) : setTimeout(go, 300)); return go(); }
     // Opened afresh: a notebook its person keeps shared goes back into its room, when this hub is signed
     // in at its knowledge base (collab.jl's record of it).
