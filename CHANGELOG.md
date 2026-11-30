@@ -24,6 +24,12 @@ were written when they went out. They are marked.
   a cell below — and moves the rest, delete included, into a ⋯ menu. Trace and surfaced controls show
   in the header only while they are on; the tag button takes the accent once a cell has tags.
 - A status icon (passed, warning, failed) is coloured by its state from the theme palette.
+- The front page's Open takes the typed path when it is a file Slate opens (a notebook, a standalone
+  bundle, a runnable HTML export or a plain Julia script) and otherwise picks a file from this
+  computer. It replaces the Upload button.
+- The front page's version opens a panel describing the hub: where Slate was loaded from and whether
+  that copy changed since it started, whether Kaimon started it, its address and state folders, and
+  the machine. Copy puts it on the clipboard for a bug report.
 - The hub's front page follows the Slate theme and has a Settings button. It opens the same Global
   settings as a notebook's Settings, less the rows that configure a notebook's editor.
 - Settings has a Notebooks section: where notebooks run (the default run location) and whether

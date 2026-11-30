@@ -540,6 +540,58 @@ end
 _version_json() = Dict("version" => (try; string(pkgversion(@__MODULE__)); catch; ""; end),
                        "project" => something(pkgdir(@__MODULE__), ""))
 
+# What the front page's version panel shows: this hub as a running thing. What is running (versions,
+# where it was loaded from, whether that copy changed since), how it was started (by Kaimon as an
+# extension, or on its own), and what it is running on. Each probe is guarded on its own, so one
+# that fails costs its line and not the panel.
+function _hub_info_json(h)
+    tryget(f, dflt = "") = try; f(); catch; dflt; end
+    loaded(name) = (for m in values(Base.loaded_modules); nameof(m) === Symbol(name) && return m; end; nothing)
+    pkgver(name) = (m = loaded(name); m === nothing ? "" : tryget(() -> string(pkgversion(m))))
+    dir = something(pkgdir(@__MODULE__), "")
+    git(args...) = tryget(() -> readchomp(pipeline(`git -C $dir $args`; stderr = devnull)))
+    checkout = !isempty(dir) && isdir(joinpath(dir, ".git"))
+    ext = get(ENV, "KAIMON_EXTENSION", "")
+    rv = tryget(revise_status, Dict{String,Any}())
+    started = _HUB_STARTED[]
+    return Dict{String,Any}(
+        "slate" => Dict{String,Any}(
+            "version" => tryget(() -> string(pkgversion(@__MODULE__))),
+            "path" => dir,
+            "checkout" => checkout,
+            "commit" => checkout ? git("rev-parse", "--short", "HEAD") : "",
+            "branch" => checkout ? git("rev-parse", "--abbrev-ref", "HEAD") : "",
+            "modified" => checkout ? count(!isempty, split(git("status", "--porcelain", "--untracked-files=no"), '\n')) : 0,
+            "sourceChanged" => tryget(_hub_src_stale, false),
+            "revise" => get(rv, "active", false),
+            "extensionsBase" => pkgver("SlateExtensionsBase")),
+        "mode" => Dict{String,Any}(
+            "extension" => !isempty(ext),
+            "namespace" => ext,
+            "agent" => tryget(_agent_available, false),
+            "kaimon" => pkgver("Kaimon"),
+            "kaimonGate" => pkgver("KaimonGate")),
+        "hub" => Dict{String,Any}(
+            "url" => _hub_url(h),
+            "bind" => h.host,
+            "port" => h.port,
+            "pid" => getpid(),
+            "started" => started,
+            "uptimeSec" => started == 0 ? 0.0 : round(time() - started; digits = 1),
+            "notebooks" => tryget(() -> length(h.notebooks), 0),
+            "config" => tryget(SlateHome.config_home),
+            "data" => tryget(SlateHome.data_home),
+            "cache" => tryget(SlateHome.cache_home)),
+        "system" => Dict{String,Any}(
+            "julia" => string(VERSION),
+            "threads" => "$(Threads.nthreads(:default)) + $(Threads.nthreads(:interactive)) interactive",
+            "os" => string(Sys.KERNEL, " ", Sys.ARCH),
+            "cpus" => Sys.CPU_THREADS,
+            "memoryGB" => round(Sys.total_memory() / 2^30; digits = 1),
+            "freeGB" => round(Sys.free_memory() / 2^30; digits = 1),
+            "host" => gethostname()))
+end
+
 # ── Project source browser (the Files tab) ────────────────────────────────────────────────────────
 # The notebook develops its OWN package: `project/src` + `project/notebooks`. These helpers back the
 # Files tab — browse + edit text source under the notebook's project root, path-guarded. A save just
@@ -1283,6 +1335,7 @@ function _make_router(h::Hub)
     end)
     HTTP.register!(router, "GET", "/api/notebooks", _ -> _json(_notebooks_json(h)))
     HTTP.register!(router, "GET", "/api/version", _ -> _json(_version_json()))
+    HTTP.register!(router, "GET", "/api/hub-info", _ -> _json(_hub_info_json(h)))
     # The user's keyboard shortcuts (see server_keymap.jl). Hub-level, not per notebook: a keymap is a
     # property of the person, and a shortcut that changed when you switched tabs would be unusable.
     # GET is served in app mode too — a reader's own bindings should follow them into an app — while
