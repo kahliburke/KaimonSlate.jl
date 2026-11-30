@@ -270,7 +270,8 @@ document.getElementById('cmdbg').addEventListener('mousedown', e => { if (e.targ
 // `!` is legal at the end of a bare Julia identifier (`cut!`, `assign!`), not just in a dotted segment —
 // without it, a `!`-suffixed name skipped the live `?name` lookup and only hit the semantic index (which
 // misses newly-defined / not-yet-indexed symbols), so you'd have to qualify it (`NeuroDSL.cut!`) to resolve.
-const _IDENT_RE = /^[A-Za-z_][A-Za-z0-9_!]*(\.[A-Za-z_][A-Za-z0-9_!]*)*$/;
+// A macro (`@bind`, `Mod.@time`) takes its `@` on the last segment.
+const _IDENT_RE = /^(?:[A-Za-z_][A-Za-z0-9_!]*\.)*@?[A-Za-z_][A-Za-z0-9_!]*$/;
 const _NOLINK = new Set(['true','false','nothing','missing','end','function','for','while','if','x','i','n','a','b']);
 // No query → the names people look up most, one click each: Slate's own controls and charts, then
 // everyday Base functions. All resolve through the live `?name` lookup on any hub (no semantic index

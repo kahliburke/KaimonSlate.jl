@@ -132,25 +132,28 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') hideAddMenu(
 
 // The cell header's ⋯ menu: every per-cell action the strip leaves out (see cellHeaderInner). It
 // shares #addmenu with the add chooser — one popup, one outside-click rule. A second click on the
-// same ⋯ closes it. Pickers opened from here (tags, controls) anchor to the ⋯ button, since their
-// own strip button only exists while it is on.
+// same ⋯ closes it. The control picker opened from here anchors to the ⋯ button, since its own strip
+// button only exists while it is on.
 function cellMenu(e, id) {
   const m = document.getElementById('addmenu');
   const btn = e.currentTarget;
+  // The ⋯ button in the cell's header as it is now: a header re-render while the menu is open
+  // replaces the button, and a detached one measures at the page corner.
+  const liveBtn = () => document.querySelector('#cell-' + CSS.escape(id) + ' .cellmore') || btn;
   if (m.classList.contains('show') && m.dataset.owner === id) { hideAddMenu(); return; }
   const c = _cellById(id);
   if (!c) return;
   const isCode = kindInfo(c.kind).evaluates && !hasBinds(c);   // same rule as the header (cellHeaderInner)
-  // Stand-in for the click event the tag / control pickers expect: they read `currentTarget` for
-  // placement and call `stopPropagation`.
-  const anchor = { currentTarget: btn, stopPropagation() {} };
+  // Stand-in for the click event the control picker expects: it reads `currentTarget` for placement
+  // and calls `stopPropagation`.
+  const anchor = { get currentTarget() { return liveBtn(); }, stopPropagation() {} };
   const items = [
     ['plus', 'Add code cell above', () => addCell(id, 'code', true)],
     ['pilcrow', 'Add markdown below', () => addCell(id, 'md')],
     ['arrow-up', 'Move up', () => moveCell(id, 'up')],
     ['arrow-down', 'Move down', () => moveCell(id, 'down')],
     null,
-    c.kind === 'code' && ['network', 'Focus dependency chain', () => toggleDeps(id)],
+    kindInfo(c.kind).dependency_graph && ['network', 'Focus dependency chain', () => toggleDeps(id)],
     isCode && ['search', c.trace ? 'Open trace inspector' : 'Trace values', () => toggleTrace(id)],
     surfaceableNames(c).length > 0 && ['sliders', 'Surface controls…', () => openControlPicker(id, anchor)],
     isCode && ['pencil', 'Edit source', () => editCellSource(id, c.kind)],
@@ -160,7 +163,7 @@ function cellMenu(e, id) {
       [_KIND_ICON[k], 'Convert to ' + _KIND_LABEL[k], () => toggleType(id, k)]),
     null,
     ['trash', 'Delete cell', () => delCell(id), 'danger'],
-  ].filter(x => x !== false);
+  ].filter(x => x === null || Array.isArray(x));   // null = separator; a gated-off item is falsy
   m.innerHTML = '';
   items.forEach(it => {
     if (it === null) { if (m.lastChild && m.lastChild.tagName !== 'HR') m.appendChild(document.createElement('hr')); return; }
