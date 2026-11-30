@@ -868,7 +868,6 @@ function cellHeaderInner(c) {
       `<button class="addbelow" onclick="addCell('${c.id}','code')" oncontextmenu="addMenu(event,'${c.id}');return false" title="add a code cell below · right-click for type">${_ic('plus')}</button>` +
       cellActions +
       `<button class="cellmore" onclick="cellMenu(event,'${c.id}')" title="more actions">${_ic('ellipsis')}</button>` +
-      `<button class="del" onclick="delCell('${c.id}')" title="delete cell">${_ic('trash')}</button>` +
     '</span>' +
     // Run-info cluster: run time (reserved width) · cache verdict (fixed slot) · state badge (fixed
     // width). The action buttons overlay it while the cell is hovered or selected (notebook.css), so
