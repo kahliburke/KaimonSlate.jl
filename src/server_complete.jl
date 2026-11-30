@@ -555,7 +555,7 @@ function _hub_info_json(h)
     pkgver(name) = (m = loaded(name); m === nothing ? "" : tryget(() -> string(pkgversion(m))))
     dir = something(pkgdir(@__MODULE__), "")
     git(args...) = tryget(() -> readchomp(pipeline(`git -C $dir $args`; stderr = devnull)))
-    checkout = !isempty(dir) && isdir(joinpath(dir, ".git"))
+    checkout = !isempty(dir) && ispath(joinpath(dir, ".git"))   # a worktree's .git is a file
     ext = get(ENV, "KAIMON_EXTENSION", "")
     rv = tryget(revise_status, Dict{String,Any}())
     started = _HUB_STARTED[]
