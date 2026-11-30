@@ -501,7 +501,7 @@ function cellRegionChip(c) {
               : own ? 'Locked, with no stored result to restore. Its own ▶ computes it.'
                     : 'Reads ' + c.blockedHost + ', a locked cell not computed yet. Its ▶ computes it.';
     const loc = _cellRunLoc(c);
-    const place = loc ? `${loc.local ? '💻' : _regIcon(loc.name)} ${_esc(loc.name || 'local')} ` : '';
+    const place = loc ? `${loc.local ? _localWorkerIcon() : _regIcon(loc.name)} ${_esc(loc.name || _localWorkerName())} ` : '';
     const wait = own ? (others ? 'written in the room · ▶ to run here' : '▶ to compute')
       : `waits on <a class="cregjump" title="go to ${_esc(c.blockedHost)}"` +
         ` onmousedown="event.stopPropagation(); window.selectCell && window.selectCell('${_esc(c.blockedHost)}', true)">` +
@@ -527,13 +527,13 @@ function cellRegionChip(c) {
       ((c.blocked === 'needs_prepare' || c.blocked === 'preparing')
         ? ` onmousedown="window.openPrepare && window.openPrepare('${_esc(loc.name || '')}', event)">`
         : ` onmousedown="window.openRegionPanel('${c.id}', event)">`) +
-      `${loc.local ? '💻' : _regIcon(loc.name)} ${_esc(loc.name || 'local')}` +
+      `${loc.local ? _localWorkerIcon() : _regIcon(loc.name)} ${_esc(loc.name || _localWorkerName())}` +
       ` <span class="cregst">${_esc(blockedText(c))}${w ? ` <span class="blockwait">${w}</span>` : ''}</span></span>`;
   }
   // `onmousedown`, not `onclick`: clicking a header selects the cell, which re-renders it and
   // replaces this node before mouseup — so the click event is never delivered here and the first
   // click appears to do nothing. Opening on mousedown runs before the node can be taken away.
-  if (loc.local) return `<span class="cregion local" onmousedown="window.openRegionPanel('${c.id}', event)" title="runs on the main kernel (this notebook’s home) — click to change">💻 local</span>`;
+  if (loc.local) return `<span class="cregion local" onmousedown="window.openRegionPanel('${c.id}', event)" title="runs on the main kernel (this notebook’s home) — click to change">${_localWorkerIcon()} ${_esc(_localWorkerName())}</span>`;
   // A cell's chip says where it runs; whether that place is REACHABLE is the other half of the same
   // fact, and the topbar pill was carrying it alone. A chip that reads the same when the worker is
   // gone as when it is healthy makes you look somewhere else to find out.
@@ -1085,7 +1085,7 @@ const _regIsCluster = reg => { const r = _regDef(reg); return !!(r && r.schedule
 // absent there; everything else is the same panel.
 function _regRender(c, reg, load, alloc) {
   const r = _regDef(reg);
-  let h = `<div class="regphead">${reg ? _regIcon(reg) + ' ' + _esc(window.slateModel.regionLabel(r || { name: reg })) : '💻 local'}</div>`;
+  let h = `<div class="regphead">${reg ? _regIcon(reg) + ' ' + _esc(window.slateModel.regionLabel(r || { name: reg })) : _localWorkerIcon() + ' ' + _esc(_localWorkerName())}</div>`;
   if (!reg) {
     h += _regRow('Kernel', 'this notebook’s own worker, on this machine');
   } else {

@@ -1710,7 +1710,7 @@ function _dagOption() {
           const tl = api.coord([zn.x0, zn.y0]), br = api.coord([zn.x1, zn.y1]);
           const x = tl[0], y = tl[1], wpx = br[0] - tl[0], hpx = br[1] - tl[1];
           const hh = Math.min(24, hpx);
-          const label = zn.isLocal ? 'local · main kernel'
+          const label = zn.isLocal ? (window.__SLATE_HOSTED__ ? _localWorkerName() + ' · its hub' : 'local · main kernel')
             : zn.name + (zn.host ? '  ·  ' + zn.host : '');
           const kids = [
             { type: 'rect', silent: true, shape: { x, y, width: wpx, height: hpx, r: 12 },
@@ -1719,7 +1719,7 @@ function _dagOption() {
             { type: 'rect', silent: true, shape: { x, y, width: wpx, height: hh, r: [12, 12, 0, 0] },
               style: { fill: _dagMix(P.bg, zn.hue, 0.2), opacity: 0.9 } },
             { type: 'text', silent: true, style: { x: x + 12, y: y + hh / 2 + 1,
-              text: (zn.isLocal ? '💻 ' : '🖧 ') + label, fill: zn.isLocal ? P.text : zn.hue,
+              text: (zn.isLocal ? _localWorkerIcon() + ' ' : '🖧 ') + label, fill: zn.isLocal ? P.text : zn.hue,
               font: '600 12px sans-serif', textVerticalAlign: 'middle' } },
           ];
           if (zn.empty) kids.push({ type: 'text', silent: true, style: { x: x + wpx / 2, y: y + hpx / 2 + 8,
@@ -2230,7 +2230,7 @@ function _dagCard(id, cx, cy) {
       `${_esc(defs.slice(0, 12).join(', '))}${defs.length > 12 ? ` … +${defs.length - 12} more` : ''}</div>` : '') +
     ((c.tags || []).length ? `<div class="dagcard-sec">tags</div><div class="dagcard-defs">🏷 ${_esc(c.tags.join(', '))}</div>` : '') +
     (regs.length ? `<div class="dagcard-sec">run on</div><select class="dagrunon" title="assign this cell to a run destination">` +
-      `<option value=""${curReg === '' ? ' selected' : ''}>💻 local (main kernel)</option>` +
+      `<option value=""${curReg === '' ? ' selected' : ''}>${_localWorkerIcon()} ${window.__SLATE_HOSTED__ ? _localWorkerName() : 'local (main kernel)'}</option>` +
       regs.map(r => `<option value="${_esc(r.name)}"${curReg === r.name ? ' selected' : ''}>🖧 ${_esc(r.name === 'default' ? 'remote' : r.name)} · ${_esc(r.host)}</option>`).join('') +
       `</select>` : '') +
     '<div class="dagcard-acts">' +
