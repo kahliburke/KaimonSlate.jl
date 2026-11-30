@@ -45,7 +45,7 @@ const RE = ReportEngine
     end
 
     @testset "Julia palette mirrors the CSS :root (Midnight) — golden parity" begin
-        css = read(joinpath(@__DIR__, "..", "src", "assets", "notebook.css"), String)
+        css = read(joinpath(@__DIR__, "..", "src", "assets", "theme.css"), String)
         m = match(r":root\s*\{(.*?)\}"s, css)              # the FIRST :root block is the canonical default
         @test m !== nothing
         vars = Dict{String,String}()

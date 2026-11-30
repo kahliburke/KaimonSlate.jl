@@ -221,12 +221,12 @@ function _rcRender() {
   const diff = (typeof _lineDiff === 'function' ? _lineDiff(c.server, c.mine) : [])
     .map(d => `<span class="dl ${d.t}">${d.t === 'add' ? '+' : d.t === 'del' ? '-' : ' '} ${_esc(d.s)}</span>`).join('');
   m.innerHTML = `<div class="rc-card">
-    <div class="rc-head"><span class="rc-title">${c.live ? '🤖 A change just landed while you were editing' : '♻️ Unsaved edits from your last session'}</span>
+    <div class="rc-head"><span class="rc-title">${c.live ? _ic('bot') + ' A change just landed while you were editing' : _ic('history') + ' Unsaved edits from your last session'}</span>
       <span class="rc-prog">cell ‘${_esc(c.id)}’ · ${_rcIdx + 1} of ${n}</span></div>
     ${c.live
-      ? `<div class="rc-warn">⚠ An <b>external edit</b> (an agent, the file on disk, or another tab) just changed this cell while you had unsaved edits here. Keep the incoming change, or your edit.</div>`
+      ? `<div class="rc-warn">${_ic('alert')} An <b>external edit</b> (an agent, the file on disk, or another tab) just changed this cell while you had unsaved edits here. Keep the incoming change, or your edit.</div>`
       : c.conflict
-      ? `<div class="rc-warn">⚠ This cell <b>also changed on the server</b> since your edit — review carefully.</div>`
+      ? `<div class="rc-warn">${_ic('alert')} This cell <b>also changed on the server</b> since your edit — review carefully.</div>`
       : `<div class="rc-note">The saved version matches what you started from — your unsaved edit here just isn't on disk yet.</div>`}
     <div class="rc-legend"><span class="dl del">− ${c.live ? 'incoming change' : 'saved version'}</span><span class="dl add">+ your unsaved edit</span></div>
     ${!c.live && c.ts && typeof _reltime === 'function'

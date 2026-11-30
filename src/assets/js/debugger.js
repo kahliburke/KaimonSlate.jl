@@ -404,7 +404,7 @@ function Locus({ s, big }) {
   const remote = !!s.side;
   return html`<span class=${'dbgloc' + (remote ? ' remote' : '') + (big ? ' big' : '')}
     title=${remote ? 'the frame lives on ' + s.where : 'this notebook’s own kernel'}>
-    ${remote ? '\u{1F5A7} ' : '\u{1F4BB} '}${remote ? s.where : 'local'}</span>`;
+    <svg class="ic"><use href=${remote ? '#i-server' : '#i-monitor'}/></svg> ${remote ? s.where : 'local'}</span>`;
 }
 
 // One value: name, what it is, and a clipped repr. Never the value itself — see the file header.
@@ -585,7 +585,7 @@ export function DebugStrip({ cell }) {
   if (s.finished && !s.error) { queueMicrotask(stopDebug); return null; }
   if (s.finished) {
     return html`<div class="dbgstrip done"><div class="dbgbar">
-      <span class="dbgdone err">⚠ ${s.error}</span>
+      <span class="dbgdone err"><svg class="ic"><use href="#i-alert"/></svg> ${s.error}</span>
       <span class="dbgsp"></span>
       <button class="dbgb dbgb-stop" onClick=${stopDebug}><span class="dbgbg">✕</span><span>Close</span></button>
     </div></div>`;

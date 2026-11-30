@@ -28,16 +28,16 @@ let timer = null, inflight = false;
 
 // Per-alert presentation: icon + label read at a glance. Keys match the server's alert `kind`s; the
 // severity comes with each alert (the same kind can be a warning or critical), an unknown kind
-// degrading to a neutral dot.
+// degrading to a neutral warning icon. `icon` names a sprite symbol (js/icons.js).
 const KIND = {
-  'memory-low':      { icon: '🧠', label: 'memory low' },
-  'memory-pressure': { icon: '🧠', label: 'memory pressure' },
-  'busy-idle':       { icon: '🔥', label: 'busy, nothing running' },
-  'no-activity':     { icon: '⏳', label: 'no activity' },
-  'gc-thrash':       { icon: '♻', label: 'gc thrash' },
-  'gpu-memory':      { icon: '▦', label: 'gpu memory' },
-  'gpu-throttle':    { icon: '▦', label: 'gpu held back' },
-  'unreachable':     { icon: '📡', label: 'unreachable' },
+  'memory-low':      { icon: 'cpu', label: 'memory low' },
+  'memory-pressure': { icon: 'cpu', label: 'memory pressure' },
+  'busy-idle':       { icon: 'flame', label: 'busy, nothing running' },
+  'no-activity':     { icon: 'hourglass', label: 'no activity' },
+  'gc-thrash':       { icon: 'refresh', label: 'gc thrash' },
+  'gpu-memory':      { icon: 'blocks', label: 'gpu memory' },
+  'gpu-throttle':    { icon: 'blocks', label: 'gpu held back' },
+  'unreachable':     { icon: 'radio', label: 'unreachable' },
 };
 const fmtAge = (s) => (s = +s || 0, s < 60 ? Math.round(s) + 's' : Math.round(s / 60) + 'm');
 const jumpTo = (id) => { try { window.selectCell && window.selectCell(id, true); } catch (_) {} };
@@ -47,33 +47,33 @@ const style = document.createElement('style');
 style.textContent = `
   .healthbadge{display:none;align-items:center;gap:4px;font-size:.72rem;font-weight:600;
     padding:2px 8px;border-radius:9px;cursor:pointer;user-select:none;white-space:nowrap;}
-  .healthbadge.warn{color:#e8a13f;background:rgba(232,161,63,.14);border:1px solid rgba(232,161,63,.3);}
-  .healthbadge.crit{color:#e5636e;background:rgba(229,99,110,.15);border:1px solid rgba(229,99,110,.35);
+  .healthbadge.warn{color:var(--warn);background:color-mix(in srgb, var(--warn) 14%, transparent);border:1px solid color-mix(in srgb, var(--warn) 30%, transparent);}
+  .healthbadge.crit{color:var(--red);background:color-mix(in srgb, var(--red) 15%, transparent);border:1px solid color-mix(in srgb, var(--red) 35%, transparent);
     animation:healthpulse 1.6s ease-in-out infinite;}
-  .healthbadge.info{color:#7cc0ff;background:rgba(124,192,255,.12);border:1px solid rgba(124,192,255,.3);}
+  .healthbadge.info{color:var(--info);background:color-mix(in srgb, var(--info) 12%, transparent);border:1px solid color-mix(in srgb, var(--info) 30%, transparent);}
   @keyframes healthpulse{0%,100%{opacity:1}50%{opacity:.55}}
   .healthpanel{display:none;position:fixed;top:44px;right:12px;z-index:60;width:340px;max-width:92vw;
-    background:#141828;border:1px solid #2a2e40;border-radius:11px;padding:8px;
+    background:var(--bg2);border:1px solid var(--border);border-radius:11px;padding:8px;
     box-shadow:0 10px 34px rgba(0,0,0,.5);}
   .healthpanel.open{display:block;}
   .hphdr{display:flex;align-items:center;justify-content:space-between;padding:2px 6px 8px;
-    color:#cdd3e6;font-size:.82rem;}
-  .hpclose{cursor:pointer;color:#8a90a8;font-size:.9rem;}
-  .hpok{color:#6a7090;font-size:.78rem;padding:6px 6px 8px;}
+    color:var(--text);font-size:.82rem;}
+  .hpclose{cursor:pointer;color:var(--text2);font-size:.9rem;}
+  .hpok{color:var(--dim);font-size:.78rem;padding:6px 6px 8px;}
   .hprow{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:9px;
-    padding:7px 6px;border-top:1px solid rgba(42,46,64,.6);}
+    padding:7px 6px;border-top:1px solid color-mix(in srgb, var(--border) 60%, transparent);}
   .hprow:first-of-type{border-top:none;}
-  .hprow.crit .hpico{color:#e5636e;} .hprow.warn .hpico{color:#e8a13f;} .hprow.info .hpico{color:#7cc0ff;}
+  .hprow.crit .hpico{color:var(--red);} .hprow.warn .hpico{color:var(--warn);} .hprow.info .hpico{color:var(--info);}
   .hpico{font-size:.95rem;}
-  .hpmain{min-width:0;color:#d4d8e8;font-size:.76rem;line-height:1.3;}
+  .hpmain{min-width:0;color:var(--text);font-size:.76rem;line-height:1.3;}
   .hpmain b{font-weight:600;}
-  .hprow[data-cid]{cursor:pointer;} .hprow[data-cid]:hover{background:rgba(124,192,255,.06);}
-  .hpdetail{display:block;color:#8a90a8;font-size:.7rem;font-family:Menlo,monospace;}
+  .hprow[data-cid]{cursor:pointer;} .hprow[data-cid]:hover{background:color-mix(in srgb, var(--info) 6%, transparent);}
+  .hpdetail{display:block;color:var(--text2);font-size:.7rem;font-family:Menlo,monospace;}
   .hpact{flex:0 0 auto;font-size:.7rem;padding:3px 9px;border-radius:7px;cursor:pointer;
-    background:#1c2136;color:#c6ccdd;border:1px solid #2f3550;white-space:nowrap;}
-  .hpact:hover{background:#242a44;}
-  .hpact.danger{color:#e5636e;border-color:rgba(229,99,110,.4);}
-  .hpact.danger:hover{background:rgba(229,99,110,.12);}`;
+    background:var(--bg3);color:var(--text);border:1px solid var(--border);white-space:nowrap;}
+  .hpact:hover{background:var(--border2);}
+  .hpact.danger{color:var(--red);border-color:color-mix(in srgb, var(--red) 40%, transparent);}
+  .hpact.danger:hover{background:color-mix(in srgb, var(--red) 12%, transparent);}`;
 document.head.appendChild(style);
 
 // ── recovery actions ────────────────────────────────────────────────────────────────────────
@@ -108,7 +108,7 @@ effect(() => {
   if (alerting) {                                        // a watchdog alert wins the badge; ↻ if also stale
     const sev = h.status === 'critical' ? 'crit' : h.status === 'warning' ? 'warn' : 'info';
     b.className = 'healthbadge ' + sev;
-    b.textContent = (sev === 'crit' ? '⛔' : sev === 'warn' ? '⚠' : 'ⓘ') + ' ' + a.length + (h.src_stale ? ' ↻' : '');
+    b.innerHTML = window._ic(sev === 'crit' ? 'ban' : sev === 'warn' ? 'alert' : 'info') + ' ' + a.length + (h.src_stale ? ' ↻' : '');
   } else {                                               // only "server source changed" — a passive info nudge
     b.className = 'healthbadge info';
     // The arrow always shows; the topbar drops the qualifier (hb-detail) then the verb (hb-key) as it
@@ -120,7 +120,7 @@ effect(() => {
 
 // ── panel (reactive component) ────────────────────────────────────────────────────────────────
 function AlertRow({ al }) {
-  const k = { sev: al.sev || 'warn', ...(KIND[al.kind] || { icon: '•', label: al.kind }) };
+  const k = { sev: al.sev || 'warn', ...(KIND[al.kind] || { icon: 'alert', label: al.kind }) };
   const isCell = al.scope === 'cell';
   const target = isCell ? ('cell ' + al.target) : (al.target + ' kernel');
   // A GPU held back by heat or a power brake is the hardware's doing: a restart would not change it.
@@ -130,7 +130,7 @@ function AlertRow({ al }) {
     : html`<button class="hpact danger" onClick=${(e) => { e.stopPropagation(); restartWorker(al.target); }}>Restart ${al.target === 'local' ? 'worker' : al.target}</button>`;
   return html`<div class="hprow ${k.sev}" data-cid=${isCell ? al.target : null}
                    onClick=${isCell ? () => jumpTo(al.target) : null}>
-    <span class="hpico">${k.icon}</span>
+    <span class="hpico"><svg class="ic"><use href=${'#i-' + k.icon}/></svg></span>
     <span class="hpmain"><b>${k.label}</b> · ${target}<span class="hpdetail">${al.detail} · ${fmtAge(al.age)}</span></span>
     ${act}</div>`;
 }

@@ -894,7 +894,7 @@
         `${busy && r.hub ? '…' : '▸'} ${esc(r.pref.name)}${r.hub ? '' : ' · away'}</button>`;
       else if (others) html += `<button class="cw-tag cw-where add" data-where="${esc(id)}" title="Where this cell runs for you">▸ here</button>`;
       for (const a of asks.get(id) || [])
-        html += `<button class="cw-tag cw-ask" data-ask="${esc(id)}" data-peer="${esc(a.peer)}" title="${esc(a.name)} asks to run this cell on your worker">✋ ${esc(a.name)} asks</button>`;
+        html += `<button class="cw-tag cw-ask" data-ask="${esc(id)}" data-peer="${esc(a.peer)}" title="${esc(a.name)} asks to run this cell on your worker">${_ic('user')} ${esc(a.name)} asks</button>`;
       if (!html) return;
       // Kept as it is when nothing in it changed: a chip drawn again under a press would lose its click.
       const had = head.querySelector(':scope > .collab-compute');
@@ -977,7 +977,7 @@
     if (!box) { box = document.createElement('div'); box.id = 'cw-asks'; document.body.appendChild(box); }
     const t = document.createElement('div');
     t.className = 'cw-ask-toast cw-knock'; t.dataset.id = String(m.id);
-    t.innerHTML = `<div class="cw-ask-top">🚪 <span>${esc(m.name)} asks to join this notebook</span></div>` +
+    t.innerHTML = `<div class="cw-ask-top">${_ic('user')} <span>${esc(m.name)} asks to join this notebook</span></div>` +
       '<div class="cw-mh">They join its room as themselves, with what their role allows. Their code waits for you before it runs here.</div>' +
       '<div class="cw-row"><button class="cw-btn go" data-knock="yes">Let them in</button><button class="cw-btn" data-knock="no">Not now</button></div>';
     t.onmousedown = e => e.preventDefault();
@@ -1038,7 +1038,7 @@
       if (shown.has(key(a))) continue;
       const t = document.createElement('div');
       t.className = 'cw-ask-toast'; t.dataset.key = key(a);
-      t.innerHTML = '<div class="cw-ask-top">✋ <span>Run on your worker?</span>' +
+      t.innerHTML = '<div class="cw-ask-top">' + _ic('play') + ' <span>Run on your worker?</span>' +
         `<button class="cw-go" title="Go to the cell">${esc(a.cell)} ↗</button></div>` + askHtml(a);
       t.onmousedown = e => e.preventDefault();   // the editor keeps its focus, so nothing is drawn again under the press
       t.querySelector('.cw-go').onclick = () => {
@@ -1536,7 +1536,7 @@
       list.innerHTML = kbs.map(k => `<div class="kbrow"><span class="kburl" title="${esc(k.url)}">${esc(k.url.replace(/^https?:\/\//, ''))}</span>` +
         (k.signed_in ? `<span class="pubdim">signed in${k.name ? ' as ' + esc(k.name) : ''}</span>`
                      : `<button class="cw-btn go" data-signin="${esc(k.url)}">Sign in</button>`) +
-        (k.error ? `<span class="pubdim" title="${esc(k.error)}">⚠ it did not answer</span>` : '') +
+        (k.error ? `<span class="pubdim" title="${esc(k.error)}">${_ic('alert', 'warn')} it did not answer</span>` : '') +
         `<button class="cw-btn" data-remove="${esc(k.url)}" title="Take it off, and sign out there">Remove</button></div>`).join('');
       note.textContent = msg || '';
       list.querySelectorAll('[data-signin]').forEach(b => b.onclick = async () => {

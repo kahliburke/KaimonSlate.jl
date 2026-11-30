@@ -14,7 +14,9 @@ import { dirname, join } from 'node:path';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..', '..');
-const html = readFileSync(join(root, 'src', 'assets', 'notebook.html'), 'utf8');
+// The dialog (settings.html) holds the headings; the pages that link into it hold the calls.
+const html = readFileSync(join(root, 'src', 'assets', 'settings.html'), 'utf8');
+const pages = ['notebook.html', 'index.html'].map(f => readFileSync(join(root, 'src', 'assets', f), 'utf8')).join('\n');
 
 // The global panel's groups. Read from `#setbody` only: the publishing modal reuses `.setsec` for
 // its own headings and those are not settings sections.
@@ -27,7 +29,7 @@ const sections = [...body[1].matchAll(/<div class="setsec">([\s\S]*?)<\/div>/g)]
 if (!sections.length) { console.error('settings_section_links: found no .setsec headings'); process.exit(2); }
 
 // Every call that asks for a section. Two arguments — one argument is a scope, which is not this.
-const calls = [...html.matchAll(/openSettings\(\s*'([^']*)'\s*,\s*'([^']*)'\s*\)/g)]
+const calls = [...(html + pages).matchAll(/openSettings\(\s*'([^']*)'\s*,\s*'([^']*)'\s*\)/g)]
   .map(m => ({ scope: m[1], section: m[2] }));
 
 const fails = [];

@@ -29,9 +29,11 @@ function classesUsed(files) {
   const used = new Set();
   for (const f of files) {
     const src = read(path.join('js', f));
+    // A template literal's `${…}` is code, not class names: drop it before splitting.
+    const names = v => v.replace(/\$\{[^}]*\}?/g, ' ').split(/\s+/).filter(c => /^[a-zA-Z][\w-]*$/.test(c));
     for (const m of src.matchAll(/class(?:Name)?\s*=\s*[$]?\{?\s*['"`]([^'"`]+)['"`]/g))
-      m[1].split(/\s+/).forEach(c => c && used.add(c));
-    for (const m of src.matchAll(/class="([^"]+)"/g)) m[1].split(/\s+/).forEach(c => c && used.add(c));
+      names(m[1]).forEach(c => used.add(c));
+    for (const m of src.matchAll(/class="([^"]+)"/g)) names(m[1]).forEach(c => used.add(c));
     for (const m of src.matchAll(/classList\.(?:add|toggle|remove)\(\s*['"]([\w-]+)/g)) used.add(m[1]);
   }
   return used;
@@ -43,12 +45,18 @@ const homeInline = classesIn(idx.slice(idx.indexOf('<style>'), idx.lastIndexOf('
 const nbCss = classesIn(read('notebook.css'));
 const shared = classesIn(read('shared.css'));
 
+// Classes settings.js puts on <body> to lay out notebook content (full width, wrapped output,
+// NamedTuple as text).
+// The front page shares the Settings dialog that sets them but has no output for them to style.
+const NOTEBOOK_BODY_STATE = new Set(['wrap-output', 'record-plain', 'fullwidth']);
+
 const problems = [];
 for (const [label, files, only, missingFrom] of [
   ['home page', reachable(scriptsOf('index.html')), nbCss, 'notebook.css'],
   ['notebook', reachable(scriptsOf('notebook.html')), homeInline, "the home page's inline <style>"],
 ]) {
   for (const c of [...classesUsed(files)].sort()) {
+    if (label === 'home page' && NOTEBOOK_BODY_STATE.has(c)) continue;
     if (only.has(c) && !shared.has(c) && !(label === 'home page' ? homeInline : nbCss).has(c))
       problems.push(`  .${c} — used by ${label} js, styled only in ${missingFrom}`);
   }

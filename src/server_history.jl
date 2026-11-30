@@ -943,7 +943,7 @@ function _overflow_bar(nbid::AbstractString, entries)
         clipped = _ovget(e, :clipped, false) === true
         ext = endswith(path, ".html") ? "html" : "txt"
         push!(items, string(
-            "<span class=\"ovitem\">⚠ full ", kind, " (", kb, " KB", clipped ? ", clipped at cap" : "", "): ",
+            "<span class=\"ovitem\">Full ", kind, " (", kb, " KB", clipped ? ", clipped at cap" : "", "): ",
             "<a href=\"", url, "\" target=\"_blank\" rel=\"noopener\">open ↗</a> · ",
             isfile(path) ? string("<a href=\"vscode://file", path, "\">editor</a> · ") : "",
             "<a href=\"", url, "\" download=\"", kind, "-", name, "\">download</a></span>"))
@@ -1003,7 +1003,7 @@ function _bib_card_html(sources, entries, nbid::AbstractString, cited,
         "<code>", esc(e.key), "</code>",
         isempty(meta(e)) ? "" : "<span class=\"bibcard-meta\">" * esc(meta(e)) * "</span></li>")
     io = IOBuffer()
-    print(io, "<div class=\"bibcard\"><div class=\"bibcard-hd\">📚 <strong>References</strong>",
+    print(io, "<div class=\"bibcard\"><div class=\"bibcard-hd\"><strong>References</strong>",
           "<span class=\"bibcard-n\">", count, count == 1 ? " entry" : " entries",
           ncited > 0 ? " · $(ncited) cited" : "", "</span></div>")
     for s in sources; _bib_source_html(io, s, nbid); end

@@ -140,10 +140,10 @@ end
     @test all(n -> !occursin("/assets/js/$n\"", stripped), NS._APP_SKIP_SCRIPTS)
 
     # …and the ones an app genuinely needs stay. These aren't arbitrary: core/view/wscall render and
-    # talk to the server, appmode/settings build the reading view, the widget files back @bind
-    # controls, editor owns `@cell_action` buttons, inspect handles the allowed eval-result path,
-    # dialogs owns the shared alert/confirm/loading helpers.
-    for n in ("core.js", "view.js", "wscall.js", "appmode.js", "settings.js", "prepare.js",
+    # talk to the server, appmode/settings build the reading view, theme switches the palette, the
+    # widget files back @bind controls, editor owns `@cell_action` buttons, inspect handles the
+    # allowed eval-result path, dialogs owns the shared alert/confirm/loading helpers.
+    for n in ("core.js", "view.js", "wscall.js", "appmode.js", "settings.js", "theme.js", "prepare.js",
               "widget-fileupload.js", "widget-rangeslider.js", "outputs.js", "runstatus.js",
               "editor.js", "inspect.js", "dialogs.js", "regions.js", "agent.js", "errors.js")
         @test occursin("/assets/js/$n\"", stripped)

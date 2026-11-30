@@ -114,7 +114,7 @@
     } else if (prep.phase === 'done') {
       html = `<div class="hydprepline done"><span class="hydprepmark">✓</span><span class="hydpreplabel">${esc(prep.note || 'Packages ready')}</span></div>`;
     } else if (prep.phase === 'error' || prep.err) {
-      html = `<div class="hydprepline err"><span class="hydprepmark">⚠</span><span class="hydpreplabel">${esc(prep.note || 'Precompilation failed — see the build log')}</span></div>`;
+      html = `<div class="hydprepline err"><span class="hydprepmark">${_ic('alert')}</span><span class="hydpreplabel">${esc(prep.note || 'Precompilation failed — see the build log')}</span></div>`;
     }
     box.innerHTML = html;
   }

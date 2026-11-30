@@ -57,7 +57,7 @@ const _LIVE_OUTPUTS_LOCK = ReentrantLock()
 # `_cap_keep!`). Truncates with a "… ⚠ truncated — N more characters." marker.
 _cap_text(s::AbstractString, limit::Int = _MAX_OUT_CHARS) =
     (str = String(s); length(str) <= limit ? str :
-     string(first(str, limit), "\n\n… ⚠ truncated — ", length(str) - limit, " more characters."))
+     string(first(str, limit), "\n\n… truncated — ", length(str) - limit, " more characters."))
 
 # Persist an oversized result so the UI can offer the full thing. Writes (up to _MAX_KEEP_BYTES) to a
 # content-addressed temp file; returns (path, bytes_kept, clipped) or nothing on failure. Same dir on
@@ -84,7 +84,7 @@ function _cap_keep!(overflow::Vector, kind::AbstractString, full::AbstractString
     length(s) <= _MAX_OUT_CHARS && return s
     info = _write_overflow(s, ext)
     info === nothing || push!(overflow, (kind = kind, path = info[1], bytes = info[2], clipped = info[3]))
-    return string(first(s, _MAX_OUT_CHARS), "\n\n… ⚠ truncated for display — full result available below.")
+    return string(first(s, _MAX_OUT_CHARS), "\n\n… truncated for display — full result available below.")
 end
 
 # Evaluate a cell's `source` the way the REPL does, NOT like a file `include_string`:
@@ -1511,7 +1511,7 @@ function run_capture(mod::Module, source::AbstractString, filename::AbstractStri
             info === nothing || push!(overflow, (kind = "output", path = info[1], bytes = info[2], clipped = info[3]))
             kb = round(Int, length(data) / 1024)
             chunks[i] = ("text/html",
-                Vector{UInt8}("<div class=\"disp html\"><em>⚠ output too large to render ($(kb) KB) — full result available below.</em></div>"))
+                Vector{UInt8}("<div class=\"disp html\"><em>Output too large to render ($(kb) KB) — full result available below.</em></div>"))
         end
     end
 

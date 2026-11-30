@@ -1,7 +1,7 @@
 /* What the home page and a notebook BOTH need.
    Those two carry different stylesheets — the home page has its own inline one and does not load
-   notebook.css — so anything used on both belongs here or it renders unstyled on one of them. The
-   home page also defines none of the theme variables, hence a fallback on every var(). */
+   notebook.css — so anything used on both belongs here or it renders unstyled on one of them. Both
+   pages load theme.css first, so every var() here resolves to the active theme. */
 
 /* ── Tabs, value pickers and filter chips ─────────────────────────────────────────────────────
    The three selection controls every page uses, so a tab, a picker and a filter look the same
@@ -79,9 +79,9 @@
   white-space:nowrap; }
 .sstag { flex:0 0 auto; font-size:.62rem; padding:2px 7px; border-radius:999px;
   border:1px solid var(--border, #2a2e40); }
-.sstag.ssok { color:#7fd18f; border-color:#7fd18f55; }
-.sstag.sswarn { color:#d9a441; border-color:#d9a44155; }
-.sstag.sserr { color:#e88; border-color:#e8888855; }
+.sstag.ssok { color:var(--green); border-color:#7fd18f55; }
+.sstag.sswarn { color:var(--warn); border-color:#d9a44155; }
+.sstag.sserr { color:var(--red); border-color:color-mix(in srgb, var(--red) 33%, transparent); }
 .sstag.ssdim { color:var(--dim, #7a82a4); }
 .ssbtn { padding:4px 11px; border-radius:7px; border:1px solid var(--border, #2a2e40); background:var(--bg, #0d1120);
   color:var(--text, #c8cce0); font-size:.72rem; cursor:pointer; }
@@ -90,14 +90,14 @@
 .sswait { display:inline-flex; align-items:center; gap:6px; color:var(--dim, #7a82a4);
   font-size:.72rem; }
 .ssmsg { padding:8px 18px 14px; color:var(--dim, #7a82a4); font-size:.72rem; min-height:1em; }
-.ssmsg.err { color:#e88; }
+.ssmsg.err { color:var(--red); }
 /* The topbar control: a padlock that carries its state as colour. Open shackle = signed in. */
 .ssbtn.ssbar { padding:3px 7px; display:inline-flex; align-items:center; line-height:1; }
 .ssbtn.ssbar svg { display:block; }
-.ssbtn.ssbar.ssin   { color:#7fd18f; border-color:#7fd18f55; }   /* nothing to do */
-.ssbtn.ssbar.ssneed { color:#d9a441; border-color:#d9a44166; }   /* waiting for you */
-.ssbtn.ssbar.ssbad  { color:#e88;    border-color:#e8888866; }   /* cannot be reached */
-.ssbtn.ssbar.ssidle { color:#6a7090; }                          /* unknown, or nothing to do */
+.ssbtn.ssbar.ssin   { color:var(--green); border-color:#7fd18f55; }   /* nothing to do */
+.ssbtn.ssbar.ssneed { color:var(--warn); border-color:#d9a44166; }   /* waiting for you */
+.ssbtn.ssbar.ssbad  { color:var(--red);    border-color:color-mix(in srgb, var(--red) 40%, transparent); }   /* cannot be reached */
+.ssbtn.ssbar.ssidle { color:var(--dim); }                          /* unknown, or nothing to do */
 
 /* ── A cluster asking to be let in ──────────────────────────────────────────────────────────
    Narrow and centred, and it appears without being asked for — so it says WHICH host wants the
@@ -110,7 +110,8 @@
   background:var(--bg2, #141828); color:var(--text, #c8cce0); box-shadow:0 20px 60px rgba(0,0,0,.6);
   font-size:.8rem; overflow:hidden; }
 .sshauth-head { display:flex; align-items:baseline; gap:8px; padding:14px 18px 6px; }
-.sshauth-lock { font-size:1.05rem; }
+.sshauth-lock { display:inline-flex; align-items:center; }
+.sshauth-lock .ic { width:17px; height:17px; }
 /* WHICH factor, loudly. Two prompts that both read "(you@host) …:" and both mask their input are
    too easy to answer with the other one's answer — and a wrong answer burns a one-time code. */
 .sshauth-kind { color:var(--strong, #d4d8e8); font-size:.95rem; font-weight:600; }
@@ -139,8 +140,8 @@
 .sshauth-ok { border-color:var(--accent,#6ea8fe) !important; color:var(--strong, #d4d8e8) !important; }
 .sshauth-foot button:hover { border-color:var(--dim, #7a82a4); }
 /* How the login ended. A failure is something to read, so it keeps the server's own words. */
-.sshauth-good { color:#7fd18f; font-size:.78rem; padding:6px 0 2px; }
-.sshauth-bad { color:#e88; font-size:.78rem; padding:6px 0 2px; line-height:1.45;
+.sshauth-good { color:var(--green); font-size:.78rem; padding:6px 0 2px; }
+.sshauth-bad { color:var(--red); font-size:.78rem; padding:6px 0 2px; line-height:1.45;
   word-break:break-word; }
 
 /* Custom tooltip (tooltip.js). Stands in for the native `title`, which the page cannot speed up or
@@ -161,9 +162,9 @@
 .rppprepstep{font-size:.78rem;}
 .rppprepstep.planned{opacity:.6;}
 .rppprepmark{display:inline-block;width:1.3em;}
-.rppprepstep.ok .rppprepmark{color:#7fc8a0;}
-.rppprepstep.warn .rppprepmark{color:#e0c070;}
-.rppprepstep.fail .rppprepmark{color:#e07a7a;}
+.rppprepstep.ok .rppprepmark{color:var(--green);}
+.rppprepstep.warn .rppprepmark{color:var(--warn);}
+.rppprepstep.fail .rppprepmark{color:var(--red);}
 .rppprepdetail{margin-left:1.3em;opacity:.75;font-size:.72rem;overflow-wrap:anywhere;}
 .rpplog{margin-top:4px;}
 .rpplog>.rpplogbtn{background:none;border:none;padding:0;color:inherit;opacity:.8;cursor:pointer;font-size:.74rem;}
@@ -176,9 +177,9 @@
 .rpphist{margin-top:4px;display:flex;flex-direction:column;gap:1px;}
 .rpphistrow{font-size:.75rem;cursor:pointer;padding:1px 4px;border-radius:4px;}
 .rpphistrow:hover,.rpphistrow.sel{background:rgba(127,127,127,.15);}
-.rpphistrow.ok .rpphistout{color:#7fc8a0;}
-.rpphistrow.warnings .rpphistout,.rpphistrow.interrupted .rpphistout{color:#e0c070;}
-.rpphistrow.failed .rpphistout{color:#e07a7a;}
+.rpphistrow.ok .rpphistout{color:var(--green);}
+.rpphistrow.warnings .rpphistout,.rpphistrow.interrupted .rpphistout{color:var(--warn);}
+.rpphistrow.failed .rpphistout{color:var(--red);}
 .rpphistrep{margin:4px 0 0 8px;padding-left:8px;border-left:2px solid rgba(127,127,127,.3);}
 
 /* Telemetry view (telemetry.js): one worker's resource use over time. Drawn in a notebook's worker
@@ -231,8 +232,8 @@
   border:1px solid var(--border, #2a2e40); transition:background .15s; }
 .tm-tog i::after { content:''; position:absolute; top:1px; left:1px; width:9px; height:9px; border-radius:50%;
   background:var(--dim, #6a7090); transition:transform .15s, background .15s; }
-.tm-tog input:checked + i { background:color-mix(in srgb, #e8a33d 30%, transparent); border-color:#e8a33d; }
-.tm-tog input:checked + i::after { transform:translateX(11px); background:#e8a33d; }
+.tm-tog input:checked + i { background:color-mix(in srgb, var(--warn) 30%, transparent); border-color:var(--warn); }
+.tm-tog input:checked + i::after { transform:translateX(11px); background:var(--warn); }
 .tm-tog:hover { color:var(--text, #d4d8e8); }
 .tm-key i { display:inline-block; width:10px; height:6px; border-radius:2px; margin-right:5px; vertical-align:1px; }
 .tm-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(420px, 1fr)); gap:8px; }
@@ -258,7 +259,7 @@ html.scroll-locked { overflow:hidden; scrollbar-gutter:stable; }
 .wdfact .v.link:hover { text-decoration:underline; }
 .wdacts { flex:0 0 auto; display:flex; align-items:center; gap:8px; }
 .wdactnote { color:var(--dim, #6a7090); font-size:.73rem; }
-.wdacterr { color:#e57575; font-size:.73rem; }
+.wdacterr { color:var(--red); font-size:.73rem; }
 .wdnodata { color:var(--dim, #6a7090); font-size:.75rem; padding:6px 0; }
 /* What a detached-but-warm worker is still good for — answers "why is this thing still running?". */
 .wdhint { color:var(--dim, #6a7090); font-size:.74rem; line-height:1.45; background:var(--bg, #0d1120);
@@ -269,19 +270,19 @@ html.scroll-locked { overflow:hidden; scrollbar-gutter:stable; }
 .tm-acts .rppsysbtn { color:var(--accent, #569cd6); border-color:color-mix(in srgb, var(--accent, #569cd6) 45%, transparent);
                       background:color-mix(in srgb, var(--accent, #569cd6) 10%, transparent); }
 .tm-acts .rppsysbtn:hover { border-color:var(--accent, #569cd6); }
-.tm-acts .rppsysbtn.danger, .tm-acts .rppreap { color:#e57575; border-color:#5a2a35; background:rgba(229,117,117,.08); }
-.tm-acts .rppsysbtn.danger:hover, .tm-acts .rppreap:hover { border-color:#e57575; background:rgba(229,117,117,.16); }
+.tm-acts .rppsysbtn.danger, .tm-acts .rppreap { color:var(--red); border-color:var(--red-line); background:color-mix(in srgb, var(--red) 8%, transparent); }
+.tm-acts .rppsysbtn.danger:hover, .tm-acts .rppreap:hover { border-color:var(--red); background:color-mix(in srgb, var(--red) 16%, transparent); }
 /* The environments a machine or region has tested (prepsteps.js Environments). */
 .rppenvs{margin-top:4px;max-height:280px;overflow:auto;}
 .rppenvtab{border-collapse:collapse;font-size:.74rem;width:100%;}
-.rppenvtab th{text-align:left;font-weight:500;color:var(--dim,#6a7090);padding:1px 8px 3px 0;position:sticky;top:0;background:#141828;}
-.rppenvtab td{padding:1px 8px 1px 0;white-space:nowrap;color:#aab2cc;}
+.rppenvtab th{text-align:left;font-weight:500;color:var(--dim,#6a7090);padding:1px 8px 3px 0;position:sticky;top:0;background:var(--bg2);}
+.rppenvtab td{padding:1px 8px 1px 0;white-space:nowrap;color:var(--text2);}
 .rppenvtab .num{text-align:right;font-variant-numeric:tabular-nums;}
 .rppenvtab .rppenvproj{max-width:260px;overflow:hidden;text-overflow:ellipsis;}
 .rppenvtab .rppenvmark{width:1.2em;}
-.rppenvtab tr.ready .rppenvmark{color:#7fc8a0;}
-.rppenvtab tr.changed .rppenvmark{color:#e0c070;}
-.rppenvtab tr.fail .rppenvmark{color:#e07a7a;}
+.rppenvtab tr.ready .rppenvmark{color:var(--green);}
+.rppenvtab tr.changed .rppenvmark{color:var(--warn);}
+.rppenvtab tr.fail .rppenvmark{color:var(--red);}
 .rppenvtab tr.changed td:not(.rppenvmark){opacity:.7;}
 
 /* A card over the page, dimming what is under it: the allocation notice and the prepare dialog. */
@@ -316,3 +317,135 @@ html.scroll-locked { overflow:hidden; scrollbar-gutter:stable; }
 .rpwhy { margin-right:auto; max-width:60ch; align-self:center; font-size:.82rem; line-height:1.45; }
 .anbtn.primary { background:var(--accent, #569cd6); border-color:var(--accent, #569cd6); color:var(--bg, #0d1120); font-weight:600; }
 .anbtn.primary:hover:not(:disabled) { filter:brightness(1.1); color:var(--bg, #0d1120); }
+
+/* ── Icon tones ───────────────────────────────────────────────────────────────────────────────
+   An icon takes the colour of its text, which is right for actions. An icon that reports a state
+   (passed, warning, failed) carries a tone so the state reads before the words do:
+     _ic('circle-check', 'ok')   _ic('alert', 'warn')   _ic('circle-x', 'err')   _ic('info', 'info')
+   `tint` adds a soft disc of the same colour behind the glyph, for a standalone status badge.
+   Shape still has to say it on its own (check / triangle / x), so the state survives no colour. */
+:root .ic.ok   { color:var(--green, #56d364); }
+:root .ic.warn { color:var(--gold, #e3b341); }
+:root .ic.err  { color:var(--red, #e57575); }
+:root .ic.info { color:var(--accent, #569cd6); }
+:root .ic.tint { box-sizing:content-box; padding:3px; border-radius:50%; vertical-align:-5px;
+  background:color-mix(in srgb, currentColor 16%, transparent); }
+
+/* ── Settings dialog (settings.html, driven by settings.js) ─────────────────────────────────────
+   Both pages carry it: the notebook with its Global and This notebook scopes, the front page with
+   Global only. */
+.setmodal .setrow { display:flex; align-items:center; justify-content:space-between; gap:18px; margin:14px 0; }
+/* Section header grouping the settings rows (Display / Appearance / Editing / Agent). */
+.setmodal .setsec { color:var(--dim); font-size:.7rem; font-weight:600; text-transform:uppercase; letter-spacing:.08em;
+  margin:18px 0 2px; padding-bottom:4px; border-bottom:1px solid var(--border); }
+.setmodal .setsec:first-of-type { margin-top:6px; }
+.setmodal label { color:var(--text); font-size:.86rem; }
+.setmodal .rt { display:flex; align-items:center; gap:8px; color:var(--dim); font-size:.82rem; }
+.setmodal input[type=range] { accent-color:var(--accent); }
+.setmodal select { background:var(--bg3); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:4px 8px; font-size:.84rem; }
+.setmodal input.settext { flex:1; min-width:0; max-width:60%; background:var(--bg3); color:var(--text); border:1px solid var(--border);
+                          border-radius:6px; padding:4px 8px; font-size:.84rem; font-family:'Cascadia Code',monospace; }
+.setmodal input.settext:focus { outline:none; border-color:var(--accent); }
+.setmodal .sethint { display:block; color:var(--dim); font-size:.76rem; margin:-6px 0 4px; }
+/* A short status beside a control rather than under it — "3 customised", "none customised". Used by
+   the Keyboard rows, where the number IS the reason to open the dialog. */
+.setmodal .sethintinline { color:var(--dim); font-size:.74rem; }
+.setmodal .sethintinline.warn { color:var(--warn); }
+/* Settings grew past a comfortable single scroll, so it became a two-column surface: the section
+   list on the left, the rows for the selected section on the right, and a filter over the lot. The
+   list and the filter stay put; only the rows scroll, so Done is always reachable. The section
+   HEADERS are redundant while the list is showing one section (the list already names it) and
+   reappear when filtering, where they group results that span sections again. */
+#setbg .modal { max-width:660px; }
+/* Scope switch: your global preferences vs this notebook's overrides (.slate-tabs). It sits above
+   the section list because the sections BELONG to a scope. The hint on the right is the override
+   count. */
+.setmodal .setscope { margin:14px 0 0; }
+.setmodal .setscopehint { align-self:center; }
+.setmodal .setscopehint { margin-left:auto; color:var(--dim); font-size:.76rem; }
+.setmodal .setsearch { margin:10px 0; }
+.setmodal .setsearch input { width:100%; box-sizing:border-box; background:var(--bg3); color:var(--text);
+  border:1px solid var(--border); border-radius:6px; padding:6px 10px; font-size:.84rem; }
+.setmodal .setsearch input:focus { outline:none; border-color:var(--accent); }
+.setmodal .setcols { display:flex; gap:16px; align-items:flex-start; }
+/* The section list: vertical tabs (.slate-tabs.vert), each with room at its end for a count. */
+.setnav { flex:0 0 auto; width:150px; }
+/* While filtering, a section that contributed matches shows how many — so a capped result set still
+   says where the rest of them are. */
+.setnav button.hit::after { content:attr(data-hits); flex:0 0 auto; color:var(--text);
+  font-size:.7rem; font-weight:600; font-variant-numeric:tabular-nums; }
+/* Browsing the notebook scope, an entry shows how many of its settings are pinned to this notebook,
+   so the list doubles as a summary of what has been changed. */
+.setnav button.marked::after { content:attr(data-marks); flex:0 0 auto; color:var(--accent);
+  font-size:.7rem; font-weight:600; font-variant-numeric:tabular-nums; }
+/* A filter result is a flat list across sections, so each row names the one it came from — as the
+   same pill the config panel uses for a row's origin (.cfgbadge). The chip is a THIRD flex item, so
+   the row's `space-between` would otherwise strand the label in the middle of the row and leave the
+   labels ragged down the list; a fixed chip column plus a growing label puts both back on the left
+   and keeps the controls hard right. */
+.setmodal .setbody .setrow[data-cat], .setmodal .setbody .cfgrow[data-cat] { gap:12px; }
+.setmodal .setbody .setrow[data-cat]::before, .setmodal .setbody .cfgrow[data-cat]::before {
+  content:attr(data-cat); flex:0 0 88px; text-align:center;
+  color:var(--dim); border:1px solid var(--border); border-radius:9px; padding:1px 6px;
+  font-size:.62rem; font-weight:600; text-transform:uppercase; letter-spacing:.04em; }
+.setmodal .setbody .setrow[data-cat] > label,
+.setmodal .setbody .cfgrow[data-cat] > .cfglabel { flex:1 1 auto; text-align:left; }
+/* A FIXED height, not a max: the panel must not resize as you move between sections — Display has
+   six rows and Agent three, and a dialog that grows and shrinks under the pointer makes the section
+   list jump around. Short sections leave space; long ones scroll here rather than moving anything. */
+.setmodal .setbody { flex:1; min-width:0; height:min(40vh,300px); overflow-y:auto; padding-right:6px; }
+/* Rows read like the Notebook config panel's (.cfgrow) — same hairline between them, so the two
+   settings surfaces look like one system. The section HEADERS stay hidden: the nav entry beside
+   them already names the section in the accent, and repeating it here only takes vertical space. */
+.setmodal .setbody .setrow { margin:0; padding:9px 2px; border-bottom:1px solid var(--bg3); }
+.setmodal .setbody .setrow:last-of-type { border-bottom:0; }
+.setmodal .setempty { color:var(--dim); font-size:.82rem; padding:16px 2px; }
+
+/* ── Colour swatches (Settings → Match highlight) ────────────────────────────────────────────
+   A row of the actual colours, because the setting IS a colour. `--sw` is the tint, set per button
+   from the editor's own palette; the fill uses the same 20% mix the editor paints so the swatch
+   shows what you'll get, over a stronger ring so a pale tint is still findable on the dark row.
+
+   Selectors are `.swatches .swatch`, not `.swatch`: the dialog is inside `.modal`, and `.modal
+   button` sets background/border/padding at a specificity a single class cannot beat — a bare
+   `.swatch` lost every one of those and the row came out as seven identical grey pills. */
+.swatches { display:inline-flex; gap:5px; align-items:center; }
+.swatches .swatch { width:17px; height:17px; min-width:0; padding:0; border-radius:50%; cursor:pointer;
+                    background:color-mix(in srgb, var(--sw) 20%, transparent);
+                    border:1.5px solid color-mix(in srgb, var(--sw) 55%, transparent); }
+.swatches .swatch:hover { border-color:color-mix(in srgb, var(--sw) 85%, transparent); }
+/* The selected one gets a ring in the page's own colours, so it reads as chosen regardless of how
+   pale its tint is — a heavier border alone was invisible on the lighter swatches. */
+.swatches .swatch.on { box-shadow:0 0 0 2px var(--bg2), 0 0 0 3.5px var(--text); }
+/* The "follow the theme" swatch. It paints in the theme's accent, which makes it look like just
+   another fixed colour sitting beside the fixed blue — so it carries a hollow centre to say it
+   stands for a rule rather than for the colour it happens to be showing right now. */
+.swatches .swatch.auto { position:relative; }
+.swatches .swatch.auto::after { content:''; position:absolute; inset:3.5px; border-radius:50%;
+                                border:1.5px solid var(--text); opacity:.55; }
+/* The chosen colour, named. The row alone cannot say what "follow the theme" means, and a tooltip
+   is only found by accident.
+   It sits BEFORE the swatches, and the two have opposite flex behaviour: the strip never shrinks,
+   the name shrinks (and ellipsises) to fit. Order alone was not enough — a name long enough to
+   overfill the row pushed the whole `.rt` past the row's right edge, so the swatches still shifted
+   by a few pixels as the text changed length and the colour you were aiming at moved out from under
+   the pointer. */
+.swname { margin-right:10px; color:var(--dim); font-size:.78rem; white-space:nowrap;
+          flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.swatches { flex:0 0 auto; }
+
+/* ── Settings › Specialists ───────────────────────────────────────────────────
+   A role is shown with its verb COUNT as well as the list: nine against a hundred-odd tools is
+   what narrowness means here, and it is not something you should have to measure by eye. */
+.setroleslist { display:flex; flex-direction:column; gap:6px; align-items:flex-end; max-width:420px; }
+.setrole { display:flex; flex-wrap:wrap; gap:5px; align-items:baseline; justify-content:flex-end; }
+.setrole b { color:var(--accent); }
+.setrolep { padding:0 5px; border:1px solid var(--border); border-radius:4px;
+  color:var(--dim); font-size:.72em; }
+.setrolen { color:var(--dim); font-size:.78em; }
+.setrolem { max-width:190px; font-size:.74em; padding:1px 4px; }
+/* The verbs wrap onto their own line and read small — present so the claim is checkable, not
+   because anyone needs to read them every time they open Settings. */
+.setrolev { flex:1 0 100%; text-align:right; line-height:1.7; }
+.setrolev code { padding:1px 4px; background:var(--bg3); border-radius:3px; font-size:.72em; }
+.setrolenone { color:var(--dim); }

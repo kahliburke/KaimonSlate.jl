@@ -1748,7 +1748,7 @@ var echo=function(){var g=root&&root.querySelector(".weblog");if(root&&!g){g=doc
 var line=Array.prototype.map.call(arguments,function(a){return typeof a==="string"?a:(function(){try{return JSON.stringify(a);}catch(_){return String(a);}})();}).join(" ");
 if(g)g.textContent+=line+"\n";try{console.log.apply(console,arguments);}catch(_){}};
 Promise.resolve().then(function(){return fn(root,echo);}).catch(function(e){console.error(e);
-try{var b=document.createElement("pre");b.className="web-err";b.textContent="⚠ "+((e&&e.stack)||e);(root||document.body).appendChild(b);}catch(_){}});};
+try{var b=document.createElement("pre");b.className="web-err";b.textContent=String((e&&e.stack)||e);(root||document.body).appendChild(b);}catch(_){}});};
 """
 
 # The export's client runtime, preceded by the generated dtype table that its `_slateTyped` reads.

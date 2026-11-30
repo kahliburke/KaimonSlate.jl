@@ -1,58 +1,4 @@
-/* ── Slate UI theme. `:root` is the default ("Midnight"); other themes override these vars via an
-   `html[data-slate-theme="…"]` block below, applied by setSlateTheme (settings.js) and persisted as
-   `slateTheme`. The whole UI is variable-driven, so a theme only needs to redefine this palette.
-   --strong: high-emphasis text (headings/hover) that used to be hardcoded #fff; --rowstripe: table
-   zebra; --ovl: subtle hover/divider overlay. These three turn light themes from washed-out to clean. */
-:root {
-  --bg:#0d1120; --bg2:#141828; --bg3:#1a1e2e; --border:#2a2e40; --text:#d4d8e8;
-  --dim:#6a7090; --accent:#569cd6; --green:#56d364; --red:#e57575; --gold:#ffd700;
-  --orange:#ce9178; --purple:#c586c0; --teal:#4ec9b0; --val:#4ec9b0;
-  --strong:#fff; --rowstripe:rgba(255,255,255,.02); --ovl:rgba(255,255,255,.06);
-  --page-pad:20px;   /* top/side gutter for the content column; reused by the agent drawer */
-  /* Tint for the matching-word highlight in the editor (Settings → "Match highlight"). Resolved
-     lazily, so pointing it at --accent gives every theme its own colour without a line per theme;
-     a theme whose accent reads badly as a fill can override this one variable. The editor mixes it
-     down to a translucent fill + outline, so a solid colour is the right thing to name here. */
-  --selmatch:var(--accent);
-}
-html[data-slate-theme="graphite"] {
-  --bg:#15171c; --bg2:#1c1f26; --bg3:#23262e; --border:#33373f; --text:#d7dae1;
-  --dim:#828b9c; --accent:#6cb6ff; --green:#57d364; --red:#e5797b; --gold:#e3b341;
-  --orange:#e0a071; --purple:#c89be8; --teal:#54c7b8; --val:#54c7b8;
-  --strong:#fff; --rowstripe:rgba(255,255,255,.02); --ovl:rgba(255,255,255,.07);
-}
-html[data-slate-theme="nord"] {
-  --bg:#2e3440; --bg2:#3b4252; --bg3:#434c5e; --border:#4c566a; --text:#e5e9f0;
-  --dim:#8893a8; --accent:#88c0d0; --green:#a3be8c; --red:#bf616a; --gold:#ebcb8b;
-  --orange:#d08770; --purple:#b48ead; --teal:#8fbcbb; --val:#8fbcbb;
-  --strong:#eceff4; --rowstripe:rgba(255,255,255,.03); --ovl:rgba(255,255,255,.07);
-}
-html[data-slate-theme="dracula"] {
-  --bg:#282a36; --bg2:#2f3242; --bg3:#383b4d; --border:#44475a; --text:#f8f8f2;
-  --dim:#7081ad; --accent:#bd93f9; --green:#50fa7b; --red:#ff5555; --gold:#f1fa8c;
-  --orange:#ffb86c; --purple:#ff79c6; --teal:#8be9fd; --val:#8be9fd;
-  --strong:#fff; --rowstripe:rgba(255,255,255,.03); --ovl:rgba(255,255,255,.07);
-}
-html[data-slate-theme="solarized-dark"] {
-  --bg:#002b36; --bg2:#073642; --bg3:#0a4250; --border:#13515f; --text:#93a1a1;
-  --dim:#5d737e; --accent:#268bd2; --green:#859900; --red:#dc322f; --gold:#b58900;
-  --orange:#cb4b16; --purple:#6c71c4; --teal:#2aa198; --val:#2aa198;
-  --strong:#eee8d5; --rowstripe:rgba(255,255,255,.03); --ovl:rgba(255,255,255,.07);
-}
-/* Light themes — note --strong/--rowstripe/--ovl flip to dark-on-light so headings stay legible
-   and overlays remain visible. Text on coloured --accent buttons stays #fff (accent is dark). */
-html[data-slate-theme="daylight"] {
-  --bg:#ffffff; --bg2:#f5f7fa; --bg3:#eaeef3; --border:#d5dbe3; --text:#222730;
-  --dim:#6b7480; --accent:#0969da; --green:#1a7f37; --red:#cf222e; --gold:#9a6700;
-  --orange:#bc4c00; --purple:#8250df; --teal:#0a7b83; --val:#0a7b83;
-  --strong:#0a0d12; --rowstripe:rgba(0,0,0,.025); --ovl:rgba(0,0,0,.06);
-}
-html[data-slate-theme="solarized-light"] {
-  --bg:#fdf6e3; --bg2:#eee8d5; --bg3:#e4ddc8; --border:#d3cbb0; --text:#586e75;
-  --dim:#93a1a1; --accent:#268bd2; --green:#859900; --red:#dc322f; --gold:#b58900;
-  --orange:#cb4b16; --purple:#6c71c4; --teal:#2aa198; --val:#2aa198;
-  --strong:#073642; --rowstripe:rgba(0,0,0,.025); --ovl:rgba(0,0,0,.06);
-}
+/* The palette (the CSS variables every rule below uses) is in theme.css, loaded ahead of this sheet. */
 * { box-sizing:border-box; }
 /* ── Themed scrollbars EVERYWHERE — one global rule, so every scroll container (activity panel,
    TOC, outputs, modals, editors, and anything added later) follows the active theme. Do NOT
@@ -237,7 +183,7 @@ body.fullwidth.toc-open .page { margin-left:312px; }
    `pointer-events:none`, which wrongly froze editing during any preview-backed open.) */
 body.hyd-preview #nb { opacity:.97; }
 body.hyd-preview #runstale, body.hyd-preview #addcellbtn { opacity:.7; }
-/* Dependency-cone highlight (the 🔗 button on a cell): the focused cell + its
+/* Dependency-cone highlight (the link button on a cell): the focused cell + its
    transitive upstream precursors light up, so you can see/navigate what feeds a cell. */
 .cell.dep-focus { outline:2px solid var(--accent); outline-offset:-2px; }
 .cell.dep-up { border-left-color:var(--gold) !important; box-shadow:0 0 0 1px rgba(255,215,0,.25) inset; }
@@ -350,7 +296,7 @@ body:has(.filespanel.open) .cellmove { display:none; }
 .cell.collapsed > :not(.cellhead) { display:none; }                 /* fold to just the header */
 .cell.collapsed .cellhead { opacity:.78; }
 /* Per-cell region chip — shown only when the notebook spans more than one run-location. Its colour is
-   set inline from the DAG region hue (border-color inherits via currentColor); click opens 🏷 Run-on. */
+   set inline from the DAG region hue (border-color inherits via currentColor); click opens the tag editor's Run-on. */
 .cellhead .cregion { display:inline-flex; align-items:center; gap:3px; font-size:.66rem; line-height:1;
                      padding:2px 6px; border:1px solid currentColor; border-radius:6px; cursor:pointer;
                      opacity:.85; white-space:nowrap; }
@@ -390,7 +336,7 @@ body:has(.filespanel.open) .cellmove { display:none; }
    bar, the display-settings popover, and plain-language failures. */
 body.zen .topbar, body.zen #runchip, body.zen #runstale, body.zen #scratchrun,
 body.zen .focusbar, body.zen .dagpane, body.zen .agentpanel, body.zen .filespanel, body.zen #healthbadge,
-/* The floating "📖 Docs" launcher and its panel — Julia API help, i.e. for whoever WRITES the
+/* The floating "Docs" launcher and its panel — Julia API help, i.e. for whoever WRITES the
    notebook. Same class of tool panel as the agent/files panes on the line above. */
 body.zen:not(.workbook) #doclauncher, body.zen:not(.workbook) #docpanel,
 body.zen .cellhead, body.zen .coldrop, body.zen .cellprog, body.zen .cell .controls.empty,
@@ -660,7 +606,7 @@ body.app .appfail .appfailjump:hover { color:var(--text); border-color:var(--acc
 .fuprog .fulabel { color:var(--dim); font-size:.75rem; }
 
 .cellhead .trace.on { color:var(--accent); }
-/* 🐞 while this cell holds the debug session — the strip below it is the rest of the story. */
+/* While this cell holds the debug session — the strip below it is the rest of the story. */
 .cellhead .dbgcell.on { color:var(--gold); }
 
 /* Trace inspector modal: source lines with captured values shown beneath each line. */
@@ -845,7 +791,7 @@ body.app .appfail .appfailjump:hover { color:var(--text); border-color:var(--acc
 .cm-placeholder { margin:0; padding:6px 8px; font-family:'Cascadia Code','Fira Code',monospace;
   font-size:.86rem; line-height:1.5; white-space:pre; color:var(--text); tab-size:4; overflow:hidden; }
 
-/* Table of contents — left slide-in outline of the markdown headings (📑 Contents / ⌘K). */
+/* Table of contents — left slide-in outline of the markdown headings (Contents / ⌘K). */
 .tocpanel { position:fixed; top:var(--topbar-h,49px); left:0; width:300px; max-width:85vw;
   height:calc(100vh - var(--topbar-h,49px)); background:var(--bg2); border-right:1px solid var(--border);
   z-index:25; transform:translateX(-100%); transition:transform .18s ease; display:flex; flex-direction:column;
@@ -1538,6 +1484,13 @@ body.wrap-output .output pre { white-space:pre-wrap; word-break:break-word; }
 .addmenu button { display:block; width:100%; text-align:left; padding:5px 16px 5px 10px; border:none; background:none;
                   color:var(--text); cursor:pointer; font-size:.8rem; border-radius:5px; white-space:nowrap; }
 .addmenu button:hover { background:var(--bg3); color:var(--accent); }
+/* Menu rows carry an icon (⋯ cell menu, add chooser): icon + label on one centre line. The
+   cell-type picker's rows (.kindrow, below) keep their own top-aligned layout. */
+.addmenu button:not(.kindrow) { display:flex; align-items:center; gap:9px; line-height:1.2; }
+.addmenu button .ic { width:14px; height:14px; color:var(--dim); }
+.addmenu button:hover .ic { color:currentColor; }
+.addmenu hr { border:none; border-top:1px solid var(--border); margin:4px 6px; }
+.addmenu button.danger:hover { color:var(--red); }
 
 /* ── Cell-type picker ─────────────────────────────────────────────────────────────────────────
    One list of kinds, shown by the switcher in a cell header and by the insert menu in a cell gap.
@@ -1566,7 +1519,7 @@ body.wrap-output .output pre { white-space:pre-wrap; word-break:break-word; }
 .kindrow-name em { color:var(--dim); font-weight:400; font-style:normal; font-size:.72rem; }
 .kindrow-desc { color:var(--dim); font-size:.72rem; line-height:1.45; }
 
-/* 🎛 control picker: a checkbox list of the @bind controls that affect a cell. */
+/* Control picker: a checkbox list of the @bind controls that affect a cell. */
 .ctlpop { position:fixed; z-index:56; min-width:190px; max-height:60vh; overflow:auto; background:var(--bg2);
           border:1px solid var(--border); border-radius:9px; padding:5px; box-shadow:0 10px 28px rgba(0,0,0,.55); display:none; }
 .ctlpop.show { display:block; }
@@ -1582,7 +1535,7 @@ body.wrap-output .output pre { white-space:pre-wrap; word-break:break-word; }
 .ctlpop .ctlrow input { accent-color:var(--accent); cursor:pointer; }
 .ctlpop .ctlsub { font-size:.64rem; text-transform:uppercase; letter-spacing:.04em; color:var(--dim);
                   padding:7px 8px 3px; margin-top:3px; border-top:1px solid var(--bg3); }
-/* Cell tag editor (🏷) — reuses .ctlpop chrome; grouped, kind-scoped, with per-tag guidance. */
+/* Cell tag editor (tag button) — reuses .ctlpop chrome; grouped, kind-scoped, with per-tag guidance. */
 .tagpop { min-width:256px; max-width:304px; }
 .tagpop .tagrow { align-items:flex-start; padding:5px 10px; }
 .tagpop .tagrow input { margin-top:2px; }
@@ -1856,7 +1809,7 @@ input.toggle:checked::after { left:18px; }
   transform:translateX(100%); transition:transform .18s ease; overflow:hidden;
   z-index:25; display:flex; flex-direction:column; }
 .agentpanel.open { transform:none; box-shadow:-8px 0 24px rgba(0,0,0,.35); }   /* shadow only when open (see .palette) */
-/* Full screen (⛶): the whole window below the menu bar, for reading long replies. The conversation
+/* Full screen (maximize button): the whole window below the menu bar, for reading long replies. The conversation
    and the message box keep a readable line length in the middle of it. */
 .agentpanel.maximized { width:100vw; max-width:none; top:var(--topbar-h, 49px);
   height:calc(100vh - var(--topbar-h, 49px)); border-radius:0; border-left:none; }
@@ -1987,7 +1940,7 @@ body.agent-open #apaskcard { right:calc(var(--agentw, 380px) + 22px); }
 .apmsg.ask.answered.expanded .apaskfull { display:block; margin-top:5px; font-size:.78rem;
   line-height:1.55; color:var(--text); }
 .apmsg.think { align-self:flex-start; background:none; color:var(--dim); font-style:italic; font-size:.78rem; border-left:2px solid var(--bg3); border-radius:0; padding:2px 0 2px 9px; }
-/* Show/hide the agent's thinking (💭 toggle in the header). Hidden bubbles are removed from
+/* Show/hide the agent's thinking (thinking toggle in the header). Hidden bubbles are removed from
    layout; the toggle dims to read as "off". */
 .agentpanel.hide-think .apmsg.think { display:none; }
 .agentpanel.hide-think #thinkbtn { opacity:.4; }
@@ -2119,7 +2072,7 @@ body.modkey .cm-content { cursor: pointer; }
 .dagpane { position:fixed; z-index:60; background:var(--bg2); display:none; flex-direction:column;
   overscroll-behavior:contain; }
 .dagpane.open { display:flex; }
-/* Manual-edge link mode (🔗 header button, then click two cells; dag.js dagLinkToggle) */
+/* Manual-edge link mode (link header button, then click two cells; dag.js dagLinkToggle) */
 #daglinkbtn.on { color:#b39ddb; background:var(--bg3); box-shadow:inset 0 0 0 1px #7d6f9e; border-radius:5px; }
 #daglinkhint { position:absolute; top:40px; left:50%; transform:translateX(-50%); z-index:5;
   background:var(--bg3); color:var(--text); border:1px dashed #7d6f9e; border-radius:6px;
@@ -2136,7 +2089,7 @@ body.toc-open .dagpane.dock-bottom { left:300px; }
   body.agent-open .dagpane.dock-right, body.agent-open .dagpane.dock-bottom { right:0; }
   body.toc-open .dagpane.dock-bottom { left:0; }
 }
-/* Full screen (⛶): the whole window below the menu bar, for a graph too big for the docked pane. The
+/* Full screen (maximize button): the whole window below the menu bar, for a graph too big for the docked pane. The
    docked size is left alone, so the notebook does not reflow on the way in or out. */
 .dagpane.full { top:var(--topbar-h, 49px); left:0; right:0; bottom:0; width:auto; height:auto; z-index:66;
   border:none; box-shadow:none; }
@@ -2225,7 +2178,7 @@ body.toc-open .dagpane.dock-bottom { left:300px; }
 .dagrunon:focus { outline:none; border-color:var(--accent); }
 #dagheat.on { background:var(--accent); color:#fff; }
 #dagregions.on { background:var(--accent); color:#fff; }
-/* 🖧 region-map legend — floats over the pane corner while the overlay is on */
+/* Region-map legend — floats over the pane corner while the overlay is on */
 .dagregleg { position:absolute; left:10px; bottom:10px; z-index:6; display:flex; gap:10px; flex-wrap:wrap;
   background:color-mix(in srgb, var(--bg) 85%, transparent); border:1px solid var(--border);
   border-radius:8px; padding:5px 10px; font-size:.72rem; color:var(--text); pointer-events:none; }
@@ -2244,7 +2197,7 @@ body.toc-open .dagpane.dock-bottom { left:300px; }
   border-radius:5px; padding:1px 7px; font-size:.72rem; margin-left:6px; }
 .dagpeerhd button:hover { background:var(--accent); color:#fff; }
 .dagpeerbody { font-size:.72rem; line-height:1.5; color:var(--text); }
-/* 📦 what travels — a prunable file tree with sizes. The rows ARE the control: a directory's size is
+/* What travels — a prunable file tree with sizes. The rows ARE the control: a directory's size is
    the reason to prune it, so size sits on every row rather than in a summary. */
 /* The legend is `pointer-events:none` so it never eats a drag on the canvas under it; anything
    CLICKABLE in it has to opt back in, one control at a time. */
@@ -2310,7 +2263,7 @@ body.toc-open .dagpane.dock-bottom { left:300px; }
   border-top-color:var(--accent); animation:dagppspin .7s linear infinite; }
 @keyframes dagppspin { to { transform:rotate(360deg); } }
 
-/* 📊 transfer summary — stat tiles + throughput timeline, region peer-to-peer grid, and rate KDE */
+/* Transfer summary — stat tiles + throughput timeline, region peer-to-peer grid, and rate KDE */
 .dagxferdash { position:absolute; left:10px; right:10px; bottom:46px; z-index:9; max-height:72%;
   overflow:auto; overscroll-behavior:contain;
   background:color-mix(in srgb, var(--bg) 95%, transparent); border:1px solid var(--border); border-radius:10px;
@@ -2341,7 +2294,7 @@ body.toc-open .dagpane.dock-bottom { left:300px; }
 .dagpp-line { padding-left:10px; font-size:.7rem; }
 .dagpp-dim { color:var(--muted, #8a91ab); }
 .dagpp-warn { color:#e0596a; font-style:normal; }
-/* ⚙ graph display settings — click popover with checkboxes */
+/* Graph display settings — click popover with checkboxes */
 .daggear { position:relative; cursor:pointer; }
 .daggearpop { display:none; position:absolute; right:-6px; top:calc(100% + 8px); width:280px; z-index:7;
   background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:10px 12px;
@@ -2506,7 +2459,7 @@ body.dag-open.dag-bottom .page { padding-bottom:calc(var(--dagh, 42vh) + 40px); 
 .cfgctl select:focus, .cfgctl input:focus { outline:none; border-color:var(--accent); }
 .cfgclear { background:none; border:1px solid var(--bg3); color:var(--dim); border-radius:6px; padding:2px 7px; cursor:pointer; font-size:.78rem; }
 .cfgclear:hover { color:var(--text); border-color:var(--accent); }
-/* Topbar ☰ overflow menu */
+/* Topbar overflow menu */
 .menuwrap { position:relative; display:inline-block; }
 .topmenu { position:absolute; top:calc(100% + 5px); right:0; min-width:210px; background:var(--bg2);
   border:1px solid var(--bg3); border-radius:8px; box-shadow:0 10px 28px #0009; padding:4px; z-index:70;
@@ -2886,24 +2839,6 @@ body.cdnd .plist::after { content:'drop here to remove'; color:var(--dim); font-
 .cid { cursor:pointer; } .cid:hover { color:var(--accent); }
 .cidedit { background:var(--bg3); color:var(--text); border:1px solid var(--accent); border-radius:4px;
            font-family:monospace; font-size:.76rem; padding:0 4px; width:14ch; }
-/* Settings modal */
-.setmodal .setrow { display:flex; align-items:center; justify-content:space-between; gap:18px; margin:14px 0; }
-/* Section header grouping the settings rows (Display / Appearance / Editing / Agent). */
-.setmodal .setsec { color:var(--dim); font-size:.7rem; font-weight:600; text-transform:uppercase; letter-spacing:.08em;
-  margin:18px 0 2px; padding-bottom:4px; border-bottom:1px solid var(--border); }
-.setmodal .setsec:first-of-type { margin-top:6px; }
-.setmodal label { color:var(--text); font-size:.86rem; }
-.setmodal .rt { display:flex; align-items:center; gap:8px; color:var(--dim); font-size:.82rem; }
-.setmodal input[type=range] { accent-color:var(--accent); }
-.setmodal select { background:var(--bg3); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:4px 8px; font-size:.84rem; }
-.setmodal input.settext { flex:1; min-width:0; max-width:60%; background:var(--bg3); color:var(--text); border:1px solid var(--border);
-                          border-radius:6px; padding:4px 8px; font-size:.84rem; font-family:'Cascadia Code',monospace; }
-.setmodal input.settext:focus { outline:none; border-color:var(--accent); }
-.setmodal .sethint { display:block; color:var(--dim); font-size:.76rem; margin:-6px 0 4px; }
-/* A short status beside a control rather than under it — "3 customised", "none customised". Used by
-   the Keyboard rows, where the number IS the reason to open the dialog. */
-.setmodal .sethintinline { color:var(--dim); font-size:.74rem; }
-.setmodal .sethintinline.warn { color:#f0aa3c; }
 /* Half-typed key sequence (dd, gg, ⌘K Z). A chord that ARMS and waits used to be invisible, which is
    why `dd` felt like a key that sometimes didn't work — you had no way to see that the first press
    had registered. Bottom-centre, out of the way of the cell you are about to act on. */
@@ -2911,55 +2846,6 @@ body.cdnd .plist::after { content:'drop here to remove'; color:var(--dim); font-
   background:var(--bg3); color:var(--text); border:1px solid var(--accent); border-radius:6px;
   padding:4px 12px; font-family:monospace; font-size:.82rem; letter-spacing:.06em;
   box-shadow:0 6px 22px rgba(0,0,0,.45); pointer-events:none; }
-/* Settings grew past a comfortable single scroll, so it became a two-column surface: the section
-   list on the left, the rows for the selected section on the right, and a filter over the lot. The
-   list and the filter stay put; only the rows scroll, so Done is always reachable. The section
-   HEADERS are redundant while the list is showing one section (the list already names it) and
-   reappear when filtering, where they group results that span sections again. */
-#setbg .modal { max-width:660px; }
-/* Scope switch: your global preferences vs this notebook's overrides (.slate-tabs). It sits above
-   the section list because the sections BELONG to a scope. The hint on the right is the override
-   count. */
-.setmodal .setscope { margin:14px 0 0; }
-.setmodal .setscopehint { align-self:center; }
-.setmodal .setscopehint { margin-left:auto; color:var(--dim); font-size:.76rem; }
-.setmodal .setsearch { margin:10px 0; }
-.setmodal .setsearch input { width:100%; box-sizing:border-box; background:var(--bg3); color:var(--text);
-  border:1px solid var(--border); border-radius:6px; padding:6px 10px; font-size:.84rem; }
-.setmodal .setsearch input:focus { outline:none; border-color:var(--accent); }
-.setmodal .setcols { display:flex; gap:16px; align-items:flex-start; }
-/* The section list: vertical tabs (.slate-tabs.vert), each with room at its end for a count. */
-.setnav { flex:0 0 auto; width:150px; }
-/* While filtering, a section that contributed matches shows how many — so a capped result set still
-   says where the rest of them are. */
-.setnav button.hit::after { content:attr(data-hits); flex:0 0 auto; color:var(--text);
-  font-size:.7rem; font-weight:600; font-variant-numeric:tabular-nums; }
-/* Browsing the notebook scope, an entry shows how many of its settings are pinned to this notebook,
-   so the list doubles as a summary of what has been changed. */
-.setnav button.marked::after { content:attr(data-marks); flex:0 0 auto; color:var(--accent);
-  font-size:.7rem; font-weight:600; font-variant-numeric:tabular-nums; }
-/* A filter result is a flat list across sections, so each row names the one it came from — as the
-   same pill the config panel uses for a row's origin (.cfgbadge). The chip is a THIRD flex item, so
-   the row's `space-between` would otherwise strand the label in the middle of the row and leave the
-   labels ragged down the list; a fixed chip column plus a growing label puts both back on the left
-   and keeps the controls hard right. */
-.setmodal .setbody .setrow[data-cat], .setmodal .setbody .cfgrow[data-cat] { gap:12px; }
-.setmodal .setbody .setrow[data-cat]::before, .setmodal .setbody .cfgrow[data-cat]::before {
-  content:attr(data-cat); flex:0 0 88px; text-align:center;
-  color:var(--dim); border:1px solid var(--border); border-radius:9px; padding:1px 6px;
-  font-size:.62rem; font-weight:600; text-transform:uppercase; letter-spacing:.04em; }
-.setmodal .setbody .setrow[data-cat] > label,
-.setmodal .setbody .cfgrow[data-cat] > .cfglabel { flex:1 1 auto; text-align:left; }
-/* A FIXED height, not a max: the panel must not resize as you move between sections — Display has
-   six rows and Agent three, and a dialog that grows and shrinks under the pointer makes the section
-   list jump around. Short sections leave space; long ones scroll here rather than moving anything. */
-.setmodal .setbody { flex:1; min-width:0; height:min(40vh,300px); overflow-y:auto; padding-right:6px; }
-/* Rows read like the Notebook config panel's (.cfgrow) — same hairline between them, so the two
-   settings surfaces look like one system. The section HEADERS stay hidden: the nav entry beside
-   them already names the section in the accent, and repeating it here only takes vertical space. */
-.setmodal .setbody .setrow { margin:0; padding:9px 2px; border-bottom:1px solid var(--bg3); }
-.setmodal .setbody .setrow:last-of-type { border-bottom:0; }
-.setmodal .setempty { color:var(--dim); font-size:.82rem; padding:16px 2px; }
 /* Export/Publish dialog can get tall (many rows) — widen it, cap the height with a scroll, and pin the
    action buttons to the bottom so they're always reachable and the progress log stays in view. */
 #exportbg .modal { max-width:720px; max-height:88vh; overflow-y:auto; }
@@ -3063,10 +2949,31 @@ body.cdnd .plist::after { content:'drop here to remove'; color:var(--dim); font-
 .outmore:hover { background:var(--bg2); }
 
   /* Dockable help browser: a bottom-right panel + the launcher pill it minimizes to. */
-  .docpanel { position: fixed; right: 16px; bottom: 16px; z-index: 60; width: min(960px, 95vw); height: min(600px, 78vh);
-    background: var(--bg2); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 16px 48px rgba(0,0,0,.55);
-    display: flex; flex-direction: column; overflow: hidden; }
+  .docpanel { position: fixed; right: 16px; bottom: 16px; z-index: 60; width: min(960px, calc(100vw - 32px));
+    height: min(600px, 78vh); background: var(--bg2); border: 1px solid var(--border); border-radius: 16px;
+    box-shadow: 0 18px 50px rgba(0,0,0,.5), 0 2px 6px rgba(0,0,0,.25);
+    display: flex; flex-direction: column; overflow: hidden; transition: width .16s ease; }
   .docpanel.min { display: none; }
+  /* Nothing in the detail pane (no query, or no matches): a compact card sized to its content
+     instead of a 960×600 frame around one sentence. Results widen it to the two-pane view. */
+  .docpanel.empty { width: min(520px, calc(100vw - 32px)); height: auto; }
+  .docpanel.empty .docbody { min-height: 0; }
+  .docpanel.empty .doclist { flex: 1 1 auto; }
+  .docpanel.empty .docdetail, .docpanel.empty .docrelated { display: none; }
+  /* Name suggestions showing: they stand in for the body, and the panel hugs them. */
+  .docpanel.sugopen { height: auto; }
+  .docpanel.sugopen .docbody { display: none; }
+  /* Common lookups (no query): two columns of name + gloss rows. */
+  .doclist .docfaq { padding: 4px 4px 6px; cursor: default; }
+  .doclist .docfaq:hover { background: none; }
+  .docfaqhdr { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--dim); margin: 2px 6px 6px; }
+  .docfaqgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+  .faqitem { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 6px 8px; border: none; border-radius: 8px;
+    background: none; color: var(--dim); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+  .faqitem code { flex: 0 0 auto; font-family: var(--mono, ui-monospace, monospace); font-size: 12.5px; color: var(--text); }
+  .faqitem span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .faqitem:hover { background: var(--bg3); }
+  .faqitem:hover code { color: var(--accent); }
   /* Related-items rail (third column) — referenced types + semantic neighbors. */
   .docrelated { flex: 0 0 196px; min-width: 0; overflow: auto; padding: 4px 10px 10px; border-left: 1px solid var(--ovl); }
   .docrelated:empty { display: none; }
@@ -3077,44 +2984,53 @@ body.cdnd .plist::after { content:'drop here to remove'; color:var(--dim); font-
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .relchip:hover { border-color: var(--accent); color: var(--accent); }
   .docpanel .docbody { flex: 1; min-height: 0; max-height: none; }
-  .dochdr { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--border);
-    position: relative; }
-  /* Name suggestions for the docs search box. Same shape as the Packages panel's `.pkgsug`, anchored
-     under the input rather than the whole row. Hidden until there is something to show, so an empty
-     box never leaves a stray border. */
-  .docsug { position: absolute; top: calc(100% - 1px); left: 68px; right: 44px; z-index: 6; max-height: 260px;
-    overflow: auto; display: none; background: var(--bg3); border: 1px solid var(--border);
-    border-radius: 0 0 7px 7px; box-shadow: 0 10px 24px #0009; }
-  .docsug div { padding: 5px 11px; cursor: pointer; font-size: .84rem; white-space: nowrap; overflow: hidden;
+  .dochdr { display: flex; align-items: center; gap: 6px; padding: 10px; border-bottom: 1px solid var(--border); }
+  /* Back / forward only appear once there is somewhere to go — an unusable arrow is just noise. */
+  .dochdr .histnav:disabled { display: none; }
+  /* The search field: icon · input in one 34px rounded box; the input itself is borderless. */
+  .docsearch { flex: 1; min-width: 0; position: relative; display: flex; align-items: center; gap: 8px; height: 34px;
+    padding: 0 11px; box-sizing: border-box; background: var(--bg); border: 1px solid var(--border);
+    border-radius: 10px; color: var(--dim); }
+  .docsearch:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+  .docsearch > .ic { width: 15px; height: 15px; }
+
+  /* Name suggestions for the docs search box: a list in the panel's flow, directly under the header
+     (the dock clips overflow, so it cannot float). Hidden until there is something to show. */
+  .docsug { display: none; max-height: 280px; overflow: auto; padding: 6px; }
+  .docsug div { padding: 5px 9px; border-radius: 6px; cursor: pointer; font-size: .84rem; white-space: nowrap; overflow: hidden;
     text-overflow: ellipsis; display: flex; align-items: center; gap: 8px; }
-  .docsug div:hover, .docsug div.on { background: var(--accent); color: var(--strong); }
+  .docsug div:hover { background: var(--bg3); }
+  .docsug div.on { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--strong); }
   /* Where the name came from: a binding the notebook has loaded, or a package it could load. */
   .docsug .dsk { flex: 0 0 auto; font-size: .68rem; text-transform: uppercase; letter-spacing: .04em; color: var(--dim); }
-  .docsug div.on .dsk { color: var(--strong); opacity: .8; }
-  .dochdr input { flex: 1; min-width: 0; background: var(--bg); color: var(--text); border: 1px solid var(--bg3);
-    border-radius: 7px; padding: 7px 11px; font-size: 13px; outline: none; }
-  .dochdr input:focus { border-color: var(--accent); }
-  .docnav { flex: 0 0 auto; width: 26px; height: 26px; background: none; border: 1px solid var(--bg3); color: var(--dim);
-    border-radius: 6px; cursor: pointer; font-size: 14px; line-height: 1; padding: 0;
+  .docsug div.on .dsk { color: var(--accent); }
+  .dochdr input { flex: 1; min-width: 0; height: 100%; background: none; color: var(--text); border: none;
+    padding: 0; font: inherit; font-size: 13px; outline: none; }
+  .docnav { flex: 0 0 auto; width: 34px; height: 34px; background: none; border: 1px solid transparent; color: var(--dim);
+    border-radius: 10px; cursor: pointer; font-size: 14px; line-height: 1; padding: 0;
     display: inline-flex; align-items: center; justify-content: center; }
-  .docnav:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); }
+  .docnav:hover:not(:disabled) { color: var(--accent); border-color: var(--border); background: var(--bg3); }
+  .docnav .ic { width: 16px; height: 16px; }
   .docnav:focus { outline: none; }
   .docnav:focus-visible { color: var(--accent); border-color: var(--accent); }
   .docnav:disabled { opacity: .35; cursor: default; }
-  #doclauncher { position: fixed; right: 16px; bottom: 16px; z-index: 60; background: var(--bg2); color: var(--text);
-    border: 1px solid var(--border); border-radius: 10px; padding: 8px 14px; cursor: pointer; font-size: 13px;
+  #doclauncher { position: fixed; right: 16px; bottom: 16px; z-index: 60; display: inline-flex; align-items: center;
+    gap: 7px; height: 34px; padding: 0 14px 0 12px; box-sizing: border-box; background: var(--bg2); color: var(--text);
+    border: 1px solid var(--border); border-radius: 999px; cursor: pointer; font: inherit; font-size: 13px; line-height: 1;
     box-shadow: 0 6px 20px rgba(0,0,0,.4); }
+  #doclauncher .ic { width: 15px; height: 15px; }
   #doclauncher:hover { border-color: var(--accent); color: var(--accent); }
   #doclauncher.hidden { display: none; }
   .docpal { max-width: 880px; width: 92vw; }
   .docbody { display: flex; gap: 10px; max-height: 62vh; min-height: 220px; }
-  .doclist { flex: 0 0 290px; overflow: auto; }
-  .doclist li { display: block; padding: 6px 10px; cursor: pointer; border-radius: 6px; font-size: 13px; }  /* not the shared .cmdpal li flex (would scatter the hint's nodes) */
+  .doclist { flex: 0 0 240px; overflow: auto; margin: 0; padding: 6px; }
+  .doclist li { display: block; padding: 6px 10px; cursor: pointer; border-radius: 8px; font-size: 13px; }  /* not the shared .cmdpal li flex (would scatter the hint's nodes) */
   .doclist .dochint code, .doclist .docempty code { background: var(--bg3); padding: 0 4px; border-radius: 4px; }
   .doclist li.on, .doclist li:hover { background: rgba(120,160,255,.14); }
   .doclist .docname b { color: #cfe0ff; }
   .doclist .docname .k { float: right; opacity: .45; font-size: 11px; margin-left: 12px; }
-  .doclist .docempty, .doclist .dochint { padding: 10px; color: #8190a8; font-size: 13px; }
+  .doclist .docempty, .doclist .dochint { padding: 10px; color: #8190a8; font-size: 13px; cursor: default; }
+  .doclist .dochint:hover, .doclist .docempty:hover { background: none; }
   .docdetail { flex: 1 1 auto; overflow: auto; padding: 2px 12px 10px; border-left: 1px solid var(--ovl); }
   .docdetail h4 { margin: 4px 0 8px; font-size: 13.5px; color: #cfe0ff; }
   .docdetail pre { white-space: pre-wrap; font-size: 12px; line-height: 1.45; color: #c2cee0; margin: 0; }
@@ -3814,42 +3730,10 @@ select.ipver:focus { outline:none; border-color:var(--accent); }
    Accent border + text, the same "this is on" idiom as `.ftbtn.on` and the cell-header toggles, so
    an open panel is traceable back to the control that opened it — and to the control that closes
    it again. The topbar buttons are borderless until then, so the border is what does the work; the
-   two inside the ☰ menu are full-width rows, where the accent text carries it. */
+   two inside the overflow menu are full-width rows, where the accent text carries it. */
 .topbar button.panelon { border-color:var(--accent); color:var(--accent); background:var(--ovl); }
 #topmenu button.panelon { color:var(--accent); background:var(--ovl); }
 
-/* ── Colour swatches (Settings → Match highlight) ────────────────────────────────────────────
-   A row of the actual colours, because the setting IS a colour. `--sw` is the tint, set per button
-   from the editor's own palette; the fill uses the same 20% mix the editor paints so the swatch
-   shows what you'll get, over a stronger ring so a pale tint is still findable on the dark row.
-
-   Selectors are `.swatches .swatch`, not `.swatch`: the dialog is inside `.modal`, and `.modal
-   button` sets background/border/padding at a specificity a single class cannot beat — a bare
-   `.swatch` lost every one of those and the row came out as seven identical grey pills. */
-.swatches { display:inline-flex; gap:5px; align-items:center; }
-.swatches .swatch { width:17px; height:17px; min-width:0; padding:0; border-radius:50%; cursor:pointer;
-                    background:color-mix(in srgb, var(--sw) 20%, transparent);
-                    border:1.5px solid color-mix(in srgb, var(--sw) 55%, transparent); }
-.swatches .swatch:hover { border-color:color-mix(in srgb, var(--sw) 85%, transparent); }
-/* The selected one gets a ring in the page's own colours, so it reads as chosen regardless of how
-   pale its tint is — a heavier border alone was invisible on the lighter swatches. */
-.swatches .swatch.on { box-shadow:0 0 0 2px var(--bg2), 0 0 0 3.5px var(--text); }
-/* The "follow the theme" swatch. It paints in the theme's accent, which makes it look like just
-   another fixed colour sitting beside the fixed blue — so it carries a hollow centre to say it
-   stands for a rule rather than for the colour it happens to be showing right now. */
-.swatches .swatch.auto { position:relative; }
-.swatches .swatch.auto::after { content:''; position:absolute; inset:3.5px; border-radius:50%;
-                                border:1.5px solid var(--text); opacity:.55; }
-/* The chosen colour, named. The row alone cannot say what "follow the theme" means, and a tooltip
-   is only found by accident.
-   It sits BEFORE the swatches, and the two have opposite flex behaviour: the strip never shrinks,
-   the name shrinks (and ellipsises) to fit. Order alone was not enough — a name long enough to
-   overfill the row pushed the whole `.rt` past the row's right edge, so the swatches still shifted
-   by a few pixels as the text changed length and the colour you were aiming at moved out from under
-   the pointer. */
-.swname { margin-right:10px; color:var(--dim); font-size:.78rem; white-space:nowrap;
-          flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
-.swatches { flex:0 0 auto; }
 
 /* ── Notebook-wide find bar (⌘F, js/search.js) ───────────────────────────────────────────────
    Top-right of the window, above the docked panes (60) and the toast stack (80) but below the
@@ -3894,21 +3778,6 @@ select.ipver:focus { outline:none; border-color:var(--accent); }
 .nbfind-scope:disabled { opacity:.5; cursor:default; }
 .nbfind-x { margin-left:2px; }
 
-/* ── Settings › Specialists ───────────────────────────────────────────────────
-   A role is shown with its verb COUNT as well as the list: nine against a hundred-odd tools is
-   what narrowness means here, and it is not something you should have to measure by eye. */
-.setroleslist { display:flex; flex-direction:column; gap:6px; align-items:flex-end; max-width:420px; }
-.setrole { display:flex; flex-wrap:wrap; gap:5px; align-items:baseline; justify-content:flex-end; }
-.setrole b { color:var(--accent); }
-.setrolep { padding:0 5px; border:1px solid var(--border); border-radius:4px;
-  color:var(--dim); font-size:.72em; }
-.setrolen { color:var(--dim); font-size:.78em; }
-.setrolem { max-width:190px; font-size:.74em; padding:1px 4px; }
-/* The verbs wrap onto their own line and read small — present so the claim is checkable, not
-   because anyone needs to read them every time they open Settings. */
-.setrolev { flex:1 0 100%; text-align:right; line-height:1.7; }
-.setrolev code { padding:1px 4px; background:var(--bg3); border-radius:3px; font-size:.72em; }
-.setrolenone { color:var(--dim); }
 
 /* ── Log viewer ──────────────────────────────────────────────────────────────────────────────
    A reader, not a dialog: it is sized to the window rather than to its content, because the
@@ -4242,7 +4111,7 @@ body.record-plain .srec-plain { display:block; }
   padding:0 6px; border:1px solid var(--border); border-radius:4px; }
 .srec-more { font-size:.78rem; color:var(--dim); }
 
-/* The cell a ✨ turn was scoped to, above what was asked. */
+/* The cell an ask-agent (sparkles) turn was scoped to, above what was asked. */
 .apmsg .apscope { display:block; font-size:.7rem; color:var(--dim); margin-bottom:2px; }
 
 /* The worker popup's figures (workers.js `_wpStatsChips`): a meter row each, against what the worker
@@ -4258,3 +4127,156 @@ body.record-plain .srec-plain { display:block; }
 .wm-bar > span.wm-peak { background:var(--green); opacity:.45; }
 .wm-v { color:var(--text); font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .wm-rest { font-size:.72rem; color:var(--dim); font-variant-numeric:tabular-nums; }
+
+/* ── Toolbar geometry ────────────────────────────────────────────────────────────────────────
+   Every control on the topbar shares one height and one icon box, so the row lines up the same in
+   every browser. Height is set outright instead of falling out of padding × line-height, because
+   the line box of a button depends on the engine's default font metrics (Firefox and Chrome
+   disagree) — a fixed box with flex centring does not. Icons are the SVG sprite in notebook.html. */
+.ic { width:15px; height:15px; flex:0 0 auto; display:inline-block; vertical-align:-2px; fill:none; stroke:currentColor;
+  stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.topbar { --tb-h:30px; }
+.topbar-actions > button, .menuwrap > button { display:inline-flex; align-items:center; justify-content:center;
+  gap:6px; height:var(--tb-h); padding:0 11px; box-sizing:border-box; flex:0 0 auto; line-height:1;
+  font-family:inherit; font-size:.82rem; white-space:nowrap; }
+.menuwrap { display:inline-flex; flex:0 0 auto; }
+.topbar .tbicon { width:var(--tb-h); padding:0; }
+/* Labels dropped to icons (data-actions="icons", fitTopbarActions in core.js): the buttons go square. */
+.topbar[data-actions="icons"] .topbar-actions > button { width:var(--tb-h); padding:0; }
+.topbar .runloc { height:var(--tb-h); box-sizing:border-box; padding:0 6px 0 10px; gap:6px; line-height:1;
+  font-size:.82rem; }
+.topbar .runloc .ic { width:14px; height:14px; }
+.topbar .runloc .runloccaret { display:inline-flex; align-items:center; justify-content:center;
+  width:18px; height:18px; padding:0; }
+.topbar .runloc .runloccaret .ic { width:13px; height:13px; }
+.topbar .scratchrun { height:var(--tb-h); box-sizing:border-box; line-height:1; }
+.topbar .scratchrun .ic { width:14px; height:14px; }
+/* Search bar → command palette. It leads the action group at a fixed width, so fitTopbarActions
+   (core.js) measures it like any other control; when the labels drop to icons it drops to one too. */
+.topbar .tbsearchwrap { flex:0 1 auto; min-width:0; display:flex; }
+.topbar .tbsearch { display:flex; align-items:center; gap:8px; width:240px; max-width:100%; min-width:0;
+  height:var(--tb-h); padding:0 5px 0 10px; box-sizing:border-box; line-height:1; cursor:text;
+  font-family:inherit; font-size:.82rem; color:var(--dim); background:var(--bg); border-color:var(--border); }
+.topbar .tbsearch:hover { color:var(--text); border-color:color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.topbar .tbsearch:focus-visible { outline:2px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset:1px; }
+.topbar .tbsearch-ph { flex:1 1 auto; min-width:0; text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.topbar .tbkbd { display:inline-flex; align-items:center; height:20px; padding:0 6px; box-sizing:border-box;
+  flex:0 0 auto; border:1px solid var(--border); border-radius:5px; line-height:1; color:var(--dim);
+  background:var(--bg3); font-family:var(--mono, ui-monospace, monospace); font-size:.68rem; white-space:nowrap; }
+.topbar[data-actions="icons"] .tbsearch-ph, .topbar[data-search="icon"] .tbsearch-ph,
+.topbar[data-actions="icons"] .tbsearch .tbkbd, .topbar[data-search="icon"] .tbsearch .tbkbd { display:none; }
+.topbar[data-search="icon"] .tbsearch { width:var(--tb-h); padding:0; justify-content:center; }
+.topbar[data-actions="icons"] .tbsearch { width:var(--tb-h); padding:0; justify-content:center; }
+.topbar #workerpills { margin-left:0; }
+.topbar .wpill { height:var(--tb-h); box-sizing:border-box; padding:0 10px; gap:6px; line-height:1; font-size:.82rem; }
+.topbar .wpill .ic { width:14px; height:14px; }
+.topbar .wpill .wtopicon { display:inline-flex; align-items:center; }
+/* Worker health dot (dropdown rows, worker tabs) — drawn, so it sits on the text's centre line. */
+.wpdot { display:inline-block; width:8px; height:8px; border-radius:50%; flex:0 0 auto; vertical-align:middle;
+  margin-right:2px; background:var(--green); }
+.wpdot.warn { background:#c2b158; }
+.wpdot.busy { background:#e8a13f; }
+
+/* ── Cell header geometry ─────────────────────────────────────────────────────────────────────
+   Same idea as the toolbar: every header control is a fixed square holding one 14px icon, so the
+   strip is a row of equal cells that lines up in every browser. */
+.cellhead { --ch-btn:22px; }
+.cellhead .ic { width:14px; height:14px; }
+.cellacts { gap:2px; }
+.cellacts button, .cellhead .run, .cellhead .collapse { display:inline-flex; align-items:center;
+  justify-content:center; width:var(--ch-btn); height:var(--ch-btn); padding:0; box-sizing:border-box;
+  line-height:1; flex:0 0 auto; }
+/* Strip buttons are quiet until hovered — the outline reads as clutter at a dozen per page. */
+.cellacts button { background:none; border-color:transparent; color:var(--dim); }
+.cellacts button:hover { background:var(--bg2); border-color:var(--border); color:var(--accent); }
+.cellacts button.on { color:var(--accent); }
+.cellhead .collapse .ic { width:13px; height:13px; }
+.cellhead .run .ic { width:11px; height:11px; fill:currentColor; }
+.cellhead .drag { display:inline-flex; align-items:center; padding:0; }
+.cellhead .drag .ic { width:14px; height:14px; fill:currentColor; stroke-width:1; }
+
+/* Overflow-menu rows: icon + label on one centre line, icons in a fixed column. */
+.topmenu button, .topmenu a { display:flex; align-items:center; gap:10px; line-height:1.2; }
+.topmenu .ic { width:15px; height:15px; color:var(--dim); }
+.topmenu button:hover .ic, .topmenu a:hover .ic { color:currentColor; }
+.topmenu button.panelon .ic { color:var(--accent); }
+
+/* Cell header badges carry a sprite icon in front of their text; centre the two together. */
+.cellhead .dupwarn, .cellhead .lockbadge, .cellhead .effectbadge, .cellhead .previewbadge,
+.cellhead .cregion { display:inline-flex; align-items:center; gap:4px; }
+.cellhead .dupwarn .ic, .cellhead .effectbadge .ic, .cellhead .previewbadge .ic, .cellhead .cregion .ic { width:12px; height:12px; }
+.cellhead .lockbadge .ic, .cellhead .memobadge .ic { width:13px; height:13px; }
+.cellhead .memobadge { display:inline-flex; align-items:center; }
+.cellhead .editchip .ic { width:11px; height:11px; }
+
+/* ── Panel / dialog icons (sprite icons that replaced emoji glyphs in notebook.html) ──────────
+   Panel titles, header buttons and dialog controls carry an icon in front of (or instead of) their
+   label; centre the two on one line and size the icon to the surrounding text. */
+.wpdot.off { background:var(--dim); }
+.aphead strong, .phead strong, .tracehd strong { display:inline-flex; align-items:center; gap:7px; }
+.aphead > button, .aphead > .hbtn { display:inline-flex; align-items:center; justify-content:center; gap:5px; }
+.aphead > button .ic, .aphead > .hbtn .ic { width:14px; height:14px; }
+.modal .rllocalbtn .ic { margin-right:7px; }
+.rlactions button { display:inline-flex; align-items:center; justify-content:center; gap:6px; }
+.rlactions button .ic, .rlmanage .ic { width:13px; height:13px; }
+.rlmanage a { display:inline-flex; align-items:center; gap:5px; }
+.dm-title .ic { width:17px; height:17px; vertical-align:-3px; margin-right:7px; }
+.ftbtn .ic { width:12px; height:12px; margin-right:4px; }
+body.app .appgear { display:inline-flex; align-items:center; justify-content:center; }
+body.app .appgear .ic { width:17px; height:17px; }
+body.app .appfail .appfailicon { display:inline-flex; align-items:center; }
+body.app .appfail .appfailicon .ic { width:17px; height:17px; }
+.daghelppop kbd .ic { width:12px; height:12px; vertical-align:-2px; }
+#htmlgistrow button, #sitezenodorow button { display:inline-flex; align-items:center; gap:6px; }
+#htmlgistrow button .ic, #sitezenodorow button .ic { width:13px; height:13px; }
+.pubdim .ic, .setrow span > .ic, .msg span > .ic { width:13px; height:13px; }
+
+/* Small icons inside compact status chips (health badge, run pill, region destinations). */
+#healthbadge .ic, .runpill .ic { width:12px; height:12px; }
+.destinfo .ic, .ctlrow .ic { width:13px; height:13px; }
+body.app.workbook #wbscratchlauncher .ic { width:17px; height:17px; }
+/* Binary file preview card (Files panel), DAG card kind icon, animation play/pause. */
+.filepreview .fpcard .fpicon .ic { width:36px; height:36px; stroke-width:1.5; }
+.dagcard-kico .ic { width:14px; height:14px; }
+.anim-play .ic { width:13px; height:13px; }
+
+/* Files panel toolbar: every control 26px tall; the two icon-only buttons are square. */
+.filestreebar .ftbtn { display:inline-flex; align-items:center; justify-content:center; gap:5px; height:26px;
+  padding:0 9px; box-sizing:border-box; line-height:1; border-radius:7px; }
+.filestreebar .ftbtn .ic { width:14px; height:14px; margin-right:0; }
+.filestreebar .ftbtn.fticon { width:26px; padding:0; }
+/* Filter: search icon + borderless input in one rounded field. */
+.filesfilterwrap { flex:1; min-width:0; display:flex; align-items:center; gap:6px; height:26px; padding:0 8px;
+  box-sizing:border-box; background:var(--bg3); border:1px solid var(--border); border-radius:7px; color:var(--dim); cursor:text; }
+.filesfilterwrap:focus-within { border-color:var(--accent); }
+.filesfilterwrap .ic { width:13px; height:13px; }
+.filesfilterwrap .filesfilter { flex:1; min-width:0; height:100%; padding:0; background:none; border:none; }
+
+/* ── Panel header buttons ───────────────────────────────────────────────────────────────────────
+   One look for every button in a panel header (DAG, Contents, Files, Agent, Controls…): 28px tall,
+   quiet until hovered, icon then label; `.hicon` / close / nav buttons are 28px squares. Replaces a
+   mix of filled chips, outlined boxes and bare glyphs. */
+.aphead .hbtn, .phead .hbtn, .pclose, .tocnav { display:inline-flex; align-items:center; justify-content:center;
+  gap:6px; height:28px; min-width:28px; padding:0 9px; box-sizing:border-box; flex:0 0 auto;
+  background:none; border:1px solid transparent; border-radius:7px; color:var(--dim);
+  font:inherit; font-size:.8rem; line-height:1; cursor:pointer; }
+.dagpane .aphead .hbtn { font-size:.8rem; padding:0 9px; }
+.aphead .hbtn.hicon, .pclose, .tocnav { width:28px; padding:0 !important; }
+.aphead .hbtn .ic, .phead .hbtn .ic, .pclose .ic, .tocnav .ic { width:15px; height:15px; }
+.aphead .hbtn:hover, .phead .hbtn:hover, .pclose:hover, .tocnav:hover:not(:disabled) {
+  background:var(--bg3); border-color:var(--border); color:var(--text); }
+.tocnav:disabled { opacity:.3; cursor:default; }
+/* On / active toggles (link mode, heat map, region map, a pressed agent toggle). */
+.aphead .hbtn.on, #daglinkbtn.on, #dagheat.on, #dagregions.on {
+  color:var(--accent); background:color-mix(in srgb, var(--accent) 14%, transparent);
+  border-color:color-mix(in srgb, var(--accent) 40%, transparent); box-shadow:none; }
+.aphead .hbtn.stop { background:var(--red); color:#fff; }
+.daghelp { font-weight:400; }
+/* The DAG header's "N cells · M edges" stays one line and gives way first when the pane is narrow,
+   so the button row never wraps; the buttons keep their place at the right. */
+.dagpane .aphead { gap:4px; flex-wrap:nowrap; }
+.dagpane .aphead strong { margin-right:4px; white-space:nowrap; }
+.dagpane #dagcount { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+/* Worker dock's fill-the-window toggle: an icon, centred like the dock's other controls. */
+.wdock-btn { display:inline-flex; align-items:center; justify-content:center; }
+.wdock-btn .ic { width:14px; height:14px; }

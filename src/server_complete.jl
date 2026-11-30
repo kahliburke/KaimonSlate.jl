@@ -518,7 +518,7 @@ end
 # trip) inlined, so the Sites section paints in the first frame instead of popping in a second later
 # after the async /api/publish/ledger fetch. `null` on a fresh machine → the client falls back to fetch.
 function _index_html()
-    html = read(_INDEX_ASSET, String)
+    html = _with_settings(read(_INDEX_ASSET, String))
     # The ledger enriches the front page; it is not a precondition for serving it. Build AND
     # serialise inside the guard, so a bad entry costs the ledger rather than the page.
     js = try
@@ -544,6 +544,58 @@ end
 # with, the two disagree, and until this the disagreement was invisible from both ends.
 _version_json() = Dict("version" => (try; string(pkgversion(@__MODULE__)); catch; ""; end),
                        "project" => something(pkgdir(@__MODULE__), ""))
+
+# What the front page's version panel shows: this hub as a running thing. What is running (versions,
+# where it was loaded from, whether that copy changed since), how it was started (by Kaimon as an
+# extension, or on its own), and what it is running on. Each probe is guarded on its own, so one
+# that fails costs its line and not the panel.
+function _hub_info_json(h)
+    tryget(f, dflt = "") = try; f(); catch; dflt; end
+    loaded(name) = (for m in values(Base.loaded_modules); nameof(m) === Symbol(name) && return m; end; nothing)
+    pkgver(name) = (m = loaded(name); m === nothing ? "" : tryget(() -> string(pkgversion(m))))
+    dir = something(pkgdir(@__MODULE__), "")
+    git(args...) = tryget(() -> readchomp(pipeline(`git -C $dir $args`; stderr = devnull)))
+    checkout = !isempty(dir) && isdir(joinpath(dir, ".git"))
+    ext = get(ENV, "KAIMON_EXTENSION", "")
+    rv = tryget(revise_status, Dict{String,Any}())
+    started = _HUB_STARTED[]
+    return Dict{String,Any}(
+        "slate" => Dict{String,Any}(
+            "version" => tryget(() -> string(pkgversion(@__MODULE__))),
+            "path" => dir,
+            "checkout" => checkout,
+            "commit" => checkout ? git("rev-parse", "--short", "HEAD") : "",
+            "branch" => checkout ? git("rev-parse", "--abbrev-ref", "HEAD") : "",
+            "modified" => checkout ? count(!isempty, split(git("status", "--porcelain", "--untracked-files=no"), '\n')) : 0,
+            "sourceChanged" => tryget(_hub_src_stale, false),
+            "revise" => get(rv, "active", false),
+            "extensionsBase" => pkgver("SlateExtensionsBase")),
+        "mode" => Dict{String,Any}(
+            "extension" => !isempty(ext),
+            "namespace" => ext,
+            "agent" => tryget(_agent_available, false),
+            "kaimon" => pkgver("Kaimon"),
+            "kaimonGate" => pkgver("KaimonGate")),
+        "hub" => Dict{String,Any}(
+            "url" => _hub_url(h),
+            "bind" => h.host,
+            "port" => h.port,
+            "pid" => getpid(),
+            "started" => started,
+            "uptimeSec" => started == 0 ? 0.0 : round(time() - started; digits = 1),
+            "notebooks" => tryget(() -> length(h.notebooks), 0),
+            "config" => tryget(SlateHome.config_home),
+            "data" => tryget(SlateHome.data_home),
+            "cache" => tryget(SlateHome.cache_home)),
+        "system" => Dict{String,Any}(
+            "julia" => string(VERSION),
+            "threads" => "$(Threads.nthreads(:default)) + $(Threads.nthreads(:interactive)) interactive",
+            "os" => string(Sys.KERNEL, " ", Sys.ARCH),
+            "cpus" => Sys.CPU_THREADS,
+            "memoryGB" => round(Sys.total_memory() / 2^30; digits = 1),
+            "freeGB" => round(Sys.free_memory() / 2^30; digits = 1),
+            "host" => gethostname()))
+end
 
 # ── Project source browser (the Files tab) ────────────────────────────────────────────────────────
 # The notebook develops its OWN package: `project/src` + `project/notebooks`. These helpers back the
@@ -1163,6 +1215,7 @@ function _make_router(h::Hub)
     HTTP.register!(router, "GET", "/assets/ansi.css",
                    _ -> _asset(read(_ANSI_CSS_ASSET, String), "text/css; charset=utf-8"))
     HTTP.register!(router, "GET", "/assets/shared.css", _ -> _asset(read(_SHARED_CSS, String), "text/css; charset=utf-8"))
+    HTTP.register!(router, "GET", "/assets/theme.css", _ -> _asset(read(_THEME_CSS, String), "text/css; charset=utf-8"))
     # Vendored third-party assets (server_vendor.jl). Greedy `**` so nested paths work (KaTeX fonts).
     HTTP.register!(router, "GET", "/assets/vendor/**", req -> begin
         rel = replace(HTTP.URI(req.target).path, r"^/assets/vendor/" => "")
@@ -1287,6 +1340,7 @@ function _make_router(h::Hub)
     end)
     HTTP.register!(router, "GET", "/api/notebooks", _ -> _json(_notebooks_json(h)))
     HTTP.register!(router, "GET", "/api/version", _ -> _json(_version_json()))
+    HTTP.register!(router, "GET", "/api/hub-info", _ -> _json(_hub_info_json(h)))
     # The user's keyboard shortcuts (see server_keymap.jl). Hub-level, not per notebook: a keymap is a
     # property of the person, and a shortcut that changed when you switched tabs would be unusable.
     # GET is served in app mode too — a reader's own bindings should follow them into an app — while
@@ -2191,7 +2245,7 @@ function _make_router(h::Hub)
         # posture + presentation defaults into the shell, so the page knows which UI to build
         # before its first paint (a page that painted the authoring chrome and then tore it down
         # would flash every control app mode exists to hide).
-        _html(_inject_hosted(_inject_kinds(_inject_app(_inject_imports(read(_ASSET, String), _effective_imports(nb)), h, nb;
+        _html(_inject_hosted(_inject_kinds(_inject_app(_inject_imports(_with_settings(read(_ASSET, String)), _effective_imports(nb)), h, nb;
                                                        preview = _app_preview(req.target))), req, nb))
     end)
     # A job cell's scheduler options, read and written as a MAP rather than as header tags: half of
@@ -2407,12 +2461,18 @@ function _make_router(h::Hub)
     # The formatter this notebook uses, and the global default the Settings panel edits.
     HTTP.register!(router, "GET", "/api/{id}/formatter", req -> _withnb(h, req, nb ->
         _json(merge(notebook_formatter(nb), Dict{String,Any}("default" => formatter_default())))))
-    HTTP.register!(router, "POST", "/api/{id}/formatter-default", req -> begin
+    # The global default formatter: a setting of this installation, so reachable without a notebook
+    # too (the front page's Settings), under the bare path as well as the notebook-scoped one.
+    fmt_default_post = req -> begin
         n = String(get(_body(req), "name", ""))
         n in FORMATTERS || return _json(Dict("ok" => false, "message" => "unknown formatter"))
         set_formatter_default!(n)
         _json(Dict{String,Any}("ok" => true, "default" => formatter_default()))
-    end)
+    end
+    HTTP.register!(router, "POST", "/api/{id}/formatter-default", fmt_default_post)
+    HTTP.register!(router, "POST", "/api/formatter-default", fmt_default_post)
+    HTTP.register!(router, "GET", "/api/formatter-default", _ ->
+        _json(Dict{String,Any}("default" => formatter_default())))
     # Set/clear a cell behavior flag (collapsed / hidecode / trace / cache / …) across one or many cells
     # in ONE persist → one history entry. Body {flag, value, cells?}: `cells` (a list of ids) targets
     # just those, omitted ⇒ every applicable cell. An eval-affecting flag (trace/cache/…) restales and
@@ -3679,6 +3739,10 @@ function _make_router(h::Hub)
     # ACP agents (opencode, …) — ids arrive fully prefixed, ready for agent_open.
     HTTP.register!(router, "GET", "/api/{id}/acp-models", req -> _withnb(h, req, _ ->
         _json(Dict("models" => _acp_models()))))
+    # The same three model lists without a notebook, for the front page's Settings.
+    HTTP.register!(router, "GET", "/api/ollama-models", _ -> _json(Dict("models" => _ollama_models())))
+    HTTP.register!(router, "GET", "/api/vmlx-models", _ -> _json(Dict("models" => _vmlx_models())))
+    HTTP.register!(router, "GET", "/api/acp-models", _ -> _json(Dict("models" => _acp_models())))
     # Semantic docs search (docs v2) — for the UI palette; the agent uses slate.search_docs.
     HTTP.register!(router, "GET", "/api/{id}/docsearch", req -> _withnb(h, req, nb -> begin
         q = strip(get(HTTP.queryparams(HTTP.URI(req.target)), "q", ""))

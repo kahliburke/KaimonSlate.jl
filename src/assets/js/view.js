@@ -430,7 +430,7 @@ function controlStrip(c) {
 
 // The notebook's DEFAULT worker location, where UNTAGGED cells run — from the whole-notebook placement
 // (state.runLocation, same field the run-loc pill uses). '' host ⇒ local main kernel. A host that hosts a
-// declared region reads as that region's NAME (so the home shows '🖧 gpu', not the raw host); any other
+// declared region reads as that region's NAME (so the home shows 'gpu', not the raw host); any other
 // host shows itself. Returned as {key, name, local} — `key` normalises so a home region and a matching
 // cell tag count as ONE location.
 function _notebookHome() {
@@ -458,10 +458,11 @@ function _cellRegionSet() {
   for (const c of cs) { const l = _cellRunLoc(c); if (l) s.add(l.key); }
   return s;
 }
-// The region chip for a cell header — a coloured 🖧 <name> for cells on a region/remote host (colour
-// matches the DAG region overlay), a subdued 💻 local for main-kernel cells. Untagged code cells
-// reflect the notebook's default worker (so a remotely-placed notebook reads the home region, not
-// "local"); untagged markdown shows nothing. Clicking opens the 🏷 Run-on picker.
+// The region chip for a cell header — a coloured server icon + <name> for cells on a region/remote
+// host (colour matches the DAG region overlay), a subdued monitor icon + "local" for main-kernel
+// cells. Untagged code cells reflect the notebook's default worker (so a remotely-placed notebook
+// reads the home region, not "local"); untagged markdown shows nothing. Clicking opens the Run-on
+// picker.
 //
 // The chip is hidden only when the notebook runs entirely on the MAIN KERNEL — the one case where it
 // would say the same redundant thing on every cell. A notebook that runs entirely on one region is
@@ -501,14 +502,14 @@ function cellRegionChip(c) {
               : own ? 'Locked, with no stored result to restore. Its own ▶ computes it.'
                     : 'Reads ' + c.blockedHost + ', a locked cell not computed yet. Its ▶ computes it.';
     const loc = _cellRunLoc(c);
-    const place = loc ? `${loc.local ? _localWorkerIcon() : _regIcon(loc.name)} ${_esc(loc.name || _localWorkerName())} ` : '';
+    const place = loc ? `${loc.local ? _localWorkerIcon() : _regIcon(loc.name)}${_esc(loc.name || _localWorkerName())} ` : '';
     const wait = own ? (others ? 'written in the room · ▶ to run here' : '▶ to compute')
       : `waits on <a class="cregjump" title="go to ${_esc(c.blockedHost)}"` +
         ` onmousedown="event.stopPropagation(); window.selectCell && window.selectCell('${_esc(c.blockedHost)}', true)">` +
         `${_esc(c.blockedHost)}</a>`;
     return `<span class="cregion blocked" data-bkey="${_esc(_blockedKey(c))}" data-reg="${_esc((loc && loc.name) || '')}"` +
       ` title="${_esc(tip)}" onmousedown="window.openRegionPanel('${c.id}', event)">` +
-      `${c.blocked === 'locked' ? '🔒' : '■'} ${place}<span class="cregst">${wait}</span></span>`;
+      `${c.blocked === 'locked' ? _ic('lock') : '■'} ${place}<span class="cregst">${wait}</span></span>`;
   }
   if (!blocked && set.size < 2 && set.has('local')) return '';
   const loc = _cellRunLoc(c);
@@ -527,13 +528,13 @@ function cellRegionChip(c) {
       ((c.blocked === 'needs_prepare' || c.blocked === 'preparing')
         ? ` onmousedown="window.openPrepare && window.openPrepare('${_esc(loc.name || '')}', event)">`
         : ` onmousedown="window.openRegionPanel('${c.id}', event)">`) +
-      `${loc.local ? _localWorkerIcon() : _regIcon(loc.name)} ${_esc(loc.name || _localWorkerName())}` +
+      `${loc.local ? _localWorkerIcon() : _regIcon(loc.name)}${_esc(loc.name || _localWorkerName())}` +
       ` <span class="cregst">${_esc(blockedText(c))}${w ? ` <span class="blockwait">${w}</span>` : ''}</span></span>`;
   }
   // `onmousedown`, not `onclick`: clicking a header selects the cell, which re-renders it and
   // replaces this node before mouseup — so the click event is never delivered here and the first
   // click appears to do nothing. Opening on mousedown runs before the node can be taken away.
-  if (loc.local) return `<span class="cregion local" onmousedown="window.openRegionPanel('${c.id}', event)" title="runs on the main kernel (this notebook’s home) — click to change">${_localWorkerIcon()} ${_esc(_localWorkerName())}</span>`;
+  if (loc.local) return `<span class="cregion local" onmousedown="window.openRegionPanel('${c.id}', event)" title="runs on the main kernel (this notebook’s home) — click to change">${_localWorkerIcon()}${_esc(_localWorkerName())}</span>`;
   // A cell's chip says where it runs; whether that place is REACHABLE is the other half of the same
   // fact, and the topbar pill was carrying it alone. A chip that reads the same when the worker is
   // gone as when it is healthy makes you look somewhere else to find out.
@@ -542,11 +543,12 @@ function cellRegionChip(c) {
   return `<span class="cregion${cls.cls}" data-reg="${_esc(loc.name)}"` +
     (cls.cls ? '' : ` style="color:${hue};border-color:${hue}"`) +
     ` onmousedown="window.openRegionPanel('${c.id}', event)"` +
-    ` title="${_esc(cls.title || ('runs on ‘' + loc.name + '’ — click for the region'))}">${_regIcon(loc.name)} ${_esc(loc.name)}` +
+    ` title="${_esc(cls.title || ('runs on ‘' + loc.name + '’ — click for the region'))}">${_regIcon(loc.name)}${_esc(loc.name)}` +
     (cls.word ? ` <span class="cregst">${_esc(cls.word)}</span>` : '') + '</span>';
 }
 
-// 🖥 for a machine used as a region, 🖧 for any other region.
+// A monitor icon for a machine used as a region, a server icon for any other region. SVG markup, so
+// for string-built HTML only — never a title, an <option> label or textContent.
 const _regIcon = reg => window.slateModel.regionIcon(_regDef(reg));
 // How a region's worker is doing, for the chip. Read from the shared model, so the chip, the topbar
 // pill and the worker popup cannot disagree about the same worker.
@@ -600,18 +602,19 @@ window.slateModel.subscribe(() => {
 
 // ── Cell kinds ────────────────────────────────────────────────────────────────────────────────
 // The ONE description of what a cell can be — read by the kind switcher in every cell header, and
-// by the insert menu in the gaps between cells. Two lists would drift, and a kind whose glyph means
-// one thing in the header and another in the add menu is worse than no glyph at all.
+// by the insert menu in the gaps between cells. Two lists would drift, and a kind whose icon means
+// one thing in the header and another in the add menu is worse than no icon at all. `icon` names a
+// sprite icon (see _ic).
 window.CELL_KINDS = [
-  { k: 'code',  glyph: '{·}',   name: 'Code',
+  { k: 'code',  icon: 'code',    name: 'Code',
     desc: 'Julia that runs and produces a value. Reruns when what it reads changes.' },
-  { k: 'md',    glyph: 'M↓',    name: 'Markdown',
+  { k: 'md',    icon: 'pilcrow', name: 'Markdown',
     desc: 'Prose, headings and maths. `{{ … }}` interpolates live values.' },
-  { k: 'web',   glyph: '</>',   name: 'Web',
+  { k: 'web',   icon: 'globe',   name: 'Web',
     desc: 'HTML, CSS and JS panes. The cell owns its output and can call back into Julia.' },
-  { k: 'tool',  glyph: '⌁',     name: 'Tool call',
+  { k: 'tool',  icon: 'wrench',  name: 'Tool call',
     desc: 'A call OUT of the notebook. Never runs on open — it has effects in the world.' },
-  { k: 'job',   glyph: '🛰',    name: 'Job',
+  { k: 'job',   icon: 'cpu',     name: 'Job',
     desc: 'Work that lands over time, in the background or on a cluster: a sweep, a campaign. Resumable, watchable, never blocks.' },
 ];
 window.kindOf = k => window.CELL_KINDS.find(x => x.k === k) || window.CELL_KINDS[0];
@@ -623,15 +626,15 @@ function kindButton(c) {
     return `<span class="kindbtn foreign" title="${_esc((c.header || '').split(/\s+/)[0])}">?</span>`;
   const cur = window.kindOf(c.kind);
   return `<button class="kindbtn" onclick="openKindPicker('${c.id}', event)"
-    title="cell type: ${_esc(cur.name)} — click to change">${_esc(cur.glyph)}</button>`;
+    title="cell type: ${_esc(cur.name)} — click to change">${_ic(cur.icon)}</button>`;
 }
 
-// One row per kind: a large glyph, the name, and what the kind is FOR. The description is the point
-// — five one-character glyphs are indistinguishable, and the difference between a tool call and a
+// One row per kind: a large icon, the name, and what the kind is FOR. The description is the point
+// — five small icons are indistinguishable, and the difference between a tool call and a
 // sweep is a sentence, not a picture.
 window.kindRow = (x, current, dataKind) =>
   `<button class="kindrow${current ? ' on' : ''}"${dataKind ? ` data-kind="${x.k}"` : ''}>
-     <span class="kindrow-glyph">${_esc(x.glyph)}</span>
+     <span class="kindrow-glyph">${_ic(x.icon)}</span>
      <span class="kindrow-text"><span class="kindrow-name">${_esc(x.name)}${current ? ' <em>· current</em>' : ''}</span>
        <span class="kindrow-desc">${_esc(x.desc)}</span></span>
    </button>`;
@@ -725,10 +728,11 @@ function cellClusterChip(c) {
 // and `c.memoWhy` the reason (see cell_json / `_memo_status`): restored/stored come from a run,
 // handle/uncacheable explain why a stage WON'T persist — the signal a pipeline author wants at a
 // glance. Absent (cacheable-but-cheap / not-yet-run / markdown) ⇒ no badge.
-// Single source of truth for the durable-cache glyphs — shared by the cell badge (_memoBadge) and the
-// DAG stats card (dag.js `window._memoGlyph`). Change a glyph here and both surfaces update together.
+// The durable-cache icon (SVG markup, see _ic) — shared by the cell badge (_memoBadge) and the DAG
+// stats card (dag.js `window._memoGlyph`, which inserts it unescaped into the "last" chip).
 function _memoGlyph(state) {
-  return ({ restored: '♻', stored: '⛁', handle: '⚡', uncacheable: '👻' })[state] || '';
+  const icon = ({ restored: 'history', stored: 'database', handle: 'zap', uncacheable: 'ban' })[state];
+  return icon ? _ic(icon) : '';
 }
 function _memoBadge(c) {
   const meta = {
@@ -753,13 +757,13 @@ function _previewBadge(c) {
   const tip = stale
     ? 'stored render — the cell’s source changed since this was saved, so it may be out of date; recomputing…'
     : 'stored render — the last saved figure, shown while this cell recomputes';
-  return `<span class="previewbadge${stale ? ' stale' : ''}" title="${_esc(tip)}">🖼 ${stale ? 'stored · stale' : 'stored'}</span>`;
+  return `<span class="previewbadge${stale ? ' stale' : ''}" title="${_esc(tip)}">${_ic('image')}${stale ? 'stored · stale' : 'stored'}</span>`;
 }
 // `locked` cell tag: frozen against upstream/reload churn, only a manual ▶ moves it — shown next to
 // the memo badge since it's the same "what determines this cell's cached state" question at a glance.
 function _lockBadge(c) {
   if (!c.tags || !c.tags.includes('locked')) return '';
-  return `<span class="lockbadge" title="locked — frozen against upstream changes and reload; only ▶ re-runs it (its memo is kept)">🔒</span>`;
+  return `<span class="lockbadge" title="locked — frozen against upstream changes and reload; only ▶ re-runs it (its memo is kept)">${_ic('lock')}</span>`;
 }
 // Cell-effects badge: this cell DECLARED an effect to Slate via the code→Slate channel (`slate_effect` /
 // a package's registrar). `c.effects` is [{kind,names,stmt}] (see cell_json). e.g. an `:everywhere` op
@@ -783,24 +787,37 @@ function _effectBadge(c) {
     '• ' + (e.kind === 'everywhere' ? 'everywhere' : e.kind) +
     ((e.names && e.names.length) ? ' · ' + e.names.join(', ') : '') +
     (e.stmt ? '\n    ' + e.stmt : '')).join('\n');
-  return `<span class="effectbadge" title="${_esc(tip)}">⚙ ${_esc(label + shown)}</span>`;
+  return `<span class="effectbadge" title="${_esc(tip)}">${_ic('share')}${_esc(label + shown)}</span>`;
 }
+// Icons come from `_ic(name)` (js/icons.js, the shared Lucide sprite).
+// A kind's name and icon for the menus that add or convert cells (cellops.js `addMenu`, `cellMenu`);
+// the icon is the one the kind switcher shows (CELL_KINDS).
+const _KIND_LABEL = { code: 'code', md: 'markdown', web: 'web', tool: 'tool call', job: 'job' };
+const _KIND_ICON = Object.fromEntries(window.CELL_KINDS.map(x => [x.k, x.icon]));
 function cellHeaderInner(c) {
   const isCode = kindInfo(c.kind).evaluates && !hasBinds(c);   // web/tool/job cells run too (▶)
-  // ✎ edit source — on EVERY cell. md/@bind hide their source behind a rendered view, so it reveals the
-  // source overlay; code/web edit inline, so it just focuses the editor (see editCellSource). NOT </> —
-  // that's the "convert to web cell" glyph below, and both show on a @bind cell, so a shared icon would
-  // read as the same action.
-  const editSrc = `<button onclick="editCellSource('${c.id}','${c.kind}')" title="edit source">✎</button>`;
+  // Edit source. md/@bind hide their source behind a rendered view, so it reveals the source overlay
+  // and sits in the strip; code/web edit inline, where it only focuses the editor, so for them it
+  // lives in the ⋯ menu (see editCellSource and cellMenu).
+  const editSrc = `<button onclick="editCellSource('${c.id}','${c.kind}')" title="edit source">${_ic('pencil')}</button>`;
   // On mousedown, as the region chip is: an update to the header between mousedown and mouseup
   // replaces this button, and the click is then never delivered — the cell needed a second click.
   // The click handler is for the keyboard (Enter/Space reports `detail` 0), so a mouse runs it once.
-  const run = isCode ? `<button class="run" data-run="${c.id}" onmousedown="if (event.button === 0) { event.preventDefault(); runCell('${c.id}', true); }" onclick="if (event.detail === 0) runCell('${c.id}', true)" title="run this cell (always re-evaluates; ⇧⏎ runs only if changed)">▶</button>` : '';
+  const run = isCode ? `<button class="run" data-run="${c.id}" onmousedown="if (event.button === 0) { event.preventDefault(); runCell('${c.id}', true); }" onclick="if (event.detail === 0) runCell('${c.id}', true)" title="run this cell (always re-evaluates; ⇧⏎ runs only if changed)">${_ic('play')}</button>` : '';
   const bu = surfaceableNames(c);
   const _present = new Set([].concat(...((c.controls || []).map(col => col.map(s => s.name)))));
   const _someOn = bu.some(n => _present.has(n));
-  const autoctl = bu.length
-    ? `<button class="autoctl${_someOn ? ' on' : ''}" onclick="openControlPicker('${c.id}', event)" title="pick which @bind controls to surface on this cell (${bu.join(', ')})">🎛</button>` : '';
+  const hasTags = !!(c.tags && c.tags.length);
+  // Trace and surfaced controls: on the strip only while they are ON, so an idle header carries no
+  // extra buttons; their off-state controls are in the ⋯ menu. Class names are kept — dragdrop.js
+  // anchors the tag and control pickers to `.tagbtn` / `.autoctl`.
+  const autoctl = _someOn
+    ? `<button class="autoctl on" onclick="openControlPicker('${c.id}', event)" title="pick which @bind controls to surface on this cell (${bu.join(', ')})">${_ic('sliders')}</button>` : '';
+  const traceOn = (isCode && c.trace)
+    ? `<button class="trace on" onclick="toggleTrace('${c.id}')" title="open the trace inspector">${_ic('search')}</button>` : '';
+  // Tags stay on the strip for every editable cell; the button takes the accent once the cell has any.
+  const tagsOn = kindInfo(c.kind).editable
+    ? `<button class="tagbtn${hasTags ? ' on' : ''}" onclick="openTagEditor('${c.id}', event)" title="${hasTags ? 'cell tags: ' + _esc(c.tags.join(', ')) : 'add tags'}">${_ic('tag')}</button>` : '';
   // Extension-contributed toolbar buttons (slateRegisterCellAction). Each visible action becomes a
   // <button> in the action strip; the handler is looked up by id at click time (_slateRunCellAction).
   const cellActions = (window._slateCellActions || [])
@@ -810,20 +827,20 @@ function cellHeaderInner(c) {
   // Two groups: a flexible lead that truncates when the row runs out of room, and a fixed trail (the
   // action buttons plus the run-info) that stays right-pinned at any width.
   return '<span class="cellhdr-lead">' +
-    '<span class="drag" draggable="true" title="drag to reorder">⠿</span>' +
-    `<button class="collapse" onclick="toggleCollapse('${c.id}')" title="collapse / expand">${c.collapsed ? '▸' : '▾'}</button>` + run +
+    `<span class="drag" draggable="true" title="drag to reorder">${_ic('grip')}</span>` +
+    `<button class="collapse" onclick="toggleCollapse('${c.id}')" title="collapse / expand">${_ic(c.collapsed ? 'chevron-right' : 'chevron-down')}</button>` + run +
     `<span class="cid" title="double-click to rename">${c.id}</span>` +
     // Mode marker. Always emitted, shown by CSS only while the cell carries `.editing`, so it costs
     // no plumbing through the header's innerHTML and can never disagree with the ring.
-    '<span class="editchip" title="edit mode — keys go to the editor; Esc returns to command mode">✎ edit</span>' +
+    `<span class="editchip" title="edit mode — keys go to the editor; Esc returns to command mode">${_ic('pencil')}edit</span>` +
     cellRegionChip(c) +
     cellClusterChip(c) +
     _lockBadge(c) +
     _effectBadge(c) +
     (c.dupdefs && c.dupdefs.length
-      ? `<span class="dupwarn" onclick="window.dupInfo(event,'${c.id}')" title="defined in more than one cell — click for details">⚠ ${c.dupdefs.map(_esc).join(', ')}</span>` : '') +
+      ? `<span class="dupwarn" onclick="window.dupInfo(event,'${c.id}')" title="defined in more than one cell — click for details">${_ic('alert')}${c.dupdefs.map(_esc).join(', ')}</span>` : '') +
     (c.backrefs && c.backrefs.length
-      ? `<span class="dupwarn" onclick="window.backrefInfo(event,'${c.id}')" title="used above its definition — click for details">⤵️ ${c.backrefs.map(_esc).join(', ')}</span>` : '') +
+      ? `<span class="dupwarn" onclick="window.backrefInfo(event,'${c.id}')" title="used above its definition — click for details">${_ic('corner-down')}${c.backrefs.map(_esc).join(', ')}</span>` : '') +
     ((() => {   // `needs=` entries that resolve to no EARLIER CODE cell → the manual edge is inert
       if (!c.needs || !c.needs.length) return '';
       const cs = (window.__slateState || {}).cells || [];
@@ -831,39 +848,35 @@ function cellHeaderInner(c) {
       const me = idx(c.id);
       const bad = c.needs.filter(n => { const j = idx(n); return j < 0 || j >= me || !kindInfo(cs[j].kind).dependency_graph; });
       return bad.length
-        ? `<span class="dupwarn" title="needs= names no earlier code cell (deleted, moved below, or markdown) — this manual edge is inert">🔗⚠ ${bad.map(_esc).join(', ')}</span>` : '';
+        ? `<span class="dupwarn" title="needs= names no earlier code cell (deleted, moved below, or markdown) — this manual edge is inert">${_ic('unlink')}${bad.map(_esc).join(', ')}</span>` : '';
     })()) +
     '</span>' +   /* end .cellhdr-lead */
     '<span class="cellhdr-trail">' +
+    // The strip holds what a notebook is edited with all day, in a fixed order so every header reads
+    // the same: [indicators] ask AI · hide code / edit source · step · profile · kind · add below · ⋯ ·
+    // delete. The rest (deps focus, trace, tags, other conversions, moves) is one click away in the ⋯
+    // menu. Move up / down also stay on the reorder rail in the page margin (notebook.js `renderCell`).
     '<span class="cellacts">' +
-      `<button class="askai" onclick="askCell('${c.id}')" title="ask the AI about this cell">✨</button>` +
-      (kindInfo(c.kind).dependency_graph ? `<button onclick="toggleDeps('${c.id}')" title="focus: show only this cell's dependency chain (Esc to exit)">🔗</button>` : '') + autoctl +
-      (isCode ? `<button class="trace${c.trace ? ' on' : ''}" onclick="toggleTrace('${c.id}')" title="${c.trace ? 'open the trace inspector' : 'trace this cell — inspect each value in a popup'}">🔍</button>` : '') +
+      traceOn + autoctl + tagsOn +
+      `<button class="askai" onclick="askCell('${c.id}')" title="ask the AI about this cell">${_ic('sparkles')}</button>` +
+      (isCode
+        ? `<button class="hidecode${c.codeHidden ? ' on' : ''}" onclick="toggleHideCode('${c.id}')" title="${c.codeHidden ? 'show code' : 'hide code — show only the output'}">${_ic(c.codeHidden ? 'eye-off' : 'eye')}</button>`
+        : (kindInfo(c.kind).editable ? editSrc : '')) +
       // Step this cell line by line, on whichever kernel it runs on. Re-clicking the cell that
       // HAS the session ends it, so the button is the whole control for "am I debugging this".
       // Only kinds the table marks debuggable or profilable: a web or tool cell has no Julia top level
       // to walk, and a job's body runs once per unit.
       ((isCode && kindInfo(c.kind).debuggable) ? (() => {
         const on = window.slateDebugActive && window.slateDebugActive(c.id);
-        return `<button class="dbgcell${on ? ' on' : ''}" onclick="window.slateDebugCell && window.slateDebugCell('${c.id}')" title="${on ? 'stop stepping this cell' : 'step this cell line by line'}">🐞</button>`;
+        return `<button class="dbgcell${on ? ' on' : ''}" onclick="window.slateDebugCell && window.slateDebugCell('${c.id}')" title="${on ? 'stop stepping this cell' : 'step this cell line by line'}">${_ic('bug')}</button>`;
       })() : '') +
-      ((isCode && kindInfo(c.kind).profilable) ? `<button class="profcell" onclick="window.slateProfileCell && window.slateProfileCell('${c.id}')" title="profile this cell">🔥</button>` : '') +
-      (isCode ? `<button class="hidecode${c.codeHidden ? ' on' : ''}" onclick="toggleHideCode('${c.id}')" title="${c.codeHidden ? 'show code' : 'hide code — show only the output'}">${c.codeHidden ? '🙈' : '👁'}</button>` : '') +
-      // A sweep's SPEC — where it runs and under what limits — is configuration, not code. It gets
-      // its own control rather than living in the free-form tag box, because walltime and partition
-      // are what you change while a job is queued or after it was killed.
-      (kindInfo(c.kind).editable
-        ? `<button class="tagbtn${(c.tags && c.tags.length) ? ' on' : ''}" onclick="openTagEditor('${c.id}', event)" title="cell tags${(c.tags && c.tags.length) ? ': ' + c.tags.join(', ') : ''}">🏷</button>` + editSrc
-        : '') +
-      // Move up / down are NOT here — they live on the reorder rail out in the page margin beside
-      // the cell (notebook.js `renderCell`), where they cover no content and sit at the end the cell
-      // moves towards rather than among a dozen buttons at the opposite corner.
+      ((isCode && kindInfo(c.kind).profilable) ? `<button class="profcell" onclick="window.slateProfileCell && window.slateProfileCell('${c.id}')" title="profile this cell">${_ic('flame')}</button>` : '') +
       // Kind switch: ONE button naming what this cell IS, opening a picker of what it could be.
-      // It used to emit a glyph button per OTHER kind, which was fine at two kinds and unreadable at
-      // five — four cryptic marks per cell, and no way to tell `⌁` from `🛰` without clicking one.
+      // It used to emit a button per OTHER kind, which was fine at two kinds and unreadable at five.
       kindButton(c) +
+      `<button class="addbelow" onclick="addCell('${c.id}','code')" oncontextmenu="addMenu(event,'${c.id}');return false" title="add a code cell below · right-click for type">${_ic('plus')}</button>` +
       cellActions +
-      `<button class="del" onclick="delCell('${c.id}')" title="delete cell">🗑</button>` +
+      `<button class="cellmore" onclick="cellMenu(event,'${c.id}')" title="more actions">${_ic('ellipsis')}</button>` +
     '</span>' +
     // Run-info cluster: run time (reserved width) · cache verdict (fixed slot) · state badge (fixed
     // width). The action buttons overlay it while the cell is hovered or selected (notebook.css), so
@@ -2047,12 +2060,12 @@ function updateChrome(state) {
       state.hydratingKind !== 'remote' && state.hydratingKind !== 'boot' && state.hydratingKind !== 'run');
   } else if (state.hydrateError) {
     hb.className = 'hydbanner err'; hb.style.display = 'flex';
-    hb.textContent = '⚠ ' + state.hydrateError;   // worker bring-up / env reconstruction failed (message is self-contained)
+    hb.innerHTML = _ic('alert') + '<span>' + _esc(state.hydrateError) + '</span>';   // worker bring-up / env reconstruction failed (message is self-contained)
     document.body.classList.remove('hyd-preview'); window.clearPrepare && window.clearPrepare();
   } else if (state.envProblem) {
     // The worker runs, but the last rebuild of its env failed or left notebook packages out.
     hb.className = 'hydbanner err'; hb.style.display = 'flex';
-    hb.textContent = '⚠ ' + state.envProblem.replace(/\n/g, ' · ');
+    hb.innerHTML = _ic('alert') + '<span>' + _esc(state.envProblem.replace(/\n/g, ' · ')) + '</span>';
     document.body.classList.remove('hyd-preview'); window.clearPrepare && window.clearPrepare();
   } else {
     hb.style.display = 'none'; document.body.classList.remove('hyd-preview'); window.clearPrepare && window.clearPrepare();
@@ -2068,11 +2081,12 @@ function updateChrome(state) {
     ab.title = avail ? 'agent chat'
                      : 'agent chat needs Kaimon — this hub is running standalone. Start Kaimon and open the notebook from its hub.';
   }
-  // Undo/Redo menu items announce the next action ("↶ Undo cut 3 cells") and disable when empty.
+  // Undo/Redo menu items announce the next action ("Undo cut 3 cells") and disable when empty. Only
+  // the label <span> is rewritten, so the item's icon stays.
   const ub = document.getElementById('undobtn');
-  if (ub) { ub.textContent = '↶ Undo' + (state.undoLabel ? ' ' + state.undoLabel : ''); ub.disabled = !state.undoLabel; }
+  if (ub) { ub.lastElementChild.textContent = 'Undo' + (state.undoLabel ? ' ' + state.undoLabel : ''); ub.disabled = !state.undoLabel; }
   const rb = document.getElementById('redobtn');
-  if (rb) { rb.textContent = '↷ Redo' + (state.redoLabel ? ' ' + state.redoLabel : ''); rb.disabled = !state.redoLabel; }
+  if (rb) { rb.lastElementChild.textContent = 'Redo' + (state.redoLabel ? ' ' + state.redoLabel : ''); rb.disabled = !state.redoLabel; }
   _sharedDocNotice(state);
 }
 // A notebook copied on this machine keeps the original's `docid`, so the two share one document:
@@ -2447,7 +2461,7 @@ async function runScripts(root) {
       console.error(e);
       try {
         const b = document.createElement('pre'); b.className = 'web-err';
-        b.textContent = '⚠ ' + ((e && e.message) || e);
+        b.innerHTML = _ic('alert') + ' ' + _esc((e && e.message) || e);
         (parent || root).appendChild(b);
       } catch (_) {}
       continue;

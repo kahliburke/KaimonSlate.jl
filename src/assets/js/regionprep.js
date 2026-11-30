@@ -37,7 +37,7 @@ function open(p) {
   if (!p || !p.region) return;
   openPrepare({
     key: p.region, notebook: nbId(),
-    title: p.batch ? `Prepare ⚙ ${p.host} for sweeps` : `Prepare 🖧 ${p.region}`,
+    title: p.batch ? `Prepare ${p.host} for sweeps` : `Prepare ${p.region}`,
     sub: p.host + (p.scheduler && p.scheduler !== 'none' ? ' · ' + p.scheduler : ''),
     planned: planned(p), reason: p.reason || '', explain: again => explainPrepare(p, again),
     // A region that boots from a sysimage builds it in this prepare, from a list chosen first in its
