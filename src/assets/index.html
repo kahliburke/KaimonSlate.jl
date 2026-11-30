@@ -574,7 +574,7 @@ h1{color:var(--strong);font-size:1.3rem;} .empty{color:var(--dim);}
 <div class="open">
   <div class="pathwrap">
     <input id="pathin" autocomplete="off" spellcheck="false"
-           placeholder="~/path/to/notebook.jl — Tab to complete, ⌘U to upload to remote Slate"/>
+           placeholder="~/path/to/notebook.jl — Tab to complete, ⌘O to upload to remote Slate"/>
     <ul id="comp" class="comp"></ul>
   </div>
   <div class="openctl">
@@ -628,7 +628,7 @@ h1{color:var(--strong);font-size:1.3rem;} .empty{color:var(--dim);}
     <input id="fbpath" spellcheck="false" autocomplete="off"/></div>
   <input id="fbfilter" placeholder="Filter" spellcheck="false" autocomplete="off"/>
   <ul class="fblist" id="fblist"></ul>
-  <div class="row"><button type="button" id="fblocal" style="margin-right:auto" title="Upload a file from the computer this browser runs on (⌘U)">From this computer…</button>
+  <div class="row"><button type="button" id="fblocal" style="margin-right:auto" title="Upload a file from the computer this browser runs on (⌘O)">From this computer…</button>
     <button type="button" id="fbcancel">Cancel</button></div>
 </div></div>
 <div class="modal-bg" id="hubinfobg"><div class="modal hubinfo">
@@ -902,10 +902,10 @@ h1{color:var(--strong);font-size:1.3rem;} .empty{color:var(--dim);}
   document.getElementById('fbup').onclick=fbUp;
   document.getElementById('fblocal').onclick=function(){fbClose();pickFile();};
   document.getElementById('fbcancel').onclick=fbClose;
-  // ⌘U (Ctrl+U off a Mac): upload a file from this computer, the way onto a hub on another machine.
-  // The shortcut opens the browser's picker straight away, from anywhere on the page.
+  // ⌘O (Ctrl+O off a Mac): upload a file from this computer, the way onto a hub on another machine.
+  // Taken over from the browser's own Open File, which on this page would only show the file's text.
   document.addEventListener('keydown',function(e){
-    if(!(e.metaKey||e.ctrlKey)||e.altKey||e.shiftKey||(e.key||'').toLowerCase()!=='u')return;
+    if(!(e.metaKey||e.ctrlKey)||e.altKey||e.shiftKey||(e.key||'').toLowerCase()!=='o')return;
     e.preventDefault(); fbClose(); pickFile();});
   fbBg.addEventListener('mousedown',function(e){if(e.target===fbBg)fbClose();});
   document.addEventListener('keydown',function(e){if(e.key==='Escape'&&fbBg.classList.contains('show'))fbClose();});
