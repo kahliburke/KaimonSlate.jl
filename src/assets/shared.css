@@ -110,7 +110,8 @@
   background:var(--bg2, #141828); color:var(--text, #c8cce0); box-shadow:0 20px 60px rgba(0,0,0,.6);
   font-size:.8rem; overflow:hidden; }
 .sshauth-head { display:flex; align-items:baseline; gap:8px; padding:14px 18px 6px; }
-.sshauth-lock { font-size:1.05rem; }
+.sshauth-lock { display:inline-flex; align-items:center; }
+.sshauth-lock .ic { width:17px; height:17px; }
 /* WHICH factor, loudly. Two prompts that both read "(you@host) …:" and both mask their input are
    too easy to answer with the other one's answer — and a wrong answer burns a one-time code. */
 .sshauth-kind { color:var(--strong, #d4d8e8); font-size:.95rem; font-weight:600; }
@@ -316,3 +317,16 @@ html.scroll-locked { overflow:hidden; scrollbar-gutter:stable; }
 .rpwhy { margin-right:auto; max-width:60ch; align-self:center; font-size:.82rem; line-height:1.45; }
 .anbtn.primary { background:var(--accent, #569cd6); border-color:var(--accent, #569cd6); color:var(--bg, #0d1120); font-weight:600; }
 .anbtn.primary:hover:not(:disabled) { filter:brightness(1.1); color:var(--bg, #0d1120); }
+
+/* ── Icon tones ───────────────────────────────────────────────────────────────────────────────
+   An icon takes the colour of its text, which is right for actions. An icon that reports a state
+   (passed, warning, failed) carries a tone so the state reads before the words do:
+     _ic('circle-check', 'ok')   _ic('alert', 'warn')   _ic('circle-x', 'err')   _ic('info', 'info')
+   `tint` adds a soft disc of the same colour behind the glyph, for a standalone status badge.
+   Shape still has to say it on its own (check / triangle / x), so the state survives no colour. */
+:root .ic.ok   { color:var(--green, #56d364); }
+:root .ic.warn { color:var(--gold, #e3b341); }
+:root .ic.err  { color:var(--red, #e57575); }
+:root .ic.info { color:var(--accent, #569cd6); }
+:root .ic.tint { box-sizing:content-box; padding:3px; border-radius:50%; vertical-align:-5px;
+  background:color-mix(in srgb, currentColor 16%, transparent); }

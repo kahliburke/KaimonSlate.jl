@@ -28,9 +28,10 @@ function _assetURL(path) {
   return '/n/' + NB_ID + '/asset/' + String(path).split(/[\\/]/).map(encodeURIComponent).join('/');
 }
 const _fmtBytes = n => window.slateBytes(n);
+// Sprite icon name (see _ic) for a file kind.
 function _kindIcon(kind) {
-  return kind === 'image' ? '🖼️' : kind === 'audio' ? '🔊' : kind === 'video' ? '🎬'
-       : kind === 'binary' ? '📦' : '📄';
+  return kind === 'image' ? 'image' : kind === 'audio' ? 'volume' : kind === 'video' ? 'film'
+       : kind === 'binary' ? 'package' : 'file';
 }
 const _baseName = p => String(p).split(/[\\/]/).pop();
 const _dirName = p => { const i = String(p).replace(/\\/g, '/').lastIndexOf('/'); return i < 0 ? '' : p.slice(0, i); };
@@ -132,13 +133,15 @@ function _filesRow(r) {
   if (r.dir) {
     const tw = document.createElement('span'); tw.className = 'fttw'; tw.textContent = r.open ? '▾' : '▸';
     el.appendChild(tw);
-    el.appendChild(document.createTextNode('📁 ' + n.name));
+    const fi = document.createElement('span'); fi.className = 'ftico'; fi.innerHTML = _ic(r.open ? 'folder-open' : 'folder');
+    el.appendChild(fi);
+    el.appendChild(document.createTextNode(' ' + n.name));
     el.onclick = () => { _filesToggleDir(n.path); };
     _filesDropTarget(el, n.path);
   } else {
     el.dataset.kind = n.kind || 'text';
     const ico = document.createElement('span'); ico.className = 'ftico';
-    ico.textContent = n.notebook ? '📓' : _kindIcon(n.kind);
+    ico.innerHTML = _ic(n.notebook ? 'notebook' : _kindIcon(n.kind));
     if (n.notebook) ico.title = 'a Slate notebook — double-click to open it';
     el.appendChild(ico);
     el.appendChild(document.createTextNode(' ' + n.name));
@@ -198,7 +201,10 @@ function _filesSyncHiddenBtn() {
   if (!b) return;
   const on = _filesHiddenPref();
   b.classList.toggle('on', on);
-  b.title = on ? 'Hiding dotfiles' : 'Show dotfiles (.gitignore, .github/…)';
+  // `on` = dotfiles are SHOWN: an open eye, and the tooltip names what a click does next.
+  b.title = on ? 'Hide dotfiles' : 'Show dotfiles (.gitignore, .github/…)';
+  b.setAttribute('aria-label', b.title);
+  b.innerHTML = _ic(on ? 'eye' : 'eye-off');
 }
 
 // ── keyboard navigation in the tree ─────────────────────────────────────────
@@ -315,7 +321,7 @@ async function _filesLoadOpenNbs() {
     const el = document.createElement('div');
     const here = n.id === NB_ID;
     el.className = 'ftrow ftnb' + (here ? ' current' : '');
-    const ico = document.createElement('span'); ico.className = 'ftico'; ico.textContent = here ? '▶' : '📓';
+    const ico = document.createElement('span'); ico.className = 'ftico'; ico.innerHTML = here ? '▶' : _ic('notebook');
     el.appendChild(ico);
     el.appendChild(document.createTextNode(' ' + (n.title || n.id)));
     if (n.errors) { const b = document.createElement('span'); b.className = 'ftnberr'; b.textContent = n.errors + ' err'; el.appendChild(b); }
@@ -327,7 +333,7 @@ async function _filesLoadOpenNbs() {
     box.appendChild(el);
   }
   const idx = document.createElement('a');
-  idx.className = 'ftrow ftnbindex'; idx.href = '/'; idx.textContent = '⌂ All notebooks…';
+  idx.className = 'ftrow ftnbindex'; idx.href = '/'; idx.innerHTML = _ic('home') + ' All notebooks…';
   box.appendChild(idx);
 }
 window._filesLoadOpenNbs = _filesLoadOpenNbs;
@@ -570,7 +576,7 @@ function _filesPreview(path, kind) {
   } else {
     // binary / unknown — a guarded card
     const card = document.createElement('div'); card.className = 'fpcard';
-    const ic = document.createElement('div'); ic.className = 'fpicon'; ic.textContent = '📦';
+    const ic = document.createElement('div'); ic.className = 'fpicon'; ic.innerHTML = _ic('package');
     const nm = document.createElement('div'); nm.style.margin = '6px 0'; nm.style.color = 'var(--text)'; nm.textContent = _baseName(path);
     const sz = document.createElement('div'); sz.textContent = 'Binary file — not shown';
     card.appendChild(ic); card.appendChild(nm); card.appendChild(sz);

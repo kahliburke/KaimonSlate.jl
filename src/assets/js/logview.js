@@ -689,7 +689,7 @@
       ord.title = S.order === 'new' ? 'newest first — click for oldest first'
                                     : 'oldest first — click for newest first';
       const pz = q('.logv-pause');
-      pz.textContent = S.paused ? '▶' : '⏸';
+      pz.innerHTML = _ic(S.paused ? 'play' : 'pause');
       pz.title = S.paused ? 'paused — click to follow the file again' : 'stop following the file';
       q('.logv-pause').classList.toggle('on', S.paused);
       q('.logv-icase').classList.toggle('on', S.icase);

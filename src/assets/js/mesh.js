@@ -108,7 +108,7 @@ function MeshConsent() {
         <li>a locked‑down <b>grant</b> on the source authorizing a forward to <b>only</b> its blob port — no shell, no other ports</li>
         <li>a <b>host‑key pin</b> so the bridge never trusts a host on first sight</li>
       </ul>
-      ${unreachable.length ? html`<div class="meshwarn">⚠ currently unreachable over SSH: ${unreachable.join(', ')} — arming will fail until it's back.</div>` : null}
+      ${unreachable.length ? html`<div class="meshwarn"><svg class="ic"><use href="#i-alert"/></svg> currently unreachable over SSH: ${unreachable.join(', ')} — arming will fail until it's back.</div>` : null}
       <p class="meshdim">Decline and transfers still work — they route through the hub relay, just slower. You can
         connect later from the DAG's <b>⇄ peer routing plan</b>.</p>
       ${b ? html`<div class="meshbuild"><span class="meshspin"></span>${buildStatus.value || 'connecting…'}</div>` : null}

@@ -4,7 +4,7 @@ import { html } from 'htm/preact';
 import { signal } from '@preact/signals';
 import { ago } from './workerbar.js';
 
-const STEP_MARK = { ok: '✓', warn: '⚠', fail: '✗' };
+const STEP_MARK = { ok: '✓', warn: html`<svg class="ic"><use href="#i-alert"/></svg>`, fail: '✗' };
 
 // Seconds as m:ss. Time is the hub's (`now`), so a laptop whose clock is off still reads it right.
 function elapsed(since, now) {
@@ -50,7 +50,7 @@ export const hasWarnings = rec => !!(rec && (rec.steps || []).some(s => s.status
 // Every prepare a region or machine has had, newest first, each opening to its steps and activity.
 // Reports are kept by the hub, never rewritten, so a run that failed or was cut off can still be read.
 const hist = signal({});   // key -> { open, list, sel, report }
-const OUTCOME = { ok: '✓ ok', warnings: '⚠ warnings', failed: '✗ failed', interrupted: '⏸ interrupted', running: '… running' };
+const OUTCOME = { ok: '✓ ok', warnings: html`<svg class="ic"><use href="#i-alert"/></svg> warnings`, failed: '✗ failed', interrupted: html`<svg class="ic"><use href="#i-pause"/></svg> interrupted`, running: '… running' };
 const whenOf = id => {   // "20261001T121234" (UTC) → local date and time
   const m = /^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)$/.exec(id || '');
   return m ? new Date(Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6])).toLocaleString() : id;
@@ -105,7 +105,7 @@ export const forgetHistory = key => { const v = { ...hist.value }; delete v[key]
 // table, newest first. `self` is the panel's own name, left out of the "by" column. Open or shut per
 // `key` across re-renders.
 const openEnvs = signal({});
-const ENV_MARK = { ready: '✓', changed: '⚠', fail: '✗' };
+const ENV_MARK = { ready: '✓', changed: html`<svg class="ic"><use href="#i-alert"/></svg>`, fail: '✗' };
 const envState = t => t.status === 'fail' ? 'fail' : t.changed ? 'changed' : 'ready';
 const nodeOf = t => String(t.node_type || '').replace(/^\/|\/$/g, '');
 const cudaOf = t => t.cuda ? (String(t.cuda.functional).startsWith('true') ? 'ok' : 'not functional') : '';

@@ -53,7 +53,7 @@ function Countdown({ n }) {
 
 function Where({ n }) {
   return html`<div class="anwhere">
-    <span class="anreg">🖧 ${n.region}</span>
+    <span class="anreg"><svg class="ic"><use href="#i-server"/></svg> ${n.region}</span>
     ${n.node ? html`<span class="annode">${n.node}</span>` : null}
     ${n.node && n.host && n.node !== n.host ? html`<span class="anvia">via ${n.host}</span>` : null}
     ${+n.walltime_left >= 0 ? html`<span class="anwall">walltime ${human(+n.walltime_left)} left</span>` : null}

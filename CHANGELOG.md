@@ -12,6 +12,29 @@ were written when they went out. They are marked.
 
 ## [Unreleased]
 
+### Changed
+
+- The interface draws its icons as SVG instead of emoji, on the hub page and the notebook page. An
+  emoji comes from the system's colour font, so its size and baseline differed between browsers and
+  platforms and rows of controls did not line up. The icons are Lucide, in one sprite at
+  `src/assets/js/icons.js`.
+- Every control on the notebook toolbar has one height, and the ⌘K hint is a search field that opens
+  the command palette.
+- A cell's header keeps the actions used most — ask the agent, hide code, code ⇄ markdown, tags, add
+  a cell below — and moves the rest, delete included, into a ⋯ menu. Trace and surfaced controls show
+  in the header only while they are on; the tag button takes the accent once a cell has tags.
+- A status icon (passed, warning, failed) is coloured by its state from the theme palette.
+- The docs panel opens as a search field over a list of common lookups and widens to the two-pane
+  view only when there are results. Name suggestions show inside the panel.
+- Panel headers (pipeline, contents, files, agent and the rest) share one button style.
+
+### Fixed
+
+- Name suggestions in the docs panel were cut off by the panel's edge.
+- Clearing the docs search box left the previous results on screen.
+- The Files panel's dotfiles toggle read "Hiding dotfiles" while it was showing them.
+- The pipeline header's cell and edge count wrapped over several lines in a narrow pane.
+
 ## [2.4.0] - 2026-11-25
 
 ### Added
@@ -545,7 +568,6 @@ when it is next saved. Once saved by 2.0, a notebook does not open correctly in 
   which survive the double-quoted style attribute the renderer writes.
 - Precompile output printed while a worker loads a package goes through the worker's own output
   methods, which package loading could not see before.
-
 ## [1.11.1] - 2026-10-08
 
 ### Changed

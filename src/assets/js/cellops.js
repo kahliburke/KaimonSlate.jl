@@ -111,10 +111,13 @@ async function commitAndAddBelow(id) { await commitSource(id);  await addCell(id
 function addMenu(e, cellId, before = false) {
   const m = document.getElementById('addmenu');
   m.innerHTML = '';
+  delete m.dataset.owner;   // not a ⋯ menu — a ⋯ click must open over it, not read as "close mine"
   const where = before ? 'above' : 'below';
-  [['code', '＋ code ' + where], ['md', '＋ markdown ' + where], ['web', '＋ web widget ' + where],
-   ['tool', '⌁ tool call ' + where]].forEach(([k, label]) => {
-    const b = document.createElement('button'); b.textContent = label;
+  [['code', 'Code ' + where], ['md', 'Markdown ' + where], ['web', 'Web widget ' + where],
+   ['tool', 'Tool call ' + where]].forEach(([k, label]) => {
+    const b = document.createElement('button');
+    b.innerHTML = _ic(_KIND_ICON[k]) + '<span></span>';
+    b.lastChild.textContent = label;
     b.onclick = () => { hideAddMenu(); addCell(cellId, k, before); }; m.appendChild(b);
   });
   m.style.left = Math.min(e.clientX, window.innerWidth - 180) + 'px';
@@ -122,7 +125,63 @@ function addMenu(e, cellId, before = false) {
   m.classList.add('show');
 }
 function hideAddMenu() { document.getElementById('addmenu').classList.remove('show'); }
-document.addEventListener('mousedown', e => { if (!e.target.closest('#addmenu') && !e.target.closest('.cellgap-add')) hideAddMenu(); });
+document.addEventListener('mousedown', e => {
+  if (!e.target.closest('#addmenu') && !e.target.closest('.cellgap-add') && !e.target.closest('.cellmore')) hideAddMenu();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') hideAddMenu(); });
+
+// The cell header's ⋯ menu: every per-cell action the strip leaves out (see cellHeaderInner). It
+// shares #addmenu with the add chooser — one popup, one outside-click rule. A second click on the
+// same ⋯ closes it. The control picker opened from here anchors to the ⋯ button, since its own strip
+// button only exists while it is on.
+function cellMenu(e, id) {
+  const m = document.getElementById('addmenu');
+  const btn = e.currentTarget;
+  // The ⋯ button in the cell's header as it is now: a header re-render while the menu is open
+  // replaces the button, and a detached one measures at the page corner.
+  const liveBtn = () => document.querySelector('#cell-' + CSS.escape(id) + ' .cellmore') || btn;
+  if (m.classList.contains('show') && m.dataset.owner === id) { hideAddMenu(); return; }
+  const c = _cellById(id);
+  if (!c) return;
+  const isCode = kindInfo(c.kind).evaluates && !hasBinds(c);   // same rule as the header (cellHeaderInner)
+  // Stand-in for the click event the control picker expects: it reads `currentTarget` for placement
+  // and calls `stopPropagation`.
+  const anchor = { get currentTarget() { return liveBtn(); }, stopPropagation() {} };
+  const items = [
+    ['plus', 'Add code cell above', () => addCell(id, 'code', true)],
+    ['pilcrow', 'Add markdown below', () => addCell(id, 'md')],
+    ['arrow-up', 'Move up', () => moveCell(id, 'up')],
+    ['arrow-down', 'Move down', () => moveCell(id, 'down')],
+    null,
+    kindInfo(c.kind).dependency_graph && ['network', 'Focus dependency chain', () => toggleDeps(id)],
+    isCode && ['search', c.trace ? 'Open trace inspector' : 'Trace values', () => toggleTrace(id)],
+    surfaceableNames(c).length > 0 && ['sliders', 'Surface controls…', () => openControlPicker(id, anchor)],
+    isCode && ['pencil', 'Edit source', () => editCellSource(id, c.kind)],
+    null,
+    // Every other kind a cell can become (CELL_KINDS, view.js); a kind Slate can't edit converts to nothing.
+    ...(kindInfo(c.kind).editable ? window.CELL_KINDS.map(x => x.k) : []).filter(k => k !== c.kind).map(k =>
+      [_KIND_ICON[k], 'Convert to ' + _KIND_LABEL[k], () => toggleType(id, k)]),
+    null,
+    ['trash', 'Delete cell', () => delCell(id), 'danger'],
+  ].filter(x => x === null || Array.isArray(x));   // null = separator; a gated-off item is falsy
+  m.innerHTML = '';
+  items.forEach(it => {
+    if (it === null) { if (m.lastChild && m.lastChild.tagName !== 'HR') m.appendChild(document.createElement('hr')); return; }
+    const [icon, label, run, cls] = it;
+    const b = document.createElement('button');
+    if (cls) b.className = cls;
+    b.innerHTML = _ic(icon) + '<span></span>';
+    b.lastChild.textContent = label;
+    b.onclick = () => { hideAddMenu(); run(); };
+    m.appendChild(b);
+  });
+  m.dataset.owner = id;
+  m.classList.add('show');
+  // Right-aligned under the ⋯ button, flipped above it when there is no room below.
+  const r = btn.getBoundingClientRect(), mw = m.offsetWidth, mh = m.offsetHeight;
+  m.style.left = Math.max(8, Math.min(r.right - mw, window.innerWidth - mw - 8)) + 'px';
+  m.style.top = (r.bottom + 4 + mh > window.innerHeight ? Math.max(8, r.top - 4 - mh) : r.bottom + 4) + 'px';
+}
 document.addEventListener('mousedown', e => { if (!e.target.closest('#ctlpop') && !e.target.closest('.autoctl')) hideControlPicker(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') hideControlPicker(); });
 // A structural edit made FROM an editor changes that cell's source underneath it: a split leaves the
