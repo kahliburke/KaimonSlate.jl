@@ -448,7 +448,7 @@ function Roster() {
         if (st.cpu !== undefined && st.cpu >= 0) tel.push('cpu ' + window.slateModel.coresText(st.cpu));
         if (st.rss) tel.push('rss ' + fmtB(st.rss));
         if (st.memo_bytes > 0) tel.push('memo ' + fmtB(st.memo_bytes));
-        const warm = st.warm || '', wc = warm.indexOf('ready') === 0 ? '#56d364' : warm.indexOf('warming') === 0 ? '#e8a13f' : '#8a90a8';
+        const warm = st.warm || '', wc = warm.indexOf('ready') === 0 ? 'var(--green)' : warm.indexOf('warming') === 0 ? 'var(--warn)' : 'var(--text2)';
         return html`<div class="rppworker" title="worker details + history" onClick=${ev => { if (ev.target.closest && ev.target.closest('.rppwacts')) return; detail.value = { host: h, port: +w.port }; }}>
           <div class="rppw1"><span class="rppwport"><span class="wpdot ${isAlive(w) ? 'ok' : 'off'}"></span> :${w.port}</span>
             ${w.state ? html`<span class=${'rppbadge ' + (workerState(w) === 'attached' ? 'attached' : 'idle')}>${w.state}</span>` : null}

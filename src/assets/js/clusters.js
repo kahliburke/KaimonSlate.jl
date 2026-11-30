@@ -169,7 +169,7 @@ function HostSays() {
   const kinds = (si.kinds || []).filter(k => k !== 'none');
   const note = !kinds.length ? html`<span class="pddim">no scheduler on ${h}</span>`
     : kinds.includes(kKind.value) ? html`<span class="pddim">✓ ${kKind.value} found on ${h}${kinds.length > 1 ? ' (also ' + kinds.filter(k => k !== kKind.value).join(', ') + ')' : ''}</span>`
-    : html`<span class="pddim" style="color:#d9a441"><svg class="ic"><use href="#i-alert"/></svg> ${h} reports ${kinds.join(' and ')}, not ${kKind.value}</span>`;
+    : html`<span class="pddim" style="color:var(--warn)"><svg class="ic"><use href="#i-alert"/></svg> ${h} reports ${kinds.join(' and ')}, not ${kKind.value}</span>`;
   return html`<div class="rpprow"><label></label>${note}</div>`;
 }
 

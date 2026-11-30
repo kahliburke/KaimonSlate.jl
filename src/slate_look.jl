@@ -1,6 +1,6 @@
 # ── The shared "Slate look" — one palette for ECharts (client) and Makie (server) ─────────────
 # Charts should read as ONE system whether they're an interactive ECharts figure or a rendered
-# Makie plot. The canonical brand palette lives in the CSS custom properties (notebook.css `:root`,
+# Makie plot. The canonical brand palette lives in the CSS custom properties (theme.css `:root`,
 # the "Midnight" default) — the ECharts side is registered client-side straight from those vars
 # (see `_slateEchartsTheme` in core.js), so charts follow whatever Slate theme is active. Makie
 # runs SERVER-side and can't read CSS, so it mirrors the SAME default-dark hexes here in Julia;
@@ -12,7 +12,7 @@
 # to be present when the user actually calls them.
 
 # Every Slate UI theme's palette — MIRRORS the `:root` + `html[data-slate-theme="…"]` blocks in
-# notebook.css (kept in sync by the golden test). Makie runs SERVER-side and can't read the CSS, so
+# theme.css (kept in sync by the golden test). Makie runs SERVER-side and can't read the CSS, so
 # this is the server-side mirror: `slate_theme(theme=…)` / `use_slate_theme!(theme=…)` selects one so a
 # rendered plot matches the ACTIVE UI theme (or an explicitly named one), not just the dark default.
 const SLATE_PALETTES = Dict{String,NamedTuple}(
@@ -31,7 +31,7 @@ const SLATE_PALETTES = Dict{String,NamedTuple}(
     "solarized-light" => (bg="#fdf6e3", bg2="#eee8d5", bg3="#e4ddc8", border="#d3cbb0", text="#586e75", dim="#93a1a1",
                           accent="#268bd2", green="#859900", red="#dc322f", gold="#b58900", orange="#cb4b16", purple="#6c71c4", teal="#2aa198"),
 )
-# The default ("Midnight") palette — back-compat alias; the golden test pins this to notebook.css `:root`.
+# The default ("Midnight") palette — back-compat alias; the golden test pins this to theme.css `:root`.
 const SLATE_PALETTE = SLATE_PALETTES["midnight"]
 
 # Resolve a theme NAME to its palette; "" (or an unknown name) → the Midnight default. Pass the active

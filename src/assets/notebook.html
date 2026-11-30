@@ -20,7 +20,7 @@
      who HAS a preference keeps it, because an existing key is never overwritten. -->
 <script>try{var _a=window.__SLATE_APP__;if(_a&&_a.defaults){for(var _k in _a.defaults){if(localStorage.getItem(_k)===null)localStorage.setItem(_k,_a.defaults[_k]);}}}catch(e){}</script>
 <!-- Apply the saved Slate UI theme BEFORE any CSS paints, so there's no dark→light flash. The
-     palette lives in notebook.css under html[data-slate-theme="…"]; "midnight" is the bare default.
+     palette lives in theme.css under html[data-slate-theme="…"]; "midnight" is the bare default.
      `?slatetheme=<name>` overrides it for this page only: the hub's headless captures
      (server_deckshot.jl) run in a fresh browser profile with no saved theme. -->
 <script>try{var _t=new URLSearchParams(location.search).get('slatetheme')||localStorage.getItem('slateTheme');if(_t&&_t!=='midnight')document.documentElement.dataset.slateTheme=_t;}catch(e){}</script>
@@ -52,6 +52,7 @@
 <link rel="stylesheet" href="/assets/vendor/katex/katex.min.css"/>
 <script defer src="/assets/vendor/katex/katex.min.js"></script>
 <script defer src="/assets/vendor/katex/contrib/auto-render.min.js"></script>
+<link rel="stylesheet" href="/assets/theme.css"/>
 <link rel="stylesheet" href="/assets/notebook.css"/>
 </head>
 <body>
@@ -830,6 +831,7 @@
 <script src="/assets/js/dialogs.js"></script>
 <script src="/assets/js/keyboard.js"></script>
 <script src="/assets/js/search.js"></script>   <!-- ⌘F: one find bar across every cell -->
+<script src="/assets/js/theme.js"></script>
 <script src="/assets/js/settings.js"></script>
 <script src="/assets/js/imgzoom.js"></script>   <!-- zoom/pan + full-window view for image outputs -->
 <script src="/assets/js/copymath.js"></script>  <!-- copying typeset math gives its LaTeX -->

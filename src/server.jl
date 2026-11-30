@@ -55,6 +55,8 @@ const _CSS_ASSET = joinpath(@__DIR__, "assets", "notebook.css")   # extracted fr
 const _ANSI_CSS_ASSET = joinpath(@__DIR__, "assets", "ansi.css")
 # What both pages need. They carry different stylesheets, so anything shared lives here.
 const _SHARED_CSS = joinpath(@__DIR__, "assets", "shared.css")
+# The theme palettes, the CSS variables both pages colour with.
+const _THEME_CSS = joinpath(@__DIR__, "assets", "theme.css")
 const _JS_DIR = joinpath(@__DIR__, "assets", "js")                # notebook UI, split into modules
 
 # One live SSE connection: what is waiting for it, and since when. `waiting` is when its writer last

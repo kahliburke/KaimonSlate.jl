@@ -1158,6 +1158,7 @@ function _make_router(h::Hub)
     HTTP.register!(router, "GET", "/assets/ansi.css",
                    _ -> _asset(read(_ANSI_CSS_ASSET, String), "text/css; charset=utf-8"))
     HTTP.register!(router, "GET", "/assets/shared.css", _ -> _asset(read(_SHARED_CSS, String), "text/css; charset=utf-8"))
+    HTTP.register!(router, "GET", "/assets/theme.css", _ -> _asset(read(_THEME_CSS, String), "text/css; charset=utf-8"))
     # Vendored third-party assets (server_vendor.jl). Greedy `**` so nested paths work (KaTeX fonts).
     HTTP.register!(router, "GET", "/assets/vendor/**", req -> begin
         rel = replace(HTTP.URI(req.target).path, r"^/assets/vendor/" => "")

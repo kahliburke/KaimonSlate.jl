@@ -169,7 +169,7 @@ const TABS = [
 
 function HostsTab() {
   return html`<div>
-    <div class="msg"><strong>Remote hosts</strong><span style="display:block;margin-top:3px;font-size:.78rem;color:#7a82a4;font-weight:400">Machines to run notebooks on. Any SSH host you can reach; password and 2FA are asked for once.</span></div>
+    <div class="msg"><strong>Remote hosts</strong><span style="display:block;margin-top:3px;font-size:.78rem;color:var(--dim);font-weight:400">Machines to run notebooks on. Any SSH host you can reach; password and 2FA are asked for once.</span></div>
     <div class="imrow"><label>Host</label><input id="rthost" spellcheck="false" autocomplete="off" placeholder="ssh_host (or user@host)"
       value=${host.value} onInput=${e => host.value = e.target.value} onKeyDown=${e => { if (e.key === 'Enter') { e.preventDefault(); runTest(); } }}/></div>
     <div class="imrow"><label>Transport</label>
@@ -189,7 +189,7 @@ function HostsTab() {
 function TransferTab() {
   const x = xfer.value || {};
   return html`<div>
-    <div class="msg"><strong>Data transfer</strong><span style="display:block;margin-top:3px;font-size:.78rem;color:#7a82a4;font-weight:400">How values move between this machine and a worker. Applies to every notebook.</span></div>
+    <div class="msg"><strong>Data transfer</strong><span style="display:block;margin-top:3px;font-size:.78rem;color:var(--dim);font-weight:400">How values move between this machine and a worker. Applies to every notebook.</span></div>
     <div class="imrow"><label title="MB sent per round-trip when cached results move to a remote worker. Transfers ride their own channel, so this never delays cell results — it sets the round-trip granularity: smaller chunks bound per-chunk timeouts and let an abort land sooner on a slow uplink; bigger ones move data faster on a good link. Blank = default.">Transfer chunk size</label>
       <span class="rttr"><input id="rtxchunk" class="rtportin" type="number" min="0.1" step="0.5" placeholder=${x.effective_chunk_mb} value=${x.chunk_mb > 0 ? x.chunk_mb : ''} onChange=${commitXfer}/> <span class="pddim">MB / round-trip</span></span></div>
     <div class="imrow"><label title="When a notebook attaches to a remote worker, cached results are carried over only when moving them beats recomputing them — and never if one entry would take longer than this to transfer (the cell just recomputes remotely). The sync_memo tool always pushes everything. Blank = default.">Carry time budget</label>

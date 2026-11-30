@@ -209,7 +209,7 @@ function WorkerRow({ w, host, bound }) {
   // The bar is the worker's CPU against what it may use, as in its panel and telemetry view.
   const frac = cpu == null ? null : window.slateModel.reading(st).cpuFrac;
   const cpuPct = !(frac > 0) ? 0 : Math.max(5, Math.min(100, frac * 100));
-  const barCol = frac >= 0.85 ? '#e5636e' : frac >= 0.5 ? '#e8a13f' : '#3fb96e';
+  const barCol = frac >= 0.85 ? 'var(--red)' : frac >= 0.5 ? 'var(--warn)' : 'var(--green)';
   return html`<div class="actrow" title="worker details + history" style="cursor:pointer"
       onClick=${() => { detail.value = { host, port: +w.port }; }}>
     <span class="actlabel"><span class="actwho"><span class="wpdot ${alive ? 'ok' : 'off'}"></span> :${w.port}</span>
