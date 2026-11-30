@@ -413,7 +413,7 @@ const humBytes = b => b == null ? '—' : window.slateBytes(b);
         ? `<div class="swst-path" title="${esc(s.host + ':' + s.store_path)}">${esc(s.host + ':' + s.store_path)}</div>` +
           `<div class="swst-path swst-dim" title="${esc(s.root || '')}">mirror ${esc(s.root || '')}</div>`
         : `<div class="swst-path" title="${esc(s.root || '')}">${esc(s.root || '')}</div>`) +
-      (s.err ? `<div class="swst-none">${_ic('alert')} ${esc(s.err)}</div>` : '') +
+      (s.err ? `<div class="swst-none">${_ic('alert', 'err')} ${esc(s.err)}</div>` : '') +
       (sw.length ? sweepTable(sw, name) : '<div class="swst-none">no sweeps in this store</div>') +
       (SWNOTE && Date.now() - SWNOTE.at < SWNOTE_MS
         ? `<div class="swst-note${SWNOTE.bad ? ' bad' : ''}">${esc(SWNOTE.msg)}</div>` : '');

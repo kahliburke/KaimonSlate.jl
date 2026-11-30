@@ -431,7 +431,7 @@ function renderAgentMsgs() {
   if (agentWorking) {
     const s = Math.max(0, Math.floor((Date.now() - agentT0) / 1000));
     const w = _nodeFromHtml(`<div class="apworking"><span class="dots"><i></i><i></i><i></i></span>working… ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}` +
-      `<button class="apstop" style="margin-left:10px;cursor:pointer" onclick="agentStop()">${_stopArmed ? _ic('ban') + ' Force stop' : _ic('square') + ' Stop'}</button></div>`);
+      `<button class="apstop" style="margin-left:10px;cursor:pointer" onclick="agentStop()">${_stopArmed ? _ic('ban', 'err') + ' Force stop' : _ic('square') + ' Stop'}</button></div>`);
     el.appendChild(w);
   }
   // Typeset LaTeX only in the message nodes we just (re)built — completed ones keep their rendered math.

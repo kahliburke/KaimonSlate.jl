@@ -63,7 +63,7 @@
     const head = el.querySelector('.sshauth-head');
     const body = el.querySelector('.sshauth-body');
     const foot = el.querySelector('.sshauth-foot');
-    if (head) head.querySelector('.sshauth-lock').innerHTML = _ic(r.ok ? 'circle-check' : 'ban');
+    if (head) head.querySelector('.sshauth-lock').innerHTML = r.ok ? _ic('circle-check', 'ok') : _ic('ban', 'err');
     if (head) head.querySelector('.sshauth-kind').textContent = r.ok ? 'Signed in' : 'Not signed in';
     if (body) body.innerHTML = r.ok
       ? '<div class="sshauth-good">Logged in to ' + esc(r.host) + '.</div>'

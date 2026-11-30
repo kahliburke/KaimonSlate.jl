@@ -317,3 +317,16 @@ html.scroll-locked { overflow:hidden; scrollbar-gutter:stable; }
 .rpwhy { margin-right:auto; max-width:60ch; align-self:center; font-size:.82rem; line-height:1.45; }
 .anbtn.primary { background:var(--accent, #569cd6); border-color:var(--accent, #569cd6); color:var(--bg, #0d1120); font-weight:600; }
 .anbtn.primary:hover:not(:disabled) { filter:brightness(1.1); color:var(--bg, #0d1120); }
+
+/* ── Icon tones ───────────────────────────────────────────────────────────────────────────────
+   An icon takes the colour of its text, which is right for actions. An icon that reports a state
+   (passed, warning, failed) carries a tone so the state reads before the words do:
+     _ic('circle-check', 'ok')   _ic('alert', 'warn')   _ic('circle-x', 'err')   _ic('info', 'info')
+   `tint` adds a soft disc of the same colour behind the glyph, for a standalone status badge.
+   Shape still has to say it on its own (check / triangle / x), so the state survives no colour. */
+:root .ic.ok   { color:var(--green, #56d364); }
+:root .ic.warn { color:var(--gold, #e3b341); }
+:root .ic.err  { color:var(--red, #e57575); }
+:root .ic.info { color:var(--accent, #569cd6); }
+:root .ic.tint { box-sizing:content-box; padding:3px; border-radius:50%; vertical-align:-5px;
+  background:color-mix(in srgb, currentColor 16%, transparent); }

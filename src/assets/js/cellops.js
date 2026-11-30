@@ -153,7 +153,6 @@ function cellMenu(e, id) {
     c.kind === 'code' && ['network', 'Focus dependency chain', () => toggleDeps(id)],
     isCode && ['search', c.trace ? 'Open trace inspector' : 'Trace values', () => toggleTrace(id)],
     surfaceableNames(c).length > 0 && ['sliders', 'Surface controls…', () => openControlPicker(id, anchor)],
-    ['tag', (c.tags && c.tags.length) ? 'Tags (' + c.tags.length + ')…' : 'Tags…', () => openTagEditor(id, anchor)],
     isCode && ['pencil', 'Edit source', () => editCellSource(id, c.kind)],
     null,
     // Every other kind a cell can become (CELL_KINDS, view.js); a kind Slate can't edit converts to nothing.

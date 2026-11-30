@@ -206,7 +206,7 @@ function rlTest() {
     es.close(); _rlES = null;
     const note = document.getElementById('rlnote'); if (note) note.remove();
     const v = document.createElement('div'); v.className = 'rlverdict ' + (d.ok ? 'ok' : 'fail');
-    v.innerHTML = d.ok ? _ic('circle-check') + ' All checks passed — host is primed and ready.' : _ic('circle-x') + ' Some checks failed — see above.';
+    v.innerHTML = d.ok ? _ic('circle-check', 'ok tint') + ' All checks passed — host is primed and ready.' : _ic('circle-x', 'err tint') + ' Some checks failed — see above.';
     steps.parentNode.insertBefore(v, steps);
   });
   es.addEventListener('failed', e => { es.close(); _rlES = null;

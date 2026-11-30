@@ -799,15 +799,16 @@ function cellHeaderInner(c) {
   const _present = new Set([].concat(...((c.controls || []).map(col => col.map(s => s.name)))));
   const _someOn = bu.some(n => _present.has(n));
   const hasTags = !!(c.tags && c.tags.length);
-  // State indicators: on the strip only while they are ON, so an idle header carries no extra buttons;
-  // their off-state controls are in the ⋯ menu. Class names are kept — dragdrop.js anchors the tag
-  // and control pickers to `.tagbtn` / `.autoctl`.
+  // Trace and surfaced controls: on the strip only while they are ON, so an idle header carries no
+  // extra buttons; their off-state controls are in the ⋯ menu. Class names are kept — dragdrop.js
+  // anchors the tag and control pickers to `.tagbtn` / `.autoctl`.
   const autoctl = _someOn
     ? `<button class="autoctl on" onclick="openControlPicker('${c.id}', event)" title="pick which @bind controls to surface on this cell (${bu.join(', ')})">${_ic('sliders')}</button>` : '';
   const traceOn = (isCode && c.trace)
     ? `<button class="trace on" onclick="toggleTrace('${c.id}')" title="open the trace inspector">${_ic('search')}</button>` : '';
-  const tagsOn = (hasTags && kindInfo(c.kind).editable)
-    ? `<button class="tagbtn on" onclick="openTagEditor('${c.id}', event)" title="cell tags: ${_esc(c.tags.join(', '))}">${_ic('tag')}</button>` : '';
+  // Tags stay on the strip for every editable cell; the button takes the accent once the cell has any.
+  const tagsOn = kindInfo(c.kind).editable
+    ? `<button class="tagbtn${hasTags ? ' on' : ''}" onclick="openTagEditor('${c.id}', event)" title="${hasTags ? 'cell tags: ' + _esc(c.tags.join(', ')) : 'add tags'}">${_ic('tag')}</button>` : '';
   // Extension-contributed toolbar buttons (slateRegisterCellAction). Each visible action becomes a
   // <button> in the action strip; the handler is looked up by id at click time (_slateRunCellAction).
   const cellActions = (window._slateCellActions || [])
