@@ -359,6 +359,19 @@ h1{color:var(--strong);font-size:1.3rem;} .empty{color:var(--dim);}
 .hero .logo{width:50px;height:50px;flex:0 0 auto;filter:drop-shadow(0 2px 10px color-mix(in srgb, var(--accent) 25%, transparent));}
 .hero h1{font-size:1.6rem;margin:0;line-height:1.1;font-weight:700;letter-spacing:-.01em;
   background:linear-gradient(90deg,var(--info) 10%,var(--purple) 55%,var(--green) 100%);-webkit-background-clip:text;background-clip:text;color:transparent;}
+/* File browser (Open with no openable path): the hub's disk, starting in the typed folder. */
+.fbmodal{max-width:640px;}
+.fbhead{display:flex;gap:8px;align-items:center;margin-bottom:8px;}
+.fbhead button{padding:6px 8px;display:inline-flex;}
+.fbmodal input{width:100%;box-sizing:border-box;background:var(--bg3);color:var(--text);border:1px solid var(--border);
+  border-radius:6px;padding:6px 10px;font-size:.84rem;}
+.fbhead input{font-family:Menlo,monospace;font-size:.8rem;}
+.fbmodal input:focus{outline:none;border-color:var(--accent);}
+.fblist{list-style:none;margin:8px 0 14px;padding:4px;height:min(50vh,420px);overflow-y:auto;border:1px solid var(--border);border-radius:8px;background:var(--bg);}
+.fblist li{display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:6px;font-size:.84rem;cursor:pointer;color:var(--text);}
+.fblist li:hover{background:var(--bg3);}
+.fblist li.dir .ic{color:var(--accent);} .fblist li.file .ic{color:var(--green);}
+.fblist li.other{color:var(--dim);cursor:default;} .fblist li.other:hover{background:none;}
 /* About this hub (the version button): one key/value grid per group. */
 .hubinfo{max-width:620px;}
 .hubinfo .hisec{color:var(--dim);font-size:.7rem;font-weight:600;text-transform:uppercase;letter-spacing:.08em;
@@ -610,6 +623,14 @@ h1{color:var(--strong);font-size:1.3rem;} .empty{color:var(--dim);}
   <div class="nnhint" id="nnhint"></div>
   <div class="row"><button id="nncancel">Cancel</button><button id="nncreate" class="primary">Create &amp; open</button></div>
 </div></div>
+<div class="modal-bg" id="fbbg"><div class="modal fbmodal">
+  <div class="fbhead"><button type="button" id="fbup" title="Up a folder" aria-label="Up a folder"><svg class="ic"><use href="#i-arrow-up"/></svg></button>
+    <input id="fbpath" spellcheck="false" autocomplete="off"/></div>
+  <input id="fbfilter" placeholder="Filter" spellcheck="false" autocomplete="off"/>
+  <ul class="fblist" id="fblist"></ul>
+  <div class="row"><button type="button" id="fblocal" style="margin-right:auto" title="Upload a file from the computer this browser runs on">From this computer…</button>
+    <button type="button" id="fbcancel">Cancel</button></div>
+</div></div>
 <div class="modal-bg" id="hubinfobg"><div class="modal hubinfo">
   <div class="msg"><strong id="hititle">Kaimon Slate</strong></div>
   <div class="hibody" id="hibody"></div>
@@ -813,11 +834,11 @@ h1{color:var(--strong);font-size:1.3rem;} .empty{color:var(--dim);}
             active:function(){var i=sel>=0?sel:(items.length?0:-1);return i>=0?items[i]:null;},
             clear:function(){items=[];sel=-1;moreTrunc=false;render();}};
   }
-  // Open: the typed path when it is a file Slate can open, else the file picker. A Slate notebook,
-  // a standalone bundle, a runnable HTML export and a plain Julia script are each recognised by the
-  // server (`_dispatchOpen`), whether the file is on the hub's disk or picked from this computer.
-  // Enter in the field does the same, except that it steps INTO a directory, which is how the
-  // completion list is walked; the Open button on a directory picks a file instead.
+  // Open: the typed path when it is a file Slate can open, else the file browser, starting in the
+  // typed folder. A Slate notebook, a standalone bundle, a runnable HTML export and a plain Julia
+  // script are each recognised by the server (`_dispatchOpen`), wherever the file came from. Enter in
+  // the field does the same, except that it steps INTO a directory, which is how the completion list
+  // is walked; the Open button on a directory browses it instead.
   function pickFile(){document.getElementById('pickin').click();}
   async function submit(viaButton){
     var pick=openComp.active();
@@ -825,15 +846,64 @@ h1{color:var(--strong);font-size:1.3rem;} .empty{color:var(--dim);}
       if(isdir(pick)){openComp.refresh();return;}   // commit dir + show subpaths, don't open
       openMaybeStandalone(pick);return;}            // file suggestion → open (or offer import)
     var p=inp.value.trim();
-    if(!p){pickFile();return;}                      // nothing typed: pick a file (synchronously, while the click still counts)
+    if(!p){openBrowser('');return;}
     var info=await fetch('/api/path-info?q='+encodeURIComponent(p)).then(function(r){return r.json();}).catch(function(){return null;});
     if(info&&info.isdir&&!viaButton){if(!isdir(p))inp.value=p+window.PLATFORM.sep;openComp.refresh();return;}
     var kind=info&&info.isfile&&info.kind;
     if(kind==='notebook'||kind==='bundle'||kind==='plain'||kind==='html-bundle'||kind==='html-static'){_dispatchOpen(p,info);return;}
     if(info&&info.isfile) toast('“'+baseName(p)+'” isn’t a Slate notebook');
     else if(info&&!info.isdir) toast('No file at “'+p+'”');
-    pickFile();
+    openBrowser(info&&info.isdir?(isdir(p)?p:p+window.PLATFORM.sep):window.PLATFORM.dirOf(p));
   }
+  // ── File browser ─────────
+  // Over the HUB's disk, which is where a notebook opens from: the browser's own picker can neither
+  // start in a given folder nor say where the chosen file is, only hand over its bytes. That picker
+  // stays as "From this computer…", for a file that isn't on the hub's machine. Listing is the open
+  // box's completion (`/api/path-complete`): folders first, then .jl, dotfiles hidden.
+  var fbBg=document.getElementById('fbbg'), fbList=document.getElementById('fblist'),
+      fbPath=document.getElementById('fbpath'), fbFilter=document.getElementById('fbfilter'), fbDir='', fbItems=[];
+  var _FB_OPENABLE=/\.(jl|html?)$/i;
+  function fbShow(){
+    var q=fbFilter.value.trim().toLowerCase();
+    var rows=fbItems.filter(function(x){return !q||baseName(x).toLowerCase().indexOf(q)>=0;});
+    fbList.innerHTML=rows.length?rows.map(function(x){var d=isdir(x),ok=d||_FB_OPENABLE.test(x);
+      return '<li class="'+(d?'dir':ok?'file':'other')+'" data-p="'+esc(x)+'">'+
+        _ic(d?'folder':(ok?'file-code':'file'))+'<span>'+esc(baseName(x))+'</span></li>';}).join('')
+      :'<li class="other"><span>'+(q?'Nothing matches':'Empty folder')+'</span></li>';}
+  function fbGo(dir){
+    fbDir=dir; fbPath.value=dir; fbFilter.value='';
+    fetch('/api/path-complete?q='+encodeURIComponent(dir)).then(function(r){return r.json();})
+      .then(function(d){fbItems=(d&&d.completions)||[];fbShow();})
+      .catch(function(){fbItems=[];fbShow();});}
+  function fbUp(){var d=fbDir.replace(/[\/\\]+$/,''); var up=window.PLATFORM.dirOf(d); if(up&&up!==fbDir) fbGo(up);}
+  function fbClose(){fbBg.classList.remove('show');}
+  async function openBrowser(start){
+    var dir=start;
+    if(!dir){try{dir=localStorage.getItem('slateLastDir')||'';}catch(e){}}
+    if(!dir) dir='~'+window.PLATFORM.sep;
+    // A typed folder that doesn't exist starts at its nearest existing parent.
+    for(var i=0;i<8;i++){
+      var info=await fetch('/api/path-info?q='+encodeURIComponent(dir)).then(function(r){return r.json();}).catch(function(){return null;});
+      if(!info||info.isdir) break;
+      var up=window.PLATFORM.dirOf(dir.replace(/[\/\\]+$/,'')); if(!up||up===dir) break; dir=up;
+    }
+    fbBg.classList.add('show'); fbGo(dir); setTimeout(function(){fbFilter.focus();},0);
+  }
+  fbList.addEventListener('click',function(e){var li=e.target.closest('li[data-p]'); if(!li)return;
+    var p=li.dataset.p;
+    if(isdir(p)){fbGo(p);return;}
+    if(li.classList.contains('other'))return;
+    fbClose(); inp.value=p; openMaybeStandalone(p);});
+  fbPath.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();
+    var v=fbPath.value.trim(); fbGo(v&&!isdir(v)?v+window.PLATFORM.sep:v);}});
+  fbFilter.addEventListener('input',fbShow);
+  fbFilter.addEventListener('keydown',function(e){if(e.key!=='Enter')return; e.preventDefault();
+    var first=fbList.querySelector('li.dir,li.file'); if(first) first.click();});
+  document.getElementById('fbup').onclick=fbUp;
+  document.getElementById('fblocal').onclick=function(){fbClose();pickFile();};
+  document.getElementById('fbcancel').onclick=fbClose;
+  fbBg.addEventListener('mousedown',function(e){if(e.target===fbBg)fbClose();});
+  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&fbBg.classList.contains('show'))fbClose();});
   var openComp=makeCompleter(inp, comp, function(){return submit(false);});
   document.getElementById('openbtn').onclick=function(){submit(true);};
   // ── New notebook ─────────
