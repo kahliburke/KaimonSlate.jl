@@ -203,8 +203,7 @@ function TransferTab() {
 const bg = document.getElementById('remotesbg');
 if (bg) render(html`<${Modal}/>`, bg);
 
-// Run-on pickers (open-notebook bar + import dialog) — same host store, mounted here.
-const om = document.getElementById('openrunon-mount'); if (om) render(html`<${RunOnPicker} id="openrunon"/>`, om);
+// Run-on picker for the import dialog, from the same host store.
 const im = document.getElementById('imrunon-mount'); if (im) render(html`<${RunOnPicker} id="imrunon"/>`, im);
 
 loadRunon();   // populate the pickers on page load (independent of the modal being opened)

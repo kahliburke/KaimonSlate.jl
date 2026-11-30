@@ -60,7 +60,7 @@ export function setDefaultHost(host) {
 // ── RunOnPicker ────────────────────────────────────────────────────────────────────────
 // Renders the SAME <select id=${id}> + <input id=${id}host> DOM the still-vanilla openPath/startImport
 // read on submit via _runonOf(id) — so those submit paths stay untouched while option rendering moves
-// here. `id` is 'openrunon' or 'imrunon'. Options mirror the old _fillRunon: '' = default/local, an
+// here. `id` is 'imrunon' (the import dialog). Options mirror the old _fillRunon: '' = default/local, an
 // explicit 'local' when a global default exists, each host by name, and '__custom__' = free-text.
 export function RunOnPicker({ id }) {
   const hostId = id + 'host';

@@ -513,7 +513,7 @@ end
 # trip) inlined, so the Sites section paints in the first frame instead of popping in a second later
 # after the async /api/publish/ledger fetch. `null` on a fresh machine → the client falls back to fetch.
 function _index_html()
-    html = read(_INDEX_ASSET, String)
+    html = _with_settings(read(_INDEX_ASSET, String))
     # The ledger enriches the front page; it is not a precondition for serving it. Build AND
     # serialise inside the guard, so a bad entry costs the ledger rather than the page.
     js = try
@@ -2183,7 +2183,7 @@ function _make_router(h::Hub)
         # posture + presentation defaults into the shell, so the page knows which UI to build
         # before its first paint (a page that painted the authoring chrome and then tore it down
         # would flash every control app mode exists to hide).
-        _html(_inject_kinds(_inject_app(_inject_imports(read(_ASSET, String), _effective_imports(nb)), h, nb;
+        _html(_inject_kinds(_inject_app(_inject_imports(_with_settings(read(_ASSET, String)), _effective_imports(nb)), h, nb;
                                         preview = _app_preview(req.target))))
     end)
     # A job cell's scheduler options, read and written as a MAP rather than as header tags: half of
@@ -2398,12 +2398,18 @@ function _make_router(h::Hub)
     # The formatter this notebook uses, and the global default the Settings panel edits.
     HTTP.register!(router, "GET", "/api/{id}/formatter", req -> _withnb(h, req, nb ->
         _json(merge(notebook_formatter(nb), Dict{String,Any}("default" => formatter_default())))))
-    HTTP.register!(router, "POST", "/api/{id}/formatter-default", req -> begin
+    # The global default formatter: a setting of this installation, so reachable without a notebook
+    # too (the front page's Settings), under the bare path as well as the notebook-scoped one.
+    fmt_default_post = req -> begin
         n = String(get(_body(req), "name", ""))
         n in FORMATTERS || return _json(Dict("ok" => false, "message" => "unknown formatter"))
         set_formatter_default!(n)
         _json(Dict{String,Any}("ok" => true, "default" => formatter_default()))
-    end)
+    end
+    HTTP.register!(router, "POST", "/api/{id}/formatter-default", fmt_default_post)
+    HTTP.register!(router, "POST", "/api/formatter-default", fmt_default_post)
+    HTTP.register!(router, "GET", "/api/formatter-default", _ ->
+        _json(Dict{String,Any}("default" => formatter_default())))
     # Set/clear a cell behavior flag (collapsed / hidecode / trace / cache / …) across one or many cells
     # in ONE persist → one history entry. Body {flag, value, cells?}: `cells` (a list of ids) targets
     # just those, omitted ⇒ every applicable cell. An eval-affecting flag (trace/cache/…) restales and
@@ -3488,6 +3494,10 @@ function _make_router(h::Hub)
     # ACP agents (opencode, …) — ids arrive fully prefixed, ready for agent_open.
     HTTP.register!(router, "GET", "/api/{id}/acp-models", req -> _withnb(h, req, _ ->
         _json(Dict("models" => _acp_models()))))
+    # The same three model lists without a notebook, for the front page's Settings.
+    HTTP.register!(router, "GET", "/api/ollama-models", _ -> _json(Dict("models" => _ollama_models())))
+    HTTP.register!(router, "GET", "/api/vmlx-models", _ -> _json(Dict("models" => _vmlx_models())))
+    HTTP.register!(router, "GET", "/api/acp-models", _ -> _json(Dict("models" => _acp_models())))
     # Semantic docs search (docs v2) — for the UI palette; the agent uses slate.search_docs.
     HTTP.register!(router, "GET", "/api/{id}/docsearch", req -> _withnb(h, req, nb -> begin
         q = strip(get(HTTP.queryparams(HTTP.URI(req.target)), "q", ""))

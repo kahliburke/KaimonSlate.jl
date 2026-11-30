@@ -443,8 +443,6 @@ h1{color:var(--strong);font-size:1.3rem;} .empty{color:var(--dim);}
 .heroactions{margin-left:auto;display:flex;align-items:center;gap:10px;}   /* settings-like actions, top-right */
 .herobtn{align-self:center;background:var(--bg2);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:8px 14px;cursor:pointer;font-size:.85rem;white-space:nowrap;}
 .herobtn:hover{border-color:var(--accent);color:var(--accent);}
-.herotheme select{background:transparent;color:inherit;border:none;font:inherit;padding:0;cursor:pointer;outline:none;}
-.herotheme select option{background:var(--bg2);color:var(--text);}
 /* Persistent docs link, pinned lower-right — quiet until hovered. */
 .docslink{position:fixed;right:18px;bottom:16px;z-index:40;display:inline-flex;align-items:center;gap:6px;
   background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:6px 11px;color:var(--dim);
@@ -542,7 +540,7 @@ h1{color:var(--strong);font-size:1.3rem;} .empty{color:var(--dim);}
     <!-- FIRST: this row is right-anchored (margin-left:auto), so it grows leftward — an item here
          takes new space instead of pushing the buttons beside it. -->
     <span id="sessions-btn-mount"></span>
-    <label class="herobtn herotheme" title="Theme"><svg class="ic"><use href="#i-palette"/></svg><select id="herotheme"></select></label>
+    <button id="settingsbtn" class="herobtn" onclick="openSettings('global')" title="Settings"><svg class="ic"><use href="#i-settings"/></svg>Settings</button>
     <button id="remotesbtn" class="herobtn" title="Set up &amp; test remote hosts for running notebooks"><svg class="ic"><use href="#i-server"/></svg>Remotes</button>
     <button id="pubdashbtn" class="herobtn" title="Manage publishing — targets, secrets, history"><svg class="ic"><use href="#i-cloud-upload"/></svg>Publishing</button>
   </div>
@@ -557,11 +555,6 @@ h1{color:var(--strong);font-size:1.3rem;} .empty{color:var(--dim);}
     <ul id="comp" class="comp"></ul>
   </div>
   <div class="openctl">
-    <span class="ctllabel">Run on</span>
-    <span id="openrunon-mount" style="display:contents"></span>
-    <label class="ctllabel" title="Checked: boot the worker and run on open (live). Unchecked: open INACTIVE — a static preview of the stored results, no worker or precompile until you click the pill to launch.">
-      <input type="checkbox" id="openlaunch" checked onchange="_saveLaunchPref()"/> Launch worker on open
-    </label>
     <button id="openbtn">Open</button>
     <button id="newnbbtn" title="Create an empty notebook at a path you choose">＋ New notebook</button>
     <button id="uploadbtn" title="Upload from this computer — a .jl notebook or bundle, or a runnable .html export">⬆ Upload</button>
@@ -593,6 +586,7 @@ h1{color:var(--strong);font-size:1.3rem;} .empty{color:var(--dim);}
 </div></div>
 <!-- Remotes modal — rendered by the remotes.js Preact island (host setup + SSE preflight + known-hosts
      list + xfer settings + the region focus view). -->
+<!-- slate:settings -->
 <div class="modal-bg" id="remotesbg"></div>
 <div class="modal-bg" id="newnbbg"><div class="modal newnbmodal">
   <button class="modalx" id="nnx" title="Close">✕</button>
@@ -645,18 +639,15 @@ h1{color:var(--strong);font-size:1.3rem;} .empty{color:var(--dim);}
     clearTimeout(t._h);t._h=setTimeout(function(){t.classList.remove('show');},2800);}
   window.toast=toast;
   // ── Run-location selects (home) ─────────
-  // The run-on host store + the two run-on pickers are Preact now (hoststore.js / remotes.js): the
-  // <select>s are rendered into #openrunon-mount / #imrunon-mount but keep the ids openrunon / imrunon
-  // (+ openrunonhost / imrunonhost for the custom-host field), so the submit reader below is unchanged.
-  function _runonHostId(selId){ return selId==='imrunon' ? 'imrunonhost' : 'openrunonhost'; }
+  // The import dialog's run-on picker is Preact (hoststore.js / remotes.js), rendered into
+  // #imrunon-mount with the ids imrunon / imrunonhost (the custom-host field) that this reads.
+  function _runonHostId(selId){ return selId + 'host'; }
   function _runonOf(id){ var s=document.getElementById(id); if(!s) return '';
     if(s.value==='__custom__'){ var hi=document.getElementById(_runonHostId(id)); return hi?hi.value.trim():''; }
     return s.value||''; }
-  // The sticky "Launch worker on open" preference. Checked = open live (boot the worker + run);
-  // unchecked = open INACTIVE (a static preview, launch on demand from the pill). Applies to every
-  // open path — the Open button, Recents, and the standalone-import "Run" — since all route here.
-  function _saveLaunchPref(){try{localStorage.setItem('slateLaunchOnOpen',document.getElementById('openlaunch').checked?'1':'0');}catch(e){}}
-  (function(){try{var v=localStorage.getItem('slateLaunchOnOpen'),el=document.getElementById('openlaunch');if(el&&v!==null)el.checked=(v==='1');}catch(e){}})();
+  // Settings → Launch worker on open. On: open live (boot the worker + run); off: open INACTIVE (a
+  // static preview, launched on demand from the pill). Applies to every open path, since all route here.
+  function _launchOnOpen(){try{return localStorage.getItem('slateLaunchOnOpen')!=='0';}catch(e){return true;}}
   // A notebook written in an older file format is refused (409) with what updating it changes: it
   // opens only once the update is agreed to, which keeps a copy of the original beside it.
   function askFormatUpdate(u){
@@ -665,8 +656,8 @@ h1{color:var(--strong);font-size:1.3rem;} .empty{color:var(--dim);}
       '\n\nA copy of the original is saved beside it as '+u.backup+'.';
     return modal(msg,[{label:'Don\u2019t open',value:false},{label:'Update and open',value:true,cls:'primary'}]);}
   function openPath(p, runon, update){p=(p||'').trim();if(!p)return;
-    if(runon===undefined) runon=_runonOf('openrunon');
-    var launchEl=document.getElementById('openlaunch'), launch=launchEl?launchEl.checked:true;
+    if(runon===undefined) runon='';   // '' = the default run location (Settings → Run notebooks on)
+    var launch=_launchOnOpen();
     try{localStorage.setItem('slateLastDir', window.PLATFORM.dirOf(p));}catch(e){}   // remember the directory
     showLoading((launch?('Opening “'+p+'” — starting the worker'+(runon&&runon!=='local'?' on '+runon:'')):('Opening “'+p+'” inactive — static preview'))+'…');
     fetch('/api/open',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:p,runon:runon,autorun:true,inactive:!launch,update:!!update})})
@@ -2091,12 +2082,7 @@ h1{color:var(--strong);font-size:1.3rem;} .empty{color:var(--dim);}
 </a>
 <!-- Home-page Preact island: the remote-activity monitor + worker-detail popup (replaces the former
      inline innerHTML render). Bridges to the vanilla Remotes modal via window.slateOpen* helpers. -->
-<script>(function(){var sel=document.getElementById('herotheme');if(!sel)return;
-  sel.innerHTML=SLATE_UI_THEMES.map(function(t){return '<option value="'+t.name+'">'+t.label.replace(/ \(default\)$/,'')+'</option>';}).join('');
-  sel.value=document.documentElement.dataset.slateTheme||'midnight'; sel.onchange=function(){setSlateTheme(sel.value);};
-  // Another tab (a notebook's Settings) changing the theme repaints this page too.
-  window.addEventListener('storage',function(e){if(e.key==='slateTheme'){var n=curSlateTheme();sel.value=n;
-    if(n==='midnight')delete document.documentElement.dataset.slateTheme;else document.documentElement.dataset.slateTheme=n;}});})();</script>
+<script src="/assets/js/settings.js"></script>   <!-- the Settings dialog (settings.html), Global scope -->
 <script src="/assets/js/model.js"></script>   <!-- one worker/allocation model; classic, so the modules below can rely on it -->
 <script src="/assets/js/schedopts.js"></script>   <!-- the scheduler-option catalogue, shared with the job cell editor -->
 <script type="module" src="/assets/js/activity.js"></script>

@@ -28,13 +28,14 @@ const api = async (method, path) => {
   requests++;
   return { models };
 };
-const helpers = new Function('document', 'api', `
+// `_sapi` is settings.js's request helper (the notebook's `api`, or the hub routes on the front page).
+const helpers = new Function('document', 'api', '_sapi', `
   let _roleModelCache = null;
   ${sliceFn('_acpModelLabel')}
   ${sliceFn('_setAcpModelOptions')}
   ${sliceFn('_roleModelOptions')}
   return { setOptions: _setAcpModelOptions, roleOptions: _roleModelOptions };
-`)(document, api);
+`)(document, api, api);
 
 const select = document.querySelector('select');
 helpers.setOptions(select, models);

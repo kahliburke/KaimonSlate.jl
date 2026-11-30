@@ -916,14 +916,13 @@ function _register_debug_routes!(router, h::Hub)
         _json(r)
     end))
     # Agent roles + the policy over them. The VALUES are global — a specialist's verbs and whether
-    # a generalist may step are facts about this installation, not about one document — but the
-    # route is notebook-scoped anyway, because every client path rewrites `/api/…` to
-    # `/api/<notebook>/…`. An unscoped route is simply unreachable from the browser.
-    HTTP.register!(router, "GET", "/api/{id}/agent-roles", _ ->
-        _json(Dict{String,Any}("roles" => specialist_roles_json(),
-                               "debug_specialist_only" => debug_specialist_only(),
-                               "checker_on" => checker_on())))
-    HTTP.register!(router, "POST", "/api/{id}/agent-roles", req -> begin
+    # a generalist may step are facts about this installation, not about one document. A notebook
+    # page rewrites `/api/…` to `/api/<notebook>/…`, so the route is registered under both: the
+    # notebook's Settings reaches the scoped one, the front page's Settings the bare one.
+    roles_get = _ -> _json(Dict{String,Any}("roles" => specialist_roles_json(),
+                                            "debug_specialist_only" => debug_specialist_only(),
+                                            "checker_on" => checker_on()))
+    roles_post = req -> begin
         b = _body(req)
         haskey(b, "debug_specialist_only") &&
             set_debug_specialist_only!(get(b, "debug_specialist_only", false) === true)
@@ -934,7 +933,11 @@ function _register_debug_routes!(router, h::Hub)
         _json(Dict{String,Any}("ok" => true, "roles" => specialist_roles_json(),
                                "debug_specialist_only" => debug_specialist_only(),
                                "checker_on" => checker_on()))
-    end)
+    end
+    for path in ("/api/{id}/agent-roles", "/api/agent-roles")
+        HTTP.register!(router, "GET", path, roles_get)
+        HTTP.register!(router, "POST", path, roles_post)
+    end
     HTTP.register!(router, "GET", "/api/{id}/debug/marks", req -> _withnb(h, req, nb ->
         _json(Dict{String,Any}("marks" => _marks_json(nb)))))
     # Summon a specialist onto a cell. Answers as soon as it is briefed — the work happens in the

@@ -152,3 +152,14 @@ end
         @test strip(read(`$node $tmp`, String)) == "[\"row 5, wheat <b>A&lt;B</b>: 1.5\",\"string\"]"
     end
 end
+
+# The Settings dialog lives in one file (settings.html) that the server puts into both pages at
+# their `slate:settings` marker. A page that lost its marker would serve with no dialog, and
+# settings.js would throw on load looking for it.
+@testset "settings dialog reaches both pages" begin
+    NS = KaimonSlate.NotebookServer
+    for shell in (NS._ASSET, NS._INDEX_ASSET)
+        html = NS._with_settings(read(shell, String))
+        @test count("id=\"setbg\"", html) == 1 && !occursin("<!-- slate:settings -->", html)
+    end
+end

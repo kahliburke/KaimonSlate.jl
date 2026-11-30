@@ -24,3 +24,11 @@ function setSlateTheme(name) {
   // Charts read their palette from the CSS vars this just swapped — restyle them to match.
   try { window._onSlateThemeChange && window._onSlateThemeChange(); } catch (_) {}
 }
+// A theme picked in another tab (a notebook's Settings, the front page's) repaints this one too.
+window.addEventListener('storage', e => {
+  if (e.key !== 'slateTheme') return;
+  const n = curSlateTheme();
+  if (n === 'midnight') delete document.documentElement.dataset.slateTheme;
+  else document.documentElement.dataset.slateTheme = n;
+  try { window._onSlateThemeChange && window._onSlateThemeChange(); } catch (_) {}
+});

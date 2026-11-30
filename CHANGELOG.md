@@ -24,8 +24,10 @@ were written when they went out. They are marked.
   a cell below — and moves the rest, delete included, into a ⋯ menu. Trace and surfaced controls show
   in the header only while they are on; the tag button takes the accent once a cell has tags.
 - A status icon (passed, warning, failed) is coloured by its state from the theme palette.
-- The hub's front page follows the Slate theme, and has a theme picker of its own. The choice is shared
-  with the notebook's Settings.
+- The hub's front page follows the Slate theme and has a Settings button. It opens the same Global
+  settings as a notebook's Settings, less the rows that configure a notebook's editor.
+- Settings has a Notebooks section: where notebooks run (the default run location) and whether
+  opening one starts its worker. Both moved there from the front page's open bar.
 - The docs panel opens as a search field over a list of common lookups and widens to the two-pane
   view only when there are results. Name suggestions show inside the panel.
 - Panel headers (pipeline, contents, files, agent and the rest) share one button style.

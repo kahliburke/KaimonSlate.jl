@@ -330,3 +330,122 @@ html.scroll-locked { overflow:hidden; scrollbar-gutter:stable; }
 :root .ic.info { color:var(--accent, #569cd6); }
 :root .ic.tint { box-sizing:content-box; padding:3px; border-radius:50%; vertical-align:-5px;
   background:color-mix(in srgb, currentColor 16%, transparent); }
+
+/* ── Settings dialog (settings.html, driven by settings.js) ─────────────────────────────────────
+   Both pages carry it: the notebook with its Global and This notebook scopes, the front page with
+   Global only. */
+.setmodal .setrow { display:flex; align-items:center; justify-content:space-between; gap:18px; margin:14px 0; }
+/* Section header grouping the settings rows (Display / Appearance / Editing / Agent). */
+.setmodal .setsec { color:var(--dim); font-size:.7rem; font-weight:600; text-transform:uppercase; letter-spacing:.08em;
+  margin:18px 0 2px; padding-bottom:4px; border-bottom:1px solid var(--border); }
+.setmodal .setsec:first-of-type { margin-top:6px; }
+.setmodal label { color:var(--text); font-size:.86rem; }
+.setmodal .rt { display:flex; align-items:center; gap:8px; color:var(--dim); font-size:.82rem; }
+.setmodal input[type=range] { accent-color:var(--accent); }
+.setmodal select { background:var(--bg3); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:4px 8px; font-size:.84rem; }
+.setmodal input.settext { flex:1; min-width:0; max-width:60%; background:var(--bg3); color:var(--text); border:1px solid var(--border);
+                          border-radius:6px; padding:4px 8px; font-size:.84rem; font-family:'Cascadia Code',monospace; }
+.setmodal input.settext:focus { outline:none; border-color:var(--accent); }
+.setmodal .sethint { display:block; color:var(--dim); font-size:.76rem; margin:-6px 0 4px; }
+/* A short status beside a control rather than under it — "3 customised", "none customised". Used by
+   the Keyboard rows, where the number IS the reason to open the dialog. */
+.setmodal .sethintinline { color:var(--dim); font-size:.74rem; }
+.setmodal .sethintinline.warn { color:var(--warn); }
+/* Settings grew past a comfortable single scroll, so it became a two-column surface: the section
+   list on the left, the rows for the selected section on the right, and a filter over the lot. The
+   list and the filter stay put; only the rows scroll, so Done is always reachable. The section
+   HEADERS are redundant while the list is showing one section (the list already names it) and
+   reappear when filtering, where they group results that span sections again. */
+#setbg .modal { max-width:660px; }
+/* Scope switch: your global preferences vs this notebook's overrides (.slate-tabs). It sits above
+   the section list because the sections BELONG to a scope. The hint on the right is the override
+   count. */
+.setmodal .setscope { margin:14px 0 0; }
+.setmodal .setscopehint { align-self:center; }
+.setmodal .setscopehint { margin-left:auto; color:var(--dim); font-size:.76rem; }
+.setmodal .setsearch { margin:10px 0; }
+.setmodal .setsearch input { width:100%; box-sizing:border-box; background:var(--bg3); color:var(--text);
+  border:1px solid var(--border); border-radius:6px; padding:6px 10px; font-size:.84rem; }
+.setmodal .setsearch input:focus { outline:none; border-color:var(--accent); }
+.setmodal .setcols { display:flex; gap:16px; align-items:flex-start; }
+/* The section list: vertical tabs (.slate-tabs.vert), each with room at its end for a count. */
+.setnav { flex:0 0 auto; width:150px; }
+/* While filtering, a section that contributed matches shows how many — so a capped result set still
+   says where the rest of them are. */
+.setnav button.hit::after { content:attr(data-hits); flex:0 0 auto; color:var(--text);
+  font-size:.7rem; font-weight:600; font-variant-numeric:tabular-nums; }
+/* Browsing the notebook scope, an entry shows how many of its settings are pinned to this notebook,
+   so the list doubles as a summary of what has been changed. */
+.setnav button.marked::after { content:attr(data-marks); flex:0 0 auto; color:var(--accent);
+  font-size:.7rem; font-weight:600; font-variant-numeric:tabular-nums; }
+/* A filter result is a flat list across sections, so each row names the one it came from — as the
+   same pill the config panel uses for a row's origin (.cfgbadge). The chip is a THIRD flex item, so
+   the row's `space-between` would otherwise strand the label in the middle of the row and leave the
+   labels ragged down the list; a fixed chip column plus a growing label puts both back on the left
+   and keeps the controls hard right. */
+.setmodal .setbody .setrow[data-cat], .setmodal .setbody .cfgrow[data-cat] { gap:12px; }
+.setmodal .setbody .setrow[data-cat]::before, .setmodal .setbody .cfgrow[data-cat]::before {
+  content:attr(data-cat); flex:0 0 88px; text-align:center;
+  color:var(--dim); border:1px solid var(--border); border-radius:9px; padding:1px 6px;
+  font-size:.62rem; font-weight:600; text-transform:uppercase; letter-spacing:.04em; }
+.setmodal .setbody .setrow[data-cat] > label,
+.setmodal .setbody .cfgrow[data-cat] > .cfglabel { flex:1 1 auto; text-align:left; }
+/* A FIXED height, not a max: the panel must not resize as you move between sections — Display has
+   six rows and Agent three, and a dialog that grows and shrinks under the pointer makes the section
+   list jump around. Short sections leave space; long ones scroll here rather than moving anything. */
+.setmodal .setbody { flex:1; min-width:0; height:min(40vh,300px); overflow-y:auto; padding-right:6px; }
+/* Rows read like the Notebook config panel's (.cfgrow) — same hairline between them, so the two
+   settings surfaces look like one system. The section HEADERS stay hidden: the nav entry beside
+   them already names the section in the accent, and repeating it here only takes vertical space. */
+.setmodal .setbody .setrow { margin:0; padding:9px 2px; border-bottom:1px solid var(--bg3); }
+.setmodal .setbody .setrow:last-of-type { border-bottom:0; }
+.setmodal .setempty { color:var(--dim); font-size:.82rem; padding:16px 2px; }
+
+/* ── Colour swatches (Settings → Match highlight) ────────────────────────────────────────────
+   A row of the actual colours, because the setting IS a colour. `--sw` is the tint, set per button
+   from the editor's own palette; the fill uses the same 20% mix the editor paints so the swatch
+   shows what you'll get, over a stronger ring so a pale tint is still findable on the dark row.
+
+   Selectors are `.swatches .swatch`, not `.swatch`: the dialog is inside `.modal`, and `.modal
+   button` sets background/border/padding at a specificity a single class cannot beat — a bare
+   `.swatch` lost every one of those and the row came out as seven identical grey pills. */
+.swatches { display:inline-flex; gap:5px; align-items:center; }
+.swatches .swatch { width:17px; height:17px; min-width:0; padding:0; border-radius:50%; cursor:pointer;
+                    background:color-mix(in srgb, var(--sw) 20%, transparent);
+                    border:1.5px solid color-mix(in srgb, var(--sw) 55%, transparent); }
+.swatches .swatch:hover { border-color:color-mix(in srgb, var(--sw) 85%, transparent); }
+/* The selected one gets a ring in the page's own colours, so it reads as chosen regardless of how
+   pale its tint is — a heavier border alone was invisible on the lighter swatches. */
+.swatches .swatch.on { box-shadow:0 0 0 2px var(--bg2), 0 0 0 3.5px var(--text); }
+/* The "follow the theme" swatch. It paints in the theme's accent, which makes it look like just
+   another fixed colour sitting beside the fixed blue — so it carries a hollow centre to say it
+   stands for a rule rather than for the colour it happens to be showing right now. */
+.swatches .swatch.auto { position:relative; }
+.swatches .swatch.auto::after { content:''; position:absolute; inset:3.5px; border-radius:50%;
+                                border:1.5px solid var(--text); opacity:.55; }
+/* The chosen colour, named. The row alone cannot say what "follow the theme" means, and a tooltip
+   is only found by accident.
+   It sits BEFORE the swatches, and the two have opposite flex behaviour: the strip never shrinks,
+   the name shrinks (and ellipsises) to fit. Order alone was not enough — a name long enough to
+   overfill the row pushed the whole `.rt` past the row's right edge, so the swatches still shifted
+   by a few pixels as the text changed length and the colour you were aiming at moved out from under
+   the pointer. */
+.swname { margin-right:10px; color:var(--dim); font-size:.78rem; white-space:nowrap;
+          flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.swatches { flex:0 0 auto; }
+
+/* ── Settings › Specialists ───────────────────────────────────────────────────
+   A role is shown with its verb COUNT as well as the list: nine against a hundred-odd tools is
+   what narrowness means here, and it is not something you should have to measure by eye. */
+.setroleslist { display:flex; flex-direction:column; gap:6px; align-items:flex-end; max-width:420px; }
+.setrole { display:flex; flex-wrap:wrap; gap:5px; align-items:baseline; justify-content:flex-end; }
+.setrole b { color:var(--accent); }
+.setrolep { padding:0 5px; border:1px solid var(--border); border-radius:4px;
+  color:var(--dim); font-size:.72em; }
+.setrolen { color:var(--dim); font-size:.78em; }
+.setrolem { max-width:190px; font-size:.74em; padding:1px 4px; }
+/* The verbs wrap onto their own line and read small — present so the claim is checkable, not
+   because anyone needs to read them every time they open Settings. */
+.setrolev { flex:1 0 100%; text-align:right; line-height:1.7; }
+.setrolev code { padding:1px 4px; background:var(--bg3); border-radius:3px; font-size:.72em; }
+.setrolenone { color:var(--dim); }
