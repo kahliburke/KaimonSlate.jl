@@ -390,6 +390,8 @@ h1{color:var(--strong);font-size:1.3rem;} .empty{color:var(--dim);}
 .sitesband{max-width:1160px;margin:0 0 26px;}.sitesband:empty{display:none;}
 .nnproj select{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:5px 8px;font:inherit}.imrow label.nnwho{display:flex;align-items:center;gap:6px;margin:4px 0;font-size:.85rem;color:var(--text);text-transform:none;letter-spacing:normal;font-weight:400}.nnpeople{margin-left:20px;max-height:160px;overflow:auto}
 body.hosted .colL,body.hosted #sessions .empty,body.hosted #published,body.hosted #remotesbtn,body.hosted #pubdashbtn{display:none}
+/* A hosted hub runs a notebook only where its people find it, in the project's folder, on its own server. */
+body.hosted #imrun,body.hosted #imrunonrow,body.hosted .imsub,body:not(.hosted) .imsub-hosted{display:none}
 .hnnew{display:flex;gap:8px;align-items:center;margin-bottom:10px}.hnnew input{flex:1;max-width:520px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:7px;padding:7px 10px;font:inherit}
 .hnmsg{color:var(--red);font-size:.85rem}.hnlist{display:flex;flex-direction:column;border:1px solid var(--border2);border-radius:10px;overflow:hidden}
 .hnrow{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.2fr) minmax(0,1.5fr) auto;gap:12px;align-items:center;padding:9px 12px;color:var(--text);text-decoration:none;border-top:1px solid var(--border2)}
@@ -661,10 +663,10 @@ body.hosted .colL,body.hosted #sessions .empty,body.hosted #published,body.hoste
     <button type="button" id="hicopy">Copy</button><button type="button" class="primary" id="hiclose">Close</button></div>
 </div></div>
 <div class="modal-bg" id="importbg"><div class="modal importmodal">
-  <div class="msg"><strong>Self-contained notebook</strong> <span style="color:var(--dim);font-weight:400">— run it now (temporary), or import into a project you own</span></div>
+  <div class="msg"><strong>Self-contained notebook</strong> <span class="imsub" style="color:var(--dim);font-weight:400">— run it now (temporary), or import into a project you own</span><span class="imsub-hosted" style="color:var(--dim);font-weight:400">— import it into a folder of this project's, where its people find it</span></div>
   <div class="imrow"><label>Source</label><span id="imsrc" class="impath"></span></div>
   <div class="imrow"><label>Import to (new project directory)</label><input id="imtarget" spellcheck="false" autocomplete="off"/></div>
-  <div class="imrow"><label>Run on</label><span id="imrunon-mount" style="display:contents"></span></div>
+  <div class="imrow" id="imrunonrow"><label>Run on</label><span id="imrunon-mount" style="display:contents"></span></div>
   <pre id="imlog" class="imlog" style="display:none"></pre>
   <div class="imstatus" id="imstatus"></div>
   <div class="row"><button id="imcancel">Cancel</button><button id="imimport"><svg class="ic"><use href="#i-package"/></svg>Import</button><button id="imrun" class="primary">▶ Run (temporary)</button></div>
@@ -781,7 +783,7 @@ body.hosted .colL,body.hosted #sessions .empty,body.hosted #published,body.hoste
       .catch(function(e){hideLoading();alertDark('Could not extract the notebook from this HTML:\n'+e);});}
   function _imBusy(b){imRun.disabled=b;imImport.disabled=b;}
   // `target`: where the hub would unpack it (a hosted hub's project folder), else beside the file.
-  function openImport(p, target){_imPath=p;_imDone=false;imSrc.textContent=p;imTarget.value=target||_defTarget(p);
+  function openImport(p, target){_imPath=p;_imDone=false;imImport.classList.toggle('primary',document.body.classList.contains('hosted'));imSrc.textContent=p;imTarget.value=target||_defTarget(p);
     imLog.style.display='none';imLog.textContent='';imStatus.textContent='';imStatus.className='imstatus';
     _imBusy(false);imCancel.textContent='Cancel';importBg.classList.add('show');}
   function closeImport(){if(_imES){_imES.close();_imES=null;}importBg.classList.remove('show');}
