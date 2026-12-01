@@ -12,34 +12,45 @@ were written when they went out. They are marked.
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-11-30
+
+### Added
+
+- The hub's front page has a Settings button. It opens the same Global settings as a notebook's
+  Settings, less the rows that configure a notebook's editor.
+- Settings has a Notebooks section: where notebooks run (the hub's default run location) and
+  whether opening one starts its worker. Both were controls on the front page's open bar.
+- The front page follows the Slate theme, and a theme picked in one tab repaints the others.
+- Open on the front page shows a file browser over the hub's disk when the typed path is empty, a
+  folder, missing, or not something Slate opens. It starts in the typed folder, and the chosen file
+  fills the open box. ⌘O (Ctrl+O off a Mac) uploads a file from the browser's computer, which is how
+  a file reaches a hub on another machine; it replaces the Upload button.
+- The front page's version opens a panel describing the hub: where Slate was loaded from and whether
+  that copy changed since it started, whether Kaimon started it, its address and state folders, and
+  the machine. Copy puts it on the clipboard for a bug report.
+
 ### Changed
 
 - The interface draws its icons as SVG instead of emoji, on the hub page and the notebook page. An
   emoji comes from the system's colour font, so its size and baseline differed between browsers and
   platforms and rows of controls did not line up. The icons are Lucide, in one sprite at
   `src/assets/js/icons.js`.
+- A status icon (passed, warning, failed) is coloured by its state from the theme palette.
 - Every control on the notebook toolbar has one height, and the ⌘K hint is a search field that opens
   the command palette.
-- A cell's header keeps the actions used most — ask the agent, hide code, code ⇄ markdown, tags, add
-  a cell below — and moves the rest, delete included, into a ⋯ menu. Trace and surfaced controls show
-  in the header only while they are on; the tag button takes the accent once a cell has tags.
-- A status icon (passed, warning, failed) is coloured by its state from the theme palette.
-- The front page's Open takes the typed path when it is a file Slate opens (a notebook, a standalone
-  bundle, a runnable HTML export or a plain Julia script) and otherwise picks a file from this
-  computer. It replaces the Upload button.
-- The front page's version opens a panel describing the hub: where Slate was loaded from and whether
-  that copy changed since it started, whether Kaimon started it, its address and state folders, and
-  the machine. Copy puts it on the clipboard for a bug report.
-- The hub's front page follows the Slate theme and has a Settings button. It opens the same Global
-  settings as a notebook's Settings, less the rows that configure a notebook's editor.
-- Settings has a Notebooks section: where notebooks run (the default run location) and whether
-  opening one starts its worker. Both moved there from the front page's open bar.
+- A cell's header keeps the actions used most — ask the agent, hide code, tags, add a cell below —
+  and moves the rest, delete included, into a ⋯ menu. Trace and surfaced controls show in the header
+  only while they are on; the tag button takes the accent once a cell has tags.
 - The docs panel opens as a search field over a list of common lookups and widens to the two-pane
   view only when there are results. Name suggestions show inside the panel.
 - Panel headers (pipeline, contents, files, agent and the rest) share one button style.
+- The front page's header buttons are icons, with their names as tooltips.
 
 ### Fixed
 
+- Docs search falls back to matching words when its embedding model is unavailable, instead of
+  returning nothing.
+- Looking up a macro by name in the docs panel (`@bind`, `Mod.@time`) finds its docstring.
 - Name suggestions in the docs panel were cut off by the panel's edge.
 - Clearing the docs search box left the previous results on screen.
 - The Files panel's dotfiles toggle read "Hiding dotfiles" while it was showing them.
