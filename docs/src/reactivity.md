@@ -76,7 +76,7 @@ The left border and badge show each cell's state:
 
 ## Seeing dependencies
 
-Click the **🔗** button on a code cell to filter the notebook down to that cell's **dependency
+Choose **⋯ → Focus dependency chain** on a code cell to filter the notebook down to that cell's **dependency
 chain**: its transitive precursors, the cell itself, and its transitive dependents. Everything
 outside the chain collapses out of the flow, the focused cell gets an outline, and a banner names the
 cell and how many cells are in the chain. Click the banner, click 🔗 again, or press `Esc` to exit.
