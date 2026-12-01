@@ -185,8 +185,6 @@ const HOSTED_TOOLS = Ref{Any}(nothing)
 "The notebook tools an agent may use on a hosted hub, each acting on one of its project's notebooks."
 const HOSTED_AGENT_TOOLS = ("read", "add_cell", "edit_cell", "rename_cell", "delete_cell", "run", "view", "inspect")
 
-_same_secret(a::AbstractString, b::AbstractString) = !isempty(b) && SHA.sha256(String(a)) == SHA.sha256(String(b))
-
 """
     hosted_tool_response(h, req) -> HTTP.Response
 
@@ -196,7 +194,7 @@ of `HOSTED_AGENT_TOOLS` run on `notebook` (a file of the project's folder, opene
 """
 function hosted_tool_response(h, req)
     collab_hosted() || return HTTP.Response(404)
-    _same_secret(HTTP.header(req, "X-Zemi-Hub-Secret", ""), get(ENV, "KAIMONSLATE_HOSTED_SECRET", "")) ||
+    (secret = get(ENV, "KAIMONSLATE_HOSTED_SECRET", ""); !isempty(secret) && _same_secret(HTTP.header(req, "X-Zemi-Hub-Secret", ""), secret)) ||
         return HTTP.Response(403, ["Content-Type" => "application/json"], JSON.json(Dict("error" => "Not this hub's knowledge base")))
     no(status, why) = HTTP.Response(status, ["Content-Type" => "application/json"], JSON.json(Dict("error" => why)))
     b = _body(req)
