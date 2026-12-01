@@ -563,15 +563,21 @@ end
         NS.HTTP.Response(200, NS.JSON.json(Dict("keys" => [Dict("key" => "B"^40, "name" => "Bea", "label" => "", "user_id" => 6)]))))
     hub = NS.start_hub(; port = freeport())
     try
-        nbp = tempname() * ".jl"
-        write(nbp, "#%% code id=a\nx = 1\n")
+        proj = mktempdir()
+        nbp = joinpath(proj, "reef survey.jl")
+        write(nbp, "#%% md id=intro\n@md\"\"\"\n# Reef survey\n## Sites\n\"\"\"\n#%% code id=a\nx = 1\n")
         nb = hub.notebooks[NS.open_notebook!(hub, nbp; autorun = false)]
-        withenv("KAIMONSLATE_HOSTED_CHECK" => "https://slate.kb.example.org/.zemi/check", "KAIMONSLATE_HOSTED_SECRET" => "s3cret") do
+        withenv("KAIMONSLATE_HOSTED_CHECK" => "https://slate.kb.example.org/.zemi/check", "KAIMONSLATE_HOSTED_SECRET" => "s3cret",
+                "KAIMONSLATE_HOSTED" => "zemi", "KAIMONSLATE_PROJECT_DIR" => proj) do
             t = NS.collab_hosted_ticket(nb)
             url, headers, body = only(asked)
             @test url == "https://slate.kb.example.org/.zemi/hub-ticket"
             @test headers["X-Zemi-Hub-Secret"] == "s3cret"
             @test body["hub_key"] == first(NS.hub_keypair()) && body["document"] == NS._ensure_docid!(nb)
+            # The notebook's card goes with it, for Working now: its title, and where to open it on the hub.
+            card = body["notebook"]
+            @test card["title"] == "Reef survey" && card["outline"] == ["Sites"] && card["hub"] == "hosted"
+            @test card["address"] == "/hosted/open?name=reef%20survey.jl"
             @test t.ok && t.room == "WT/doc-9" && t.ws == "wss://kb.example.org/api/collab?ticket=" * "t"^48 && t.project == "WT"
             k = NS.HostedKeys(t.hosted.base, t.hosted.secret, t.hub_keys)
             @test NS.key_owner(k, "K"^40).name == "Ada"

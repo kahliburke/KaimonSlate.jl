@@ -374,7 +374,7 @@ function collab_hosted_ticket(nb)
     hub_key = first(hub_keypair())
     resp = try
         _BIB_POST[](base * "/.zemi/hub-ticket", ["Content-Type" => "application/json", "Accept" => "application/json", "X-Zemi-Hub-Secret" => secret],
-                    JSON.json(Dict("document" => _ensure_docid!(nb), "hub_key" => hub_key)))
+                    JSON.json(Dict("document" => _ensure_docid!(nb), "hub_key" => hub_key, "notebook" => hosted_notebook_card(nb))))
     catch e
         return (; ok = false, status = 502, signin = false, error = "The knowledge base did not answer: " * first(split(sprint(showerror, e), '\n')))
     end
@@ -385,6 +385,22 @@ function collab_hosted_ticket(nb)
     return (; ok = true, ws, room = String(t["room"]), name = String(get(t, "name", "")), expires = String(get(t, "expires", "")),
             rooms = get(t, "rooms", Any[]), origin, project = String(t["project"]), hub_key, hub_keys = get(t, "hub_keys", Any[]),
             hosted = (; base, secret))
+end
+
+"""
+    hosted_notebook_card(nb) -> Dict
+
+What a hosted hub tells its knowledge base of notebook `nb` with each ticket, for Working now: its
+card ([`collab_notebook_card`](@ref)) and, when it is one of the project's notebooks, its address on
+the hub's host.
+"""
+function hosted_notebook_card(nb)
+    card = collab_notebook_card(nb; hub = "hosted")
+    d = hosted_dir()
+    p = normpath(abspath(String(nb.path)))
+    name = isempty(d) ? "" : join(splitpath(relpath(p, d)), "/")
+    name in hosted_notebook_files() && (card["address"] = "/hosted/open?name=" * HTTP.escapeuri(name))
+    return card
 end
 
 "A hosted hub takes part in notebook `nb`'s room once a page of it is there, and stays while the hub serves it."
