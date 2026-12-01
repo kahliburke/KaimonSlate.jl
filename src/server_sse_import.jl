@@ -282,7 +282,14 @@ function _sse_import(stream::HTTP.Stream, h)
         (!isempty(target) && isdir(target) && !isempty(readdir(target))) &&
             return emit("failed", "Target directory already exists and isn't empty:\n$target")
         emit("status", "Expanding bundle…")
-        tdir = expand(path; target = target)
+        # A folder this import makes is removed again if unpacking it fails, so a retry can use it.
+        made = !isempty(target) && !ispath(target)
+        tdir = try
+            expand(path; target = target)
+        catch
+            made && rm(target; recursive = true, force = true)
+            rethrow()
+        end
         co = _read_coords(tdir)                       # (root, envdir, parent, notebook)
         openpath = co.notebook
         isempty(openpath) && return emit("failed", "Expanded, but found no notebook .jl in $tdir")
