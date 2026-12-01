@@ -449,6 +449,16 @@
     ui.render();
   }
 
+  // On a hosted hub, an agent adds cells through the hub, which records them as its own: asked for
+  // before new cells go to the room, so the room names the agent rather than this page's person.
+  async function hubProvenance() {
+    const R = roomNb(), B = S.base;
+    const fresh = cells().some(c => !S.unshared.has(c.id) && !(c.id in B.meta) && !(c.id in R.meta) && !addedBy(c.id));
+    if (!fresh) return;
+    const r = await api('GET', '/api/collab/provenance').catch(() => null);
+    if (S && r && !r.error) S.provenance = { ...r, ...S.provenance };
+  }
+
   let pending = null;
   function reconcileSoon() {
     if (!S || !S.base) return;
@@ -460,6 +470,7 @@
     if (!S || !S.base) return;
     if (S.applying) { S.again = true; return; }
     if (!carrier()) return follow();
+    if (HOSTED) { await hubProvenance(); if (!S || !S.base || !carrier()) return; }
     const L = localNb(), B = S.base;
     // What was done here goes to the room.
     S.doc.transact(() => {
@@ -1256,7 +1267,7 @@
     if (!HOSTED) api('GET', '/api/collab/runs-on').then(r => { if (S && r && !r.error) { S.runsOn = r; compute(); document.dispatchEvent(new CustomEvent('slate:regions')); } }).catch(() => {});
     // Who added each cell: kept by this hub too, so it outlasts the room.
     S.provenance = {};
-    if (!HOSTED) api('GET', '/api/collab/provenance').then(r => { if (S && r && !r.error) { S.provenance = { ...r, ...S.provenance }; decorate(); } }).catch(() => {});
+    api('GET', '/api/collab/provenance').then(r => { if (S && r && !r.error) { S.provenance = { ...r, ...S.provenance }; decorate(); } }).catch(() => {});
     S.meta.observe(ev => {
       const add = {};
       for (const id of ev.keysChanged) { const by = (S.meta.get(id) || {}).by; if (by && !S.provenance[id]) add[id] = S.provenance[id] = by; }

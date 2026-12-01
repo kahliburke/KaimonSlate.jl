@@ -837,17 +837,26 @@ end
     ran = Any[]
     try
         ENV["KAIMONSLATE_HOSTED"] = "zemi"; ENV["KAIMONSLATE_PROJECT_DIR"] = dir; ENV["KAIMONSLATE_HOSTED_SECRET"] = "s3cret"
-        call(body; secret = "s3cret") = (r = NS.hosted_tool_response(hub, NS.HTTP.Request("POST", "/api/hosted/tool",
-                                             ["X-Zemi-Hub-Secret" => secret], NS.JSON.json(body)));
+        call(body; secret = "s3cret", headers = Pair{String,String}[]) =
+            (r = NS.hosted_tool_response(hub, NS.HTTP.Request("POST", "/api/hosted/tool",
+                                             ["X-Zemi-Hub-Secret" => secret, headers...], NS.JSON.json(body)));
                                          (r.status, isempty(r.body) ? Dict() : NS.JSON.parse(String(r.body))))
         @test first(call(Dict("tool" => "list"); secret = "wrong")) == 403
         @test first(call(Dict("tool" => "read", "notebook" => "survey"))) == 503            # nothing to run tools with
-        NS.HOSTED_TOOLS[] = (tool, args) -> (push!(ran, (tool, args)); tool == "view" ? error("no such cell") : "done")
+        NS.HOSTED_TOOLS[] = (tool, args) -> (push!(ran, (tool, args)); tool == "view" ? error("no such cell") :
+                                             tool == "add_cell" ? NS.add_cell!(hub.notebooks[args["notebook"]], "", "code") : "done")
         st, b = call(Dict("tool" => "list"))
         @test st == 200 && [n["name"] for n in b["notebooks"]] == ["survey.jl"]
         st, b = call(Dict("tool" => "read", "notebook" => "survey", "args" => Dict("cells" => "a")))
         @test st == 200 && b["result"] == "done" && last(ran) == ("read", Dict("cells" => "a", "notebook" => b["notebook"]))
         @test startswith(call(Dict("tool" => "view", "notebook" => "survey.jl"))[2]["result"], "⛔ no such cell")
+        # The cells an agent adds are its own, and a run it starts is its person's.
+        st, b = call(Dict("tool" => "add_cell", "notebook" => "survey"); headers = ["X-Zemi-User" => "7", "X-Zemi-Name" => "Claude for Ada"])
+        nb = hub.notebooks[b["notebook"]]
+        @test st == 200 && NS.provenance(nb) == Dict(b["result"] => "Claude for Ada")
+        @test NS.run_actor(nb) == (; id = "zemi:7", name = "Claude for Ada")
+        call(Dict("tool" => "read", "notebook" => "survey"); headers = ["X-Zemi-Name" => "Claude for Bea"])
+        @test length(NS.provenance(nb)) == 1                                                  # nothing added, nothing recorded
         @test first(call(Dict("tool" => "dbg_eval", "notebook" => "survey"))) == 400        # not a notebook tool here
         @test first(call(Dict("tool" => "read", "notebook" => "../etc/passwd"))) == 400
         @test first(call(Dict("tool" => "read", "notebook" => "missing"))) == 404
@@ -858,6 +867,53 @@ end
         @test length(ran) == n
     finally
         NS.HOSTED_TOOLS[] = nothing
+        try NS.stop_hub(hub) catch end
+        for (k, v) in old; v === nothing ? delete!(ENV, k) : (ENV[k] = v); end
+    end
+end
+
+@testset "a hosted hub's Agent panel runs its agent at the knowledge base, for the person who asked" begin
+    dir = mktempdir()
+    p = joinpath(dir, "survey.jl")
+    write(p, "#%% code id=a\na = 1\n")
+    keys_ = ("KAIMONSLATE_HOSTED", "KAIMONSLATE_PROJECT_DIR", "KAIMONSLATE_HOSTED_SECRET", "KAIMONSLATE_HOSTED_CHECK")
+    old = Dict(k => get(ENV, k, nothing) for k in keys_)
+    oldpost = NS._BIB_POST[]
+    hub = NS.start_hub(; port = freeport())
+    posted = Any[]
+    try
+        ENV["KAIMONSLATE_HOSTED"] = "zemi"; ENV["KAIMONSLATE_PROJECT_DIR"] = dir; ENV["KAIMONSLATE_HOSTED_SECRET"] = "s3cret"
+        ENV["KAIMONSLATE_HOSTED_CHECK"] = "https://urs.example.org/.zemi/check"
+        nb = hub.notebooks[NS.open_notebook!(hub, p)]
+        NS.run_actor!(nb, NS.HTTP.Request("POST", "/api/x/chat", ["X-Zemi-User" => "7", "X-Zemi-Name" => "Ada"]))
+        answer = Ref{Any}((200, Dict("reply" => "{\"agent_id\":\"kb-agent\"}")))
+        NS._BIB_POST[] = (url, headers, body) -> (push!(posted, (; url, headers = Dict(headers), body = NS.JSON.parse(body)));
+                                                  NS.HTTP.Response(answer[][1], NS.JSON.json(answer[][2])))
+        # Opening the notebook's agent asks the knowledge base, with the secret, the person and the notebook.
+        @test NS.hosted_agent_call(hub, :agent_open, Dict{String,Any}("id" => "slate-" * nb.id, "model" => "sonnet")) ==
+              "{\"agent_id\":\"kb-agent\"}"
+        q = last(posted)
+        @test q.url == "https://urs.example.org/.zemi/agent" && q.headers["X-Zemi-Hub-Secret"] == "s3cret"
+        @test q.body["tool"] == "agent_open" && q.body["user"] == "7" && q.body["notebook"] == "survey.jl"
+        @test q.body["args"]["model"] == "sonnet"
+        # Later calls name the agent, routed to its notebook.
+        lock(() -> (NS._AGENT_ROUTES["kb-agent"] = nb), NS._AGENT_LOCK)
+        NS.hosted_agent_call(hub, :agent_send, Dict{String,Any}("agent_id" => "kb-agent", "text" => "plot it"))
+        @test last(posted).body["notebook"] == "survey.jl" && last(posted).body["user"] == "7"
+        # A refusal reaches the panel as Kaimon's errors do.
+        answer[] = (403, Dict("error" => "Not this project's hub"))
+        @test NS.hosted_agent_call(hub, :agent_status, Dict{String,Any}("agent_id" => "kb-agent")) == "Error: Not this project's hub"
+        # The agent's events come back with the secret and show in the notebook's panel.
+        ev(secret) = NS.hosted_agent_events_response(NS.HTTP.Request("POST", "/api/hosted/agent-events", ["X-Zemi-Hub-Secret" => secret],
+            NS.JSON.json(Dict("agent_id" => "kb-agent",
+                              "events" => [Dict("ts" => 1.0, "kind" => "assistant_text", "turn" => 1, "data" => Dict("text" => "Plotted."))]))))
+        @test ev("wrong").status == 403
+        @test ev("s3cret").status == 200
+        logged = lock(() -> copy(get(NS._AGENT_LOG, nb.id, String[])), NS._AGENT_LOCK)
+        @test any(s -> occursin("Plotted.", s) && !occursin("\"ts\"", s), logged)
+    finally
+        NS._BIB_POST[] = oldpost
+        lock(() -> delete!(NS._AGENT_ROUTES, "kb-agent"), NS._AGENT_LOCK)
         try NS.stop_hub(hub) catch end
         for (k, v) in old; v === nothing ? delete!(ENV, k) : (ENV[k] = v); end
     end

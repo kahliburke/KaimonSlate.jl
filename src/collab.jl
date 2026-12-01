@@ -209,6 +209,12 @@ function hosted_tool_response(h, req)
     p = joinpath(hosted_dir(), name)
     (hosted_allows(p) && isfile(p)) || return no(404, "No notebook $name in this project")
     id = open_notebook!(h, p)
+    nb = lock(() -> get(h.notebooks, id, nothing), h.lock)
+    nb === nothing && return no(404, "No notebook $name in this project")
+    # The agent acts for its person: a run it starts is asked of others as theirs, and the cells it adds
+    # are recorded as added by it (`X-Zemi-Name`, "Claude for …"), which the pages carry to the room.
+    run_actor!(nb, req)
+    before = Set(c.id for c in nb.report.cells)
     args = Dict{String,Any}(String(k) => v for (k, v) in something(get(b, "args", nothing), Dict{String,Any}()))
     args["notebook"] = id
     text = try
@@ -216,7 +222,83 @@ function hosted_tool_response(h, req)
     catch e
         "⛔ " * sprint(showerror, e)
     end
+    by = HTTP.header(req, "X-Zemi-Name", "")
+    added = Dict{String,Any}(c.id => by for c in nb.report.cells if !(c.id in before))
+    isempty(by) || isempty(added) || try
+        provenance!(nb, added)
+    catch e
+        @warn "slate: could not record who added cells" exception = e
+    end
     return _json(Dict("notebook" => id, "result" => text))
+end
+
+# ── The Agent panel, through the knowledge base ──────────────────────────────────────────────────
+# A hosted hub has no Kaimon service of its own. Its Agent panel's calls to Kaimon's agent tools go to
+# its knowledge base, at `/.zemi/agent` on the hub's host, with the secret the two share and the person
+# who asked: the knowledge base runs the agent, for that person, working on the notebook through its
+# notebook tools. It sends the agent's events back to `/api/hosted/agent-events`, which shows them in
+# the panel as Kaimon's bus does on a hub of one's own (`relay_agent_event`).
+
+# The notebook an agent call is about: the agent's, or for `agent_open` the one its id is made from.
+function _hosted_agent_notebook(h, args::AbstractDict)
+    aid = String(get(args, "agent_id", ""))
+    isempty(aid) || return lock(() -> get(_AGENT_ROUTES, aid, nothing), _AGENT_LOCK)
+    id = String(get(args, "id", ""))
+    return lock(h.lock) do
+        for nb in values(h.notebooks)
+            (id == "slate-" * nb.id || startswith(id, "slate-" * nb.id * "-")) && return nb
+        end
+        nothing
+    end
+end
+
+"""
+    hosted_agent_call(h, tool, args) -> String
+
+Kaimon's agent tool `tool` (`agent_open`, `agent_send`, …) with `args`, for hosted hub `h`'s Agent
+panel, asked of its knowledge base (see above) for the person who acted last on the notebook: the
+tool's answer, as Kaimon gives it, or an `Error …` line. Set as the hub's agent service by what
+starts a hosted hub.
+"""
+function hosted_agent_call(h, tool::Symbol, args::AbstractDict)
+    check, secret = get(ENV, "KAIMONSLATE_HOSTED_CHECK", ""), get(ENV, "KAIMONSLATE_HOSTED_SECRET", "")
+    base = replace(check, r"/\.zemi/check$" => "")
+    (isempty(secret) || base == check) && return "Error: this hub has no knowledge base to run agents"
+    nb = _hosted_agent_notebook(h, args)
+    who = nb === nothing ? nothing : run_actor(nb)
+    body = Dict{String,Any}("tool" => String(tool), "args" => args,
+                            "user" => who === nothing ? "" : replace(who.id, r"^zemi:" => ""),
+                            "notebook" => nb === nothing ? "" : basename(nb.path))
+    resp = try
+        _BIB_POST[](base * "/.zemi/agent", ["Content-Type" => "application/json", "X-Zemi-Hub-Secret" => secret], JSON.json(body))
+    catch e
+        return "Error: the knowledge base did not answer: " * first(split(sprint(showerror, e), '\n'))
+    end
+    b = try JSON.parse(String(resp.body)) catch; Dict{String,Any}() end
+    b isa AbstractDict || (b = Dict{String,Any}())
+    resp.status == 200 || return "Error: " * string(get(b, "error", "the knowledge base answered $(resp.status)"))
+    return string(get(b, "reply", ""))
+end
+
+"""
+    hosted_agent_events_response(req) -> HTTP.Response
+
+`POST /api/hosted/agent-events` `{agent_id, events}`, from the knowledge base: the events of an agent it
+runs for this hub's Agent panel (each `{kind, turn, data}`, as Kaimon logs them), shown in the panel of
+the agent's notebook. Refused without the secret the hub shares with its knowledge base.
+"""
+function hosted_agent_events_response(req)
+    collab_hosted() || return HTTP.Response(404)
+    (secret = get(ENV, "KAIMONSLATE_HOSTED_SECRET", ""); !isempty(secret) && _same_secret(HTTP.header(req, "X-Zemi-Hub-Secret", ""), secret)) ||
+        return HTTP.Response(403, ["Content-Type" => "application/json"], JSON.json(Dict("error" => "Not this hub's knowledge base")))
+    b = _body(req)
+    aid = String(get(b, "agent_id", ""))
+    isempty(aid) && return HTTP.Response(400)
+    for e in something(get(b, "events", nothing), Any[])
+        e isa AbstractDict || continue
+        relay_agent_event("agent:" * aid, JSON.json(Dict(k => v for (k, v) in e if k != "ts")))
+    end
+    return _json(Dict("ok" => true))
 end
 
 "Stamp the page's viewer and room into the notebook page of a hosted hub; the page as it is otherwise."
