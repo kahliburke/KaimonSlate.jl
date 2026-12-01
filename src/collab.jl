@@ -173,6 +173,54 @@ function hosted_new_notebook!(title::AbstractString)
     return p
 end
 
+# ── Notebook tools for agents, through the knowledge base ────────────────────────────────────────
+# An agent reaches a hosted project's notebooks through its knowledge base's MCP service, signed in as
+# its person: the knowledge base checks the person's access and calls the hub here, on its address on
+# the server, with the secret the two share. The tools are Slate's own (`create_tools`), run by
+# whatever started the hub (`HOSTED_TOOLS`), on the project's notebooks alone.
+
+"Runs a notebook tool for an agent on a hosted hub: `(tool, args) -> String`, set by what started the hub; `nothing` refuses."
+const HOSTED_TOOLS = Ref{Any}(nothing)
+
+"The notebook tools an agent may use on a hosted hub, each acting on one of its project's notebooks."
+const HOSTED_AGENT_TOOLS = ("read", "add_cell", "edit_cell", "rename_cell", "delete_cell", "run", "view", "inspect")
+
+_same_secret(a::AbstractString, b::AbstractString) = !isempty(b) && SHA.sha256(String(a)) == SHA.sha256(String(b))
+
+"""
+    hosted_tool_response(h, req) -> HTTP.Response
+
+`POST /api/hosted/tool` `{tool, notebook, args}`, from the knowledge base for an agent: `tool` one
+of `HOSTED_AGENT_TOOLS` run on `notebook` (a file of the project's folder, opened if it is not), or
+`list`, the project's notebooks. Refused without the secret the hub shares with its knowledge base.
+"""
+function hosted_tool_response(h, req)
+    collab_hosted() || return HTTP.Response(404)
+    _same_secret(HTTP.header(req, "X-Zemi-Hub-Secret", ""), get(ENV, "KAIMONSLATE_HOSTED_SECRET", "")) ||
+        return HTTP.Response(403, ["Content-Type" => "application/json"], JSON.json(Dict("error" => "Not this hub's knowledge base")))
+    no(status, why) = HTTP.Response(status, ["Content-Type" => "application/json"], JSON.json(Dict("error" => why)))
+    b = _body(req)
+    tool = String(get(b, "tool", ""))
+    tool == "list" && return _json(Dict("notebooks" => hosted_notebooks(h)))
+    tool in HOSTED_AGENT_TOOLS || return no(400, "Not a notebook tool here: $tool")
+    run = HOSTED_TOOLS[]
+    run === nothing && return no(503, "This hub runs no tools for agents")
+    name = strip(String(get(b, "notebook", "")))
+    endswith(name, ".jl") || (name *= ".jl")
+    (occursin(r"^[^/\\]+\.jl$", name) && !startswith(name, ".")) || return no(400, "Name a notebook of the project by its file name")
+    p = joinpath(hosted_dir(), name)
+    (hosted_allows(p) && isfile(p)) || return no(404, "No notebook $name in this project")
+    id = open_notebook!(h, p)
+    args = Dict{String,Any}(String(k) => v for (k, v) in something(get(b, "args", nothing), Dict{String,Any}()))
+    args["notebook"] = id
+    text = try
+        String(run(tool, args))
+    catch e
+        "⛔ " * sprint(showerror, e)
+    end
+    return _json(Dict("notebook" => id, "result" => text))
+end
+
 "Stamp the page's viewer and room into the notebook page of a hosted hub; the page as it is otherwise."
 function _inject_hosted(html::AbstractString, req, nb)
     collab_hosted() || return String(html)

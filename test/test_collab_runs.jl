@@ -828,3 +828,37 @@ end
         for (k, v) in old; v === nothing ? delete!(ENV, k) : (ENV[k] = v); end
     end
 end
+
+@testset "a hosted hub runs notebook tools for an agent, only from its knowledge base and only on its project's notebooks" begin
+    dir = mktempdir()
+    write(joinpath(dir, "survey.jl"), "#%% code id=a\na = 1\n")
+    old = Dict(k => get(ENV, k, nothing) for k in ("KAIMONSLATE_HOSTED", "KAIMONSLATE_PROJECT_DIR", "KAIMONSLATE_HOSTED_SECRET"))
+    hub = NS.start_hub(; port = freeport())
+    ran = Any[]
+    try
+        ENV["KAIMONSLATE_HOSTED"] = "zemi"; ENV["KAIMONSLATE_PROJECT_DIR"] = dir; ENV["KAIMONSLATE_HOSTED_SECRET"] = "s3cret"
+        call(body; secret = "s3cret") = (r = NS.hosted_tool_response(hub, NS.HTTP.Request("POST", "/api/hosted/tool",
+                                             ["X-Zemi-Hub-Secret" => secret], NS.JSON.json(body)));
+                                         (r.status, isempty(r.body) ? Dict() : NS.JSON.parse(String(r.body))))
+        @test first(call(Dict("tool" => "list"); secret = "wrong")) == 403
+        @test first(call(Dict("tool" => "read", "notebook" => "survey"))) == 503            # nothing to run tools with
+        NS.HOSTED_TOOLS[] = (tool, args) -> (push!(ran, (tool, args)); tool == "view" ? error("no such cell") : "done")
+        st, b = call(Dict("tool" => "list"))
+        @test st == 200 && [n["name"] for n in b["notebooks"]] == ["survey.jl"]
+        st, b = call(Dict("tool" => "read", "notebook" => "survey", "args" => Dict("cells" => "a")))
+        @test st == 200 && b["result"] == "done" && last(ran) == ("read", Dict("cells" => "a", "notebook" => b["notebook"]))
+        @test startswith(call(Dict("tool" => "view", "notebook" => "survey.jl"))[2]["result"], "⛔ no such cell")
+        @test first(call(Dict("tool" => "dbg_eval", "notebook" => "survey"))) == 400        # not a notebook tool here
+        @test first(call(Dict("tool" => "read", "notebook" => "../etc/passwd"))) == 400
+        @test first(call(Dict("tool" => "read", "notebook" => "missing"))) == 404
+        n = length(ran)
+        withenv("KAIMONSLATE_HOSTED" => nothing) do
+            @test first(call(Dict("tool" => "read", "notebook" => "survey"))) == 404        # a hub of one's own has no such route
+        end
+        @test length(ran) == n
+    finally
+        NS.HOSTED_TOOLS[] = nothing
+        try NS.stop_hub(hub) catch end
+        for (k, v) in old; v === nothing ? delete!(ENV, k) : (ENV[k] = v); end
+    end
+end
