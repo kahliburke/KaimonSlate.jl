@@ -212,7 +212,7 @@ function hosted_tool_response(h, req)
     args = Dict{String,Any}(String(k) => v for (k, v) in something(get(b, "args", nothing), Dict{String,Any}()))
     args["notebook"] = id
     text = try
-        String(run(tool, args))
+        String(Base.invokelatest(run, tool, args))
     catch e
         "⛔ " * sprint(showerror, e)
     end
