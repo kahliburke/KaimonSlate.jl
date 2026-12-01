@@ -158,7 +158,8 @@ _agent_available() = _AGENT_SERVICE[] !== nothing || (isdefined(Main, :Kaimon) &
 # `"Error …"` string on failure — parse the former, raise the latter.
 function _agent_call(tool::Symbol, args::Dict{String,Any})
     svc = _AGENT_SERVICE[]
-    raw = svc !== nothing ? svc(tool, args) : getfield(Main, :Kaimon).KaimonGate.call_tool(tool, args)
+    # A service set after the hub started (a hosted hub's) is newer than the hub's code that calls it.
+    raw = svc !== nothing ? Base.invokelatest(svc, tool, args) : getfield(Main, :Kaimon).KaimonGate.call_tool(tool, args)
     s = raw isa AbstractString ? String(raw) : string(raw)
     parsed = try; JSON.parse(s); catch; nothing; end
     (parsed isa AbstractDict) || error(s)   # non-JSON ⇒ the handler's error text
