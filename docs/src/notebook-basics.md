@@ -26,15 +26,15 @@ The other buttons in a cell's header show when you hover over the cell or select
 
 | Button | What it does |
 | --- | --- |
-| ✨ | Scope the next [agent](agent.md) turn to this cell. |
-| 🔗 | Show only this cell's dependency chain (Esc to leave). |
-| 🔍 | Trace the cell: inspect each value it computes in a popup. |
-| 🐞 | Step through the cell line by line. See [Debugging a Cell](debugger.md). |
-| 🔥 | Profile the cell. See [Profiling a Cell](profiler.md). |
-| 👁 | Hide the code and show only the output (🙈 shows it again). |
-| 🏷 | The cell's [tags](cell-tags.md). |
-| ✎ | Edit the source of a markdown or `@bind` cell. |
-| 🗑 | Delete the cell. |
+| Sparkles | Scope the next [agent](agent.md) turn to this cell. |
+| Eye | Hide the code and show only the output; click again to show it. A markdown or `@bind` cell has a pencil here instead, to edit its source. |
+| Bug | Step through the cell line by line. See [Debugging a Cell](debugger.md). |
+| Flame | Profile the cell. See [Profiling a Cell](profiler.md). |
+| Tag | The cell's [tags](cell-tags.md). It takes the accent colour once the cell has any. |
+| + | Add a code cell below. Right-click to choose its kind. |
+| ⋯ | Everything else: add a code cell above or markdown below, move up or down, show only this cell's dependency chain, trace its values, surface its controls, edit its source, convert it to another kind, and delete it. |
+
+Trace and surfaced controls also show as buttons in the header while they are on.
 
 A code cell shows an always-on editor with tree-based Julia highlighting (CodeMirror 6 + the
 Lezer Julia grammar), the run button, timing, and state badge:

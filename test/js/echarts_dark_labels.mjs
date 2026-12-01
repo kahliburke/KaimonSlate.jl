@@ -15,7 +15,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..', '..', 'src');
 const core = readFileSync(join(root, 'assets', 'js', 'core.js'), 'utf8');
 const exportSrc = readFileSync(join(root, 'server_export.jl'), 'utf8');
-const css = readFileSync(join(root, 'assets', 'notebook.css'), 'utf8');
+const css = readFileSync(join(root, 'assets', 'theme.css'), 'utf8');
 let bad = 0;
 const fail = m => { console.error('echarts_dark_labels: ' + m); bad++; };
 const die = m => { console.error('echarts_dark_labels: ' + m); process.exit(2); };
@@ -68,7 +68,7 @@ for (const b of css.matchAll(/(:root|html\[data-slate-theme="([^"]+)"\])\s*\{([^
   const bg = /--bg:\s*([^;]+);/.exec(b[3]);
   if (bg) palettes.push({ name: b[2] || 'midnight', bg: bg[1].trim() });
 }
-if (palettes.length < 7) die(`found only ${palettes.length} palettes in notebook.css`);
+if (palettes.length < 7) die(`found only ${palettes.length} palettes in theme.css`);
 for (const { name, bg } of palettes) {
   const want = !LIGHT.has(name);
   const V = (n, d) => (n === '--bg' ? bg : d);
