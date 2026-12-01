@@ -393,7 +393,8 @@ function collab_hosted_join!(nb)
     l === nothing || l.closed || l.nb !== nb || return     # in it already, for this notebook as it is open now
     errormonitor(Threads.@spawn try
         t = collab_hosted_ticket(nb)
-        t.ok ? collab_hub_join!(nb, t) : @warn "slate collab: the hosted hub could not join the room" error = t.error
+        t.ok ? collab_hub_join!(nb, t; renew = () -> collab_hosted_ticket(nb)) :
+               @warn "slate collab: the hosted hub could not join the room" error = t.error
     catch e
         @warn "slate collab: the hosted hub could not join the room" exception = e
     end)

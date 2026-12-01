@@ -21,7 +21,7 @@ function room(; worker = true, endpoint = "tcp://127.0.0.1:5999", nb = (; id = "
     w = (; endpoint, server_key = "S"^40, policy! = t -> push!(pushed, t))
     NS._WORKER_OF[] = nb -> worker ? w : error("This notebook's worker is not a gated one: it runs nothing for others")
     l = NS.HubLink(nb.id, "WT/doc", "ws://kb", "ada1", "Ada", Dict{String,NS.HubPeer}(), ReentrantLock(), ReentrantLock(),
-                   "A"^40, nothing, Dict{Tuple{String,String,String},NamedTuple}(), nb, nothing, false)
+                   "A"^40, nothing, Dict{Tuple{String,String,String},NamedTuple}(), nb, nothing, false, nothing)
     p = NS.HubPeer("bea1", "Bea")
     p.state, p.key, p.vouched, p.dc = :open, "B"^40, (; name = "Bea", label = "laptop", user_id = 2), SentChannel(Any[])
     l.peers[p.id] = p
@@ -596,13 +596,36 @@ end
         id = NS.open_notebook!(hub, nbp; autorun = false)
         nb = hub.notebooks[id]
         l = NS.HubLink(id, "WT/doc", "ws://kb.invalid", "me", "Ada", Dict{String,NS.HubPeer}(), ReentrantLock(), ReentrantLock(),
-                       "A"^40, nothing, Dict{Tuple{String,String,String},NamedTuple}(), nb, nothing, false)
+                       "A"^40, nothing, Dict{Tuple{String,String,String},NamedTuple}(), nb, nothing, false, nothing)
         lock(() -> (NS.HUB_LINKS[id] = l), NS.HUB_LINKS_LOCK)
         @test NS.close_notebook!(hub, id)
         @test l.closed
         @test !haskey(NS.HUB_LINKS, id)
     finally
         NS.stop_hub(hub)
+    end
+end
+
+@testset "a hub in a room takes a fresh ticket's socket address, and asks for one when its socket closes" begin
+    nb = (; id = "renew-test")
+    l = NS.HubLink(nb.id, "WT/doc", "ws://kb/api/collab?ticket=old", "me", "Ada", Dict{String,NS.HubPeer}(), ReentrantLock(), ReentrantLock(),
+                   "A"^40, nothing, Dict{Tuple{String,String,String},NamedTuple}(), nb, nothing, false, nothing)
+    lock(() -> (NS.HUB_LINKS[nb.id] = l), NS.HUB_LINKS_LOCK)
+    t(ticket; room = "WT/doc") = (; ok = true, room, ws = "ws://kb/api/collab?ticket=$ticket", name = "Ada", origin = "http://kb",
+                                  project = "WT", hub_key = "A"^40, hub_keys = Any[])
+    try
+        # The page's fresh ticket to the same room: the same link, at the new address.
+        @test NS.collab_hub_join!(nb, t("page"); renew = () -> t("renewed")) === l && l.ws_url == "ws://kb/api/collab?ticket=page"
+        # Its socket closed (the knowledge base restarted and forgot the ticket): it asks for another.
+        @test NS._hub_renew!(l) && l.ws_url == "ws://kb/api/collab?ticket=renewed"
+        # A refusal, or a ticket to another room, leaves it as it was.
+        l.renew = () -> (; ok = false, error = "signed out")
+        @test !NS._hub_renew!(l) && l.ws_url == "ws://kb/api/collab?ticket=renewed"
+        l.renew = () -> t("other"; room = "WT/else")
+        @test !NS._hub_renew!(l) && l.ws_url == "ws://kb/api/collab?ticket=renewed"
+    finally
+        lock(() -> delete!(NS.HUB_LINKS, nb.id), NS.HUB_LINKS_LOCK)
+        l.closed = true
     end
 end
 

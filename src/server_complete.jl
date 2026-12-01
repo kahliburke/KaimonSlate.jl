@@ -2910,8 +2910,9 @@ function _make_router(h::Hub)
     HTTP.register!(router, "POST", "/api/{id}/collab/ticket", req -> _withnb(h, req, nb -> begin
         b = _body(req)
         ms = get(b, "members", nothing)
-        t = collab_ticket(nb, String(get(b, "kb", "")), String(get(b, "project", "")); members = ms isa AbstractVector ? ms : nothing)
-        t.ok && try collab_hub_join!(nb, t) catch e
+        kb, project, members = String(get(b, "kb", "")), String(get(b, "project", "")), ms isa AbstractVector ? ms : nothing
+        t = collab_ticket(nb, kb, project; members)
+        t.ok && try collab_hub_join!(nb, t; renew = () -> collab_ticket(nb, kb, project)) catch e
             @warn "slate collab: the hub could not join the room" exception = e
         end
         t.ok && try collab_shared!(nb, t.origin, t.project) catch e

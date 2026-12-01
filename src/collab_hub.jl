@@ -34,7 +34,7 @@ HubPeer(id, name) = HubPeer(id, name, nothing, nothing, :connecting, nothing, Di
 mutable struct HubLink
     const nb_id::String
     const room::String
-    const ws_url::String
+    ws_url::String                           # the room's socket, with the ticket it was last given
     const me::String
     const name::String
     const peers::Dict{String,HubPeer}
@@ -46,6 +46,7 @@ mutable struct HubLink
     const nb::Any                            # the notebook
     ws::Any
     closed::Bool
+    renew::Any                               # a fresh ticket to the room, `() -> ticket`, or nothing
 end
 
 const HUB_LINKS = Dict{String,HubLink}()   # by notebook id
@@ -63,23 +64,30 @@ function _hub_publish(l::HubLink, data)
     end
 end
 
+"Who vouches for the keys of the hubs in the room `t` admits to: its knowledge base, or the hosted hub's."
+_key_authority(t) = hasproperty(t, :hosted) ? HostedKeys(t.hosted.base, t.hosted.secret, t.hub_keys) : ZemiKeys(t.origin, t.project, t.hub_keys)
+
 """
-    collab_hub_join!(nb, ticket)
+    collab_hub_join!(nb, ticket; renew = nothing)
 
 Have notebook `nb`'s hub take part in the room `ticket` (from [`collab_ticket`](@ref)) admits it
-to: kept as it is when already there, moved when the room changed.
+to: kept when already there, with the fresh ticket's socket address and word on the keys, moved when
+the room changed. `renew`, `() -> ticket`, gets it another when its socket closes: a ticket lasts
+only so long, and a knowledge base that restarts forgets the tickets it gave.
 """
-function collab_hub_join!(nb, t)
+function collab_hub_join!(nb, t; renew = nothing)
     lock(HUB_LINKS_LOCK) do
         old = get(HUB_LINKS, nb.id, nothing)
-        authority = hasproperty(t, :hosted) ? HostedKeys(t.hosted.base, t.hosted.secret, t.hub_keys) : ZemiKeys(t.origin, t.project, t.hub_keys)
+        authority = _key_authority(t)
         if old !== nothing && !old.closed && old.room == t.room
-            old.authority = authority                 # a fresh ticket's word on the keys
+            old.authority = authority
+            old.ws_url = t.ws
+            renew === nothing || (old.renew = renew)
             return old
         end
         old === nothing || _hub_leave!(old)
         l = HubLink(nb.id, t.room, t.ws, bytes2hex(rand(UInt8, 6)), t.name, Dict{String,HubPeer}(), ReentrantLock(), ReentrantLock(),
-                    t.hub_key, authority, Dict{Tuple{String,String,String},NamedTuple}(), nb, nothing, false)
+                    t.hub_key, authority, Dict{Tuple{String,String,String},NamedTuple}(), nb, nothing, false, renew)
         HUB_LINKS[nb.id] = l
         errormonitor(Threads.@spawn _hub_run(l))
         errormonitor(Threads.@spawn _hub_keys_watch(l))
@@ -176,7 +184,21 @@ function _hub_run(l::HubLink)
         l.closed && break
         sleep(pause)
         pause = min(30.0, 2pause)
+        _hub_renew!(l)
     end
+end
+
+"Give link `l` a fresh ticket to its room, when it has a way to get one and the knowledge base gives it."
+function _hub_renew!(l::HubLink)
+    (l.renew === nothing || l.closed) && return false
+    t = try l.renew() catch e
+        @debug "slate collab: no fresh ticket for the room" exception = e
+        nothing
+    end
+    (t === nothing || !t.ok || t.room != l.room) && return false
+    l.authority = _key_authority(t)
+    l.ws_url = t.ws
+    return true
 end
 
 function _hub_message(l::HubLink, raw)
