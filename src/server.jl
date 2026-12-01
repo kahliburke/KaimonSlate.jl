@@ -225,7 +225,7 @@ function _relay_sshop(nb::LiveNotebook, p)
     Threads.@spawn begin
         t0 = time()
         res = try
-            _run_sshop(Symbol(p.op), p.args)
+            startswith(String(p.op), "kb_") ? _run_kbop(nb, Symbol(p.op), p.args) : _run_sshop(Symbol(p.op), p.args)
         catch e
             (; error = first(sprint(showerror, e), 300))
         end
@@ -239,7 +239,7 @@ function _relay_sshop(nb::LiveNotebook, p)
         end
         t2 = time()
         # A worker's cluster operation that was slow says which half was: the cluster, or the reply.
-        (t1 - t0 > 5 || t2 - t1 > 2) && String(p.op) != "connect" &&
+        (t1 - t0 > 5 || t2 - t1 > 2) && String(p.op) != "connect" && !startswith(String(p.op), "kb_") &&
             ReportEngine._rlog("cluster: $(p.op) for $(nb.id) ran $(round(t1 - t0; digits = 1)) s, " *
                                "its reply took $(round(t2 - t1; digits = 1)) s")
     end

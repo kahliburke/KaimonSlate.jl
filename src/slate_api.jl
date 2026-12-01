@@ -1111,6 +1111,33 @@ See also `save_asset`, `FileUpload`."""),
         ```
         Keyed by the executing cell, so each cell cleans up only what it set up. Distinct from the
         `resource` cell tag (which is about CACHING an external-resource cell, not tearing it down)."""),
+    SlateApiEntry("slate_kb_get", "Knowledge base",
+        "Read the knowledge base's data (Zemi's /api/dataset) through the hub, which holds the sign-in.",
+        ["zemi", "knowledge base", "papers", "dataset", "documents", "fetch", "project", "library"],
+        "slate_kb_get(path) -> (; status, headers, body)",
+        """`GET path` of the knowledge base this notebook is shared at (else the first the hub knows), as
+        the hub reaches it: a person's hub with their sign-in, a hosted hub as its project's members.
+        Only `/api/dataset…` is read, and no token reaches the notebook. `body` is the bytes; `headers`
+        the `X-Zemi-*` ones and `Content-Type`.
+        ```julia
+        r = slate_kb_get("/api/dataset?project=RF&kind=paper")         # the listing, JSON
+        doc = slate_kb_get("/api/dataset/doc/2401.00001")              # a document's data, gzipped JSON
+        ```
+        The listing names every document the reader may see, each with its `fingerprint`, the
+        `projects` it belongs to and the `libraries` that keep it; `?project=`, `?kind=`, `?ids=` and
+        `?q=` (a search) ask for less, and `?since=<version>` for only what changed."""),
+    SlateApiEntry("slate_kb_follow", "Knowledge base",
+        "Mark this cell stale when the knowledge base's data it read changes; it runs again when someone runs it.",
+        ["zemi", "knowledge base", "live", "watch", "changes", "stale", "dataset"],
+        "slate_kb_follow(query, version)",
+        """Follow the listing `query` asks for (`"project=RF&kind=paper"`, as for `/api/dataset`), whose
+        `version` the cell read. When the knowledge base's answer moves on (a document added, read again,
+        given to the project), the hub marks the cell stale; nothing runs until someone runs it. A re-run
+        follows the new version, and stops following the old.
+        ```julia
+        m = JSON.parse(String(slate_kb_get("/api/dataset?project=RF").body))
+        slate_kb_follow("project=RF", m["version"])
+        ```"""),
 
     # ── Fingerprints & the memo store ── real functions, documented in their own docstrings ─────────
     SlateApiEntry("slate_fingerprint", "Caching",

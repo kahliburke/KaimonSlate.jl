@@ -231,9 +231,23 @@ function _new_ns(m::Module = Module(:NB))
         # provenance change is picked up; falls back to the active project when PARENT_PROJECT is unset.
         assetbase = () -> (p = PARENT_PROJECT[]; !isempty(p) ? p :
                            (ap = Base.active_project(); ap === nothing ? "" : dirname(ap))),
-        notebookdir = () -> NOTEBOOK_DIR[])
+        notebookdir = () -> NOTEBOOK_DIR[],
+        kb_ask = _hub_ask)
     return m
 end
+
+# A cell's request of what only the hub holds (its knowledge base's data, kb_data.jl): sent and
+# answered as a cluster operation is, under its own names.
+function _hub_ask(op::Symbol, args::NamedTuple)
+    id = "k" * string(rand(UInt64); base = 16)
+    KaimonGate._publish_stream("slate_emit", Sweep.OP_CHANNEL * "\x1f" *
+        Base64.base64encode(Serialization.serialize, (id = id, op = String(op), args = args)))
+    r = Sweep.await_op(id; timeout = 120.0)
+    r === nothing && error("The hub did not answer")
+    (r isa NamedTuple && haskey(r, :error)) && error(String(r.error))
+    return r
+end
+
 # Declared here, POPULATED after the last include that contributes a name to the namespace (the
 # batch fabric, below). `_populate_notebook_ns!` reads this module for what to inject, so building
 # the first namespace eagerly here would silently omit anything loaded later — the failure looks

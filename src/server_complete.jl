@@ -494,6 +494,7 @@ end
 include("export_typst.jl")   # export_pdf(nb) — publication-quality PDF via Typst (uses types defined above)
 include("bib_remote.jl")     # a bibliography named by its address: fetched, cached, revalidated
 include("collab.jl")         # writing a notebook together: a ticket to its room at a knowledge base
+include("kb_data.jl")         # a notebook reading its knowledge base's data, through the hub
 include("people_hub.jl")     # who each page is, for `slate_caller`, `slate_people` and `slate_emit(…; to)`
 include("collab_keys.jl")    # whose hub a CURVE key is: the knowledge base vouches
 include("collab_hub.jl")     # the hub in the room: direct channels to the other participants' hubs

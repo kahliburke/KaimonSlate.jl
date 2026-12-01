@@ -2125,6 +2125,32 @@ Base.keys(s::SyncDict) = lock(s.lk) do; collect(keys(s.d)); end
 Base.values(s::SyncDict) = lock(s.lk) do; collect(values(s.d)); end
 Base.iterate(s::SyncDict, st...) = iterate(lock(s.lk) do; collect(s.d); end, st...)
 
+"""
+    _kb_follow(ask, query, version, cleanup)
+
+Follow the knowledge base's listing `query` (see `slate_kb_follow`) for the cell running now: once it
+is no longer `version`, the hub marks the cell stale. Ends when the cell runs again or goes (`cleanup`).
+"""
+function _kb_follow(ask, query::String, version::String, cleanup)
+    cell = String(get(task_local_storage(), :slate_cell, ""))
+    isempty(cell) && error("slate_kb_follow follows what the cell calling it read")
+    live = Threads.Atomic{Bool}(true)
+    errormonitor(@async while live[]
+        r = try
+            ask(:kb_wait, (; query, since = version))
+        catch
+            live[] && sleep(15)                     # the knowledge base or the hub away: ask again later
+            continue
+        end
+        live[] || break
+        r.version == version && continue
+        ask(:kb_changed, (; cell))
+        break
+    end)
+    cleanup(() -> (live[] = false))
+    return nothing
+end
+
 function _populate_notebook_ns!(m::Module; echart, EChart, slate_table, SlateTable,
                                 slate_query, slate_refresh, slate_progress = (frac; msg = "", id = "", done = false) -> nothing,
                                 slate_emit = (channel, data) -> nothing,
@@ -2132,7 +2158,8 @@ function _populate_notebook_ns!(m::Module; echart, EChart, slate_table, SlateTab
                                 set_bind = (name, value) -> nothing,
                                 assetbase = () -> "",
                                 notebookdir = () -> "",
-                                people = () -> _people(""))
+                                people = () -> _people(""),
+                                kb_ask = (op, args) -> error("This notebook has no hub to reach a knowledge base through"))
     Core.eval(m, :(const echart = $echart))
     Core.eval(m, :(const EChart = $EChart))
     Core.eval(m, :(const WebPage = $WebPage))     # compose a self-contained HTML page (CSS/HTML/JS)
@@ -2221,6 +2248,11 @@ function _populate_notebook_ns!(m::Module; echart, EChart, slate_table, SlateTab
     Core.eval(m, :(const __slate_cell_stmts = $(SyncDict{Vector{String}}())))
     Core.eval(m, :(const slate_on_cleanup = (f) -> (push!(get!($(Vector{Any}), __slate_cleanups,
         get(task_local_storage(), :slate_cell, "")), f); nothing)))
+    # The knowledge base's data, through the hub, which holds what reaching it takes (kb_data.jl).
+    Core.eval(m, :(const slate_kb_get = $(path -> kb_ask(:kb_get, (; path = String(path))))))
+    follow = (query, version) -> _kb_follow(kb_ask, String(query), String(version),
+                                            f -> Base.invokelatest(getfield(m, :slate_on_cleanup), f))
+    Core.eval(m, :(const slate_kb_follow = $follow))
     # Invoke a `slate_on` handler FROM Julia (same as `window.slateCall` does from JS, but in-process —
     # no round-trip). For testing a handler in a cell, or wiring one to a control:
     # `@onclick go slate_call("compute", (n = n_slider,))`. Errors if the channel isn't registered.

@@ -771,6 +771,63 @@ end
     end
 end
 
+@testset "a notebook reads its knowledge base's data through the hub, and a cell that follows it goes stale when it changes" begin
+    get_, persist = NS._BIB_GET[], NS._KBS_PERSIST[]
+    NS._KBS_PERSIST[] = nothing; empty!(NS._KBS_MEM)
+    asked = Any[]
+    answer = Ref{Any}(NS.HTTP.Response(200, ["X-Zemi-Fingerprint" => "f1", "Server" => "x"], "{}"))
+    NS._BIB_GET[] = (url, headers) -> (push!(asked, (url, Dict(headers))); answer[])
+    p = joinpath(mktempdir(), "atlas.jl"); write(p, "#%% code id=src\nsrc = 1\n#%% code id=use\nuse = src + 1\n")
+    rep = RE.parse_report(read(p, String)); RE.build_dependencies!(rep)
+    nb = NS.LiveNotebook("atlas", p, rep, RE.InProcessKernel(), 1, String[], String[], ReentrantLock(),
+                         Channel{String}[], ReentrantLock(), "", false, Dict{String,String}())
+    cell(id) = nb.report.cells[findfirst(c -> c.id == id, nb.report.cells)]
+    try
+        # A person's hub: the knowledge base the notebook is shared at, with their sign-in; the dataset only.
+        @test_throws "Knowledge bases" NS.kb_data_get(nb, "/api/dataset")
+        NS.kb_add!("https://kb.example.org")
+        @test_throws "Sign in" NS.kb_data_get(nb, "/api/dataset")
+        NS.publish_secret_set!(NS.bib_token_ref("https://kb.example.org"), "tok")
+        r = NS.kb_data_get(nb, "/api/dataset?project=RF")
+        @test r.status == 200 && r.headers == Dict("X-Zemi-Fingerprint" => "f1") && String(r.body) == "{}"
+        @test last(asked)[1] == "https://kb.example.org/api/dataset?project=RF" && last(asked)[2]["Authorization"] == "Bearer tok"
+        @test_throws "nothing else" NS.kb_data_get(nb, "/api/projects")
+        @test_throws "nothing else" NS.kb_data_get(nb, "/api/datasets-elsewhere")
+        # A hosted hub: its knowledge base, with the secret they share.
+        withenv("KAIMONSLATE_HOSTED" => "zemi", "KAIMONSLATE_HOSTED_CHECK" => "https://rf.slate.kb.example.org/.zemi/check",
+                "KAIMONSLATE_HOSTED_SECRET" => "s3cret") do
+            NS.kb_data_get(nb, "/api/dataset/doc/2401.00001")
+            @test last(asked)[1] == "https://rf.slate.kb.example.org/.zemi/dataset/doc/2401.00001"
+            @test last(asked)[2]["X-Zemi-Hub-Secret"] == "s3cret" && !haskey(last(asked)[2], "Authorization")
+        end
+        # The long poll, read for the cell.
+        answer[] = NS.HTTP.Response(200, NS.JSON.json(Dict("version" => "v2", "changed" => ["2401.00001"], "removed" => String[], "full" => false)))
+        w = NS.kb_data_wait(nb, "project=RF", "v1")
+        @test w.version == "v2" && w.changed == ["2401.00001"] && !w.full
+        @test last(asked)[1] == "https://kb.example.org/api/dataset/wait?since=v1&project=RF"
+
+        # What a cell read changed: it is marked stale, and nothing runs.
+        NS._eval!(nb; wait_all = true)
+        @test cell("src").state == RE.FRESH
+        @test NS._run_kbop(nb, :kb_changed, (; cell = "src")) === true
+        @test cell("src").state == RE.STALE && cell("use").state == RE.FRESH
+
+        # A cell follows from its run until it runs again: told once the version moves on.
+        calls = Any[]
+        moved = Channel{Any}(1)
+        ask(op, a) = (push!(calls, (op, a)); op === :kb_wait ? (isempty(filter(c -> c[1] === :kb_wait, calls[1:end-1])) ?
+                         (; version = "v1") : (; version = "v2")) : (put!(moved, a); true))
+        stops = Any[]
+        task_local_storage(() -> RE._kb_follow(ask, "project=RF", "v1", f -> push!(stops, f)), :slate_cell, "src")
+        @test take!(moved) == (; cell = "src") && length(stops) == 1
+        @test [c[1] for c in calls] == [:kb_wait, :kb_wait, :kb_changed] && calls[1][2] == (; query = "project=RF", since = "v1")
+        @test_throws "follows what the cell" RE._kb_follow(ask, "", "v1", f -> nothing)
+    finally
+        NS._BIB_GET[], NS._KBS_PERSIST[] = get_, persist
+        empty!(NS._KBS_MEM)
+    end
+end
+
 @testset "a bibliography cell that names no source cites the notebook's knowledge base" begin
     get_, persist = NS._BIB_GET[], NS._KBS_PERSIST[]
     NS._KBS_PERSIST[] = nothing; empty!(NS._KBS_MEM)
