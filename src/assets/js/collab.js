@@ -121,7 +121,33 @@
 #cw-grantmenu .cw-mpeople{max-height:180px;overflow:auto;margin-left:18px}#cw-grantmenu .cw-mperson small{margin-left:auto}
 #cw-grantmenu.cw-memenu select{font:12px system-ui,sans-serif;color:inherit;background:var(--bg,#0d1120);border:1px solid var(--border,#2a2e40);border-radius:5px;padding:2px 4px}#cw-grantmenu.cw-memenu a{color:var(--accent,#569cd6);text-decoration:none}#cw-grantmenu.cw-memenu a:hover{text-decoration:underline}#cw-grantmenu.cw-memenu .cw-btn{padding:4px 12px}#cw-grantmenu.cw-memenu{min-width:280px;max-width:360px;padding:8px}#cw-grantmenu .cw-mtitle{display:flex;align-items:center;gap:8px;padding:4px 6px 8px;font-weight:600;font-size:13px}#cw-grantmenu .cw-msec{padding:8px 6px 3px;color:var(--dim,#6a7090);font-size:10.5px;text-transform:uppercase;letter-spacing:.05em}#cw-grantmenu .cw-mrow{display:flex;align-items:center;gap:8px;padding:3px 6px}#cw-grantmenu .cw-mrow button{margin:2px 0}#cw-grantmenu .cw-mhost{flex:1;overflow-wrap:anywhere}#cw-grantmenu .cw-mrow select{margin-left:auto;max-width:220px}#cw-grantmenu .cw-mtitle i,#cowrite-status i.anon{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--c,#3a3f55);color:#fff;font:600 9.5px system-ui,sans-serif;font-style:normal}#cowrite-status i.anon{background:var(--bg3,#2a2e40);color:var(--dim,#9aa3c0)}
 #setkbs{flex-direction:column;align-items:stretch;gap:6px}#setkbs .kbrow{display:flex;align-items:center;gap:10px}#setkbs .kburl{flex:1;overflow-wrap:anywhere}#setkbs .kbadd{display:flex;gap:8px}#setkbs .kbadd input{flex:1}#setkbs .kbmsg:empty{display:none}
-.md[data-collab-preview]{outline:1px dashed color-mix(in srgb,var(--gold,#ffd700) 60%,transparent);outline-offset:4px}`;
+.md[data-collab-preview]{outline:1px dashed color-mix(in srgb,var(--gold,#ffd700) 60%,transparent);outline-offset:4px}
+#cowrite-chat{display:inline-flex;align-items:center;gap:4px;position:relative}#cowrite-chat.on{color:var(--accent,#569cd6)}
+#cowrite-chat b{min-width:15px;height:15px;padding:0 4px;box-sizing:border-box;border-radius:8px;background:var(--accent,#569cd6);color:#fff;font:600 9.5px/15px system-ui,sans-serif;text-align:center}
+#cw-chat{position:fixed;right:16px;bottom:16px;z-index:905;width:360px;height:min(480px,calc(100vh - 90px));display:flex;flex-direction:column;
+  font:13px/1.4 system-ui,sans-serif;color:var(--text,#d4d8e8);background:var(--bg2,#141826);border:1px solid var(--border,#2a2e40);border-radius:10px;
+  box-shadow:0 10px 30px rgba(0,0,0,.45);resize:both;overflow:hidden;min-width:280px;min-height:260px}
+#cw-chat .cw-head{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--border,#2a2e40)}
+#cw-chat .cw-title{font-weight:600;color:var(--strong,#fff)}#cw-chat .cw-chat-seg{flex:1;display:flex;justify-content:center}
+#cw-chat .cw-chat-seg button b{color:var(--accent,#569cd6);font-weight:600}
+#cw-chat .cw-x{background:none;border:0;color:var(--dim,#6a7090);cursor:pointer;font-size:13px;padding:1px 5px;border-radius:5px}
+#cw-chat .cw-chat-list{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:9px 10px}
+#cw-chat .cw-chat-empty{margin:auto;color:var(--dim,#6a7090);text-align:center}
+#cw-chat .cw-chat-earlier{align-self:center;background:none;border:0;color:var(--accent,#569cd6);cursor:pointer;font:inherit;font-size:12px}
+#cw-chat .cw-chat-msg{max-width:90%;align-self:flex-start;padding:4px 9px 5px;border-radius:9px;background:var(--bg3,#1a1e2e);border:1px solid var(--border,#2a2e40)}
+#cw-chat .cw-chat-msg.mine{align-self:flex-end;background:color-mix(in srgb,var(--accent,#569cd6) 16%,var(--bg3,#1a1e2e))}
+#cw-chat .cw-chat-msg.deleted{opacity:.55;font-style:italic}
+#cw-chat .cw-chat-meta{display:flex;align-items:baseline;gap:6px;font-size:11px;color:var(--dim,#6a7090)}#cw-chat .cw-chat-meta b{color:var(--text,#d4d8e8)}
+#cw-chat .cw-chat-meta span{margin-left:auto}
+#cw-chat .cw-chat-cellref{font:10.5px Menlo,Consolas,monospace;padding:0 5px;border-radius:4px;border:1px solid var(--border,#2a2e40);background:none;color:var(--accent,#569cd6);cursor:pointer}
+#cw-chat .cw-chat-del{background:none;border:0;padding:0 2px;color:var(--dim,#6a7090);cursor:pointer;font-size:10.5px}#cw-chat .cw-chat-del:hover{color:var(--red,#e57575)}
+#cw-chat .cw-chat-text{white-space:pre-wrap;overflow-wrap:anywhere}
+#cw-chat .cw-chat-form{display:flex;flex-direction:column;gap:5px;padding:8px 10px 10px;border-top:1px solid var(--border,#2a2e40)}
+#cw-chat textarea.cw-in{box-sizing:border-box;width:100%;resize:none;padding:6px 8px;font:inherit;color:var(--text,#d4d8e8);background:var(--bg,#0d1120);border:1px solid var(--border,#2a2e40);border-radius:6px}
+#cw-chat .cw-chat-row{display:flex;align-items:center;gap:8px}#cw-chat .cw-chat-cell{flex:1;font-size:11.5px;color:var(--dim,#6a7090)}
+#cw-chat .cw-btn{padding:4px 14px;font:inherit;color:var(--strong,#fff);background:color-mix(in srgb,var(--accent,#569cd6) 22%,transparent);border:1px solid var(--accent,#569cd6);border-radius:6px;cursor:pointer}
+.cell.cw-flash{outline:2px solid var(--accent,#569cd6);outline-offset:3px;transition:outline-color 1.4s}
+.cell:not(:hover) .collab-compute .cw-discuss{display:none}`;
   document.head.appendChild(style);
 
   const loadBundle = () => window.SlateY ? Promise.resolve(window.SlateY) : new Promise((ok, no) => {
@@ -137,8 +163,8 @@
 
   // ── The room: signaling, direct connections and the relay ───────────────────────────────────────
   class Room {
-    constructor(SY, { ws, room, doc, awareness, mode, onChange, onEnded, onKnock }) {
-      Object.assign(this, { SY, url: ws, room, relayTopic: room + '#relay', doc, awareness, mode, onChange, onEnded, onKnock });
+    constructor(SY, { ws, room, doc, awareness, mode, onChange, onEnded, onKnock, onChat, onOpen }) {
+      Object.assign(this, { SY, url: ws, room, relayTopic: room + '#relay', doc, awareness, mode, onChange, onEnded, onKnock, onChat, onOpen });
       this.me = Math.random().toString(36).slice(2, 12);
       this.peers = new Map();
       this.removed = new Set();          // pages the knowledge base took out of the room: never met again
@@ -167,8 +193,9 @@
       const sock = this.sock = new WebSocket(this.url);
       sock.onopen = () => {
         this.retry = 0; this.sockState = 'open';
-        this.sendSig({ type: 'subscribe', topics: [this.room, this.relayTopic] });
+        this.sendSig({ type: 'subscribe', topics: [this.room, this.relayTopic, this.room + '#chat'] });
         this.publish(this.room, { type: 'announce', from: this.me });
+        this.onOpen && this.onOpen();
         this.onChange();
       };
       sock.onmessage = ev => {
@@ -179,6 +206,8 @@
         else if (m.type === 'removed' && Array.isArray(m.ids)) for (const id of m.ids) { this.removed.add(id); this.drop(id); }
         // Someone of the project asks to join (Working now), or the ask was answered by someone here.
         else if ((m.type === 'knock' || m.type === 'knock-answered') && this.onKnock) this.onKnock(m);
+        // The project's chat: messages, deletions, a thread so far, a refusal (project_chat.jl).
+        else if (typeof m.type === 'string' && m.type.startsWith('chat') && this.onChat) this.onChat(m);
       };
       sock.onclose = ev => {
         if (this.sock !== sock) return;
@@ -888,11 +917,12 @@
   }
   function compute() {
     const h = S && S.hubs;
-    if (!h) { document.querySelectorAll('.collab-compute, #cw-asks').forEach(el => el.remove()); return; }
+    if (!S) { document.querySelectorAll('.collab-compute, #cw-asks').forEach(el => el.remove()); return; }
+    if (!h) document.querySelectorAll('#cw-asks').forEach(el => el.remove());
     const kept = new Set();
     const asks = new Map();
-    for (const a of h.asks || []) (asks.get(a.cell) || asks.set(a.cell, []).get(a.cell)).push(a);
-    const others = (h.peers || []).some(x => x.state === 'open' && x.vouched);
+    for (const a of (h && h.asks) || []) (asks.get(a.cell) || asks.set(a.cell, []).get(a.cell)).push(a);
+    const others = ((h && h.peers) || []).some(x => x.state === 'open' && x.vouched);
     document.querySelectorAll('.cell.code').forEach(cell => {
       const id = cell.dataset.cid, head = cell.querySelector('.cellhdr-lead') || cell.querySelector('.cellhead');
       if (!id || !head) return;
@@ -906,7 +936,7 @@
       else if (others) html += `<button class="cw-tag cw-where add" data-where="${esc(id)}" title="Where this cell runs for you">▸ here</button>`;
       for (const a of asks.get(id) || [])
         html += `<button class="cw-tag cw-ask" data-ask="${esc(id)}" data-peer="${esc(a.peer)}" title="${esc(a.name)} asks to run this cell on your worker">${_ic('user')} ${esc(a.name)} asks</button>`;
-      if (!html) return;
+      html += `<button class="cw-tag cw-discuss" data-discuss="${esc(id)}" title="Discuss this cell in the notebook's chat">discuss</button>`;
       // Kept as it is when nothing in it changed: a chip drawn again under a press would lose its click.
       const had = head.querySelector(':scope > .collab-compute');
       if (had && had.dataset.html === html) { kept.add(had); return; }
@@ -922,10 +952,11 @@
       span.onmousedown = e => { e.stopPropagation(); e.preventDefault(); };
       span.querySelectorAll('[data-where]').forEach(b => b.onclick = e => { e.stopPropagation(); whereMenu(b, b.dataset.where); });
       span.querySelectorAll('[data-ask]').forEach(b => b.onclick = e => { e.stopPropagation(); askMenu(b, b.dataset.ask, b.dataset.peer); });
+      span.querySelectorAll('[data-discuss]').forEach(b => b.onclick = e => { e.stopPropagation(); chatAbout(b.dataset.discuss); });
       head.appendChild(span);
     });
     document.querySelectorAll('.collab-compute').forEach(el => kept.has(el) || el.remove());
-    askToasts();
+    if (h) askToasts();
   }
 
   // An ask, on the owner's page: who asks to run which cell, and the answers. The code is shown only where
@@ -1249,9 +1280,10 @@
     S = { SY, doc, awareness, order: doc.getArray('order'), meta: doc.getMap('meta'), texts: doc.getMap('text'),
           committed: doc.getMap('committed'), bound: new Map(), unshared: new Set(), runs: new Map(), asking: new Map(), base: null, applying: false, pref: color,
           kb, project, mode, room: t.room, name: t.name, others: t.rooms || [], started: Date.now() };
-    S.provider = new Room(SY, { ws: t.ws, room: t.room, doc, awareness, mode, onChange: () => { decorate(); ui.render(); },
+    chatReset();
+    S.provider = new Room(SY, { ws: t.ws, room: t.room, doc, awareness, mode, onChange: () => { decorate(); ui.render(); chatButton(); },
                                 onEnded: why => { leave(); ui.say(why); window.toast && window.toast(why, 10000, 'error'); },
-                                onKnock: knocked });
+                                onKnock: knocked, onChat, onOpen: () => { chatHistory('notebook'); chatHistory('project'); } });
     inRoom(true);
     sessionStorage.setItem(inRoomKey(), JSON.stringify({ kb, project, mode }));
     S.hubTimer = setInterval(pollHubs, 3000);
@@ -1334,8 +1366,151 @@
     api('POST', '/api/collab/leave').catch(() => {});
     s.awareness.destroy();
     s.doc.destroy();
+    chatReset();
+    if (CHAT.el) CHAT.el.style.display = 'none';
+    CHAT.open = false;
+    chatButton();
     decorate();
     ui.render();
+  }
+
+  // ── The chat: the project's, kept by its knowledge base (project_chat.jl) ─────────────────────────
+  // This notebook's thread and its project's own, over the room's socket: written as the person the
+  // ticket is for. A panel of its own, built once and added to as messages come, so what is being
+  // typed is never drawn over. The toolbar's chat button shows what is unread.
+  const CHAT = { open: false, thread: 'notebook', cell: '', el: null,
+                 msgs: { notebook: new Map(), project: new Map() }, more: { notebook: false, project: false }, unread: { notebook: 0, project: 0 } };
+  const chatKey = th => th === '' ? 'project' : 'notebook';
+  const wire = k => k === 'project' ? '' : 'notebook';
+  function chatReset() {
+    CHAT.msgs = { notebook: new Map(), project: new Map() };
+    CHAT.more = { notebook: false, project: false };
+    CHAT.unread = { notebook: 0, project: 0 };
+    CHAT.cell = '';
+  }
+  function chatHistory(k, before = 0) { if (S) S.provider.sendSig({ type: 'chat-history', thread: wire(k), before }); }
+  // Whether this page's person wrote it, or an agent for them.
+  const chatMine = m => !!(S && S.name) && (m.author === S.name || m.author === 'Claude for ' + S.name);
+  function onChat(m) {
+    if (!S) return;
+    if (m.type === 'chat-history') {
+      const k = chatKey(m.thread);
+      for (const x of m.messages || []) CHAT.msgs[k].set(x.id, x);
+      CHAT.more[k] = !!m.more;
+      if (m.unread) CHAT.unread = { project: m.unread.project || 0, notebook: m.unread.notebook || 0 };
+    } else if (m.type === 'chat' || m.type === 'chat-deleted') {
+      const x = m.message, k = chatKey(x.thread), had = CHAT.msgs[k].has(x.id);
+      CHAT.msgs[k].set(x.id, x);
+      if (m.type === 'chat' && !had && !chatMine(x)) {
+        CHAT.unread[k]++;
+        if (!(CHAT.open && CHAT.thread === k && !document.hidden) && window.toast)
+          window.toast(`${x.author}: ${x.text.length > 120 ? x.text.slice(0, 120) + '…' : x.text}`, 5000);
+      }
+    } else if (m.type === 'chat-error') { window.toast && window.toast(m.error || 'The chat refused that', 6000, 'error'); }
+    chatSeen();
+    chatDraw();
+  }
+  // What the person can see now is read.
+  function chatSeen() {
+    const k = CHAT.thread;
+    if (!S || !CHAT.open || document.hidden || !CHAT.unread[k]) return;
+    const last = Math.max(0, ...CHAT.msgs[k].keys());
+    if (last) S.provider.sendSig({ type: 'chat-seen', thread: wire(k), id: last });
+    CHAT.unread[k] = 0;
+  }
+  document.addEventListener('visibilitychange', () => { chatSeen(); chatDraw(); });
+  function chatPanel() {
+    if (CHAT.el) return CHAT.el;
+    const el = CHAT.el = document.createElement('div');
+    el.id = 'cw-chat';
+    el.style.display = 'none';
+    el.innerHTML = '<div class="cw-head"><span class="cw-title">Chat</span><div class="slate-seg cw-chat-seg">' +
+      '<button type="button" data-th="notebook" title="About this notebook: its people, here and on the project page">This notebook<b></b></button>' +
+      '<button type="button" data-th="project" title="Everyone in the project">Project<b></b></button></div>' +
+      '<button class="cw-x" data-act="close" title="Close">✕</button></div>' +
+      '<div class="cw-chat-list"></div>' +
+      '<form class="cw-chat-form"><textarea class="cw-in" rows="2" maxlength="4000" placeholder="Message (Enter sends, Shift+Enter a new line)"></textarea>' +
+      '<div class="cw-chat-row"><span class="cw-chat-cell"></span><button class="cw-btn" type="submit">Send</button></div></form>';
+    document.body.appendChild(el);
+    el.querySelector('[data-act="close"]').onclick = () => chatToggle(false);
+    el.querySelectorAll('[data-th]').forEach(b => b.onclick = () => { CHAT.thread = b.dataset.th; chatSeen(); chatDraw(true); });
+    const ta = el.querySelector('textarea'), form = el.querySelector('form');
+    ta.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } };
+    form.onsubmit = e => {
+      e.preventDefault();
+      const text = ta.value.trim();
+      if (!text || !S) return;
+      S.provider.sendSig({ type: 'chat', thread: wire(CHAT.thread), text, cell: CHAT.thread === 'notebook' ? CHAT.cell : '' });
+      ta.value = ''; CHAT.cell = '';
+      chatDraw(true);
+    };
+    // A press in the list: a cell it names, the earlier messages, a message of one's own to delete.
+    el.querySelector('.cw-chat-list').onclick = e => {
+      const c = e.target.closest('[data-cell]'); if (c) return goCell(c.dataset.cell);
+      if (e.target.closest('[data-earlier]')) return chatHistory(CHAT.thread, Math.min(...CHAT.msgs[CHAT.thread].keys()));
+      const d = e.target.closest('[data-del]'); if (d && S) S.provider.sendSig({ type: 'chat-delete', id: Number(d.dataset.del) });
+    };
+    el.querySelector('.cw-chat-cell').onclick = e => { if (e.target.closest('[data-uncell]')) { CHAT.cell = ''; chatDraw(); } };
+    return el;
+  }
+  function goCell(id) {
+    const cell = document.querySelector('.cell[data-cid="' + CSS.escape(id) + '"]');
+    if (!cell) { window.toast && window.toast('This copy has no cell ' + id, 4000); return; }
+    cell.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    cell.classList.add('cw-flash');
+    setTimeout(() => cell.classList.remove('cw-flash'), 1600);
+  }
+  function chatDraw(scroll = false) {
+    chatButton();
+    const el = CHAT.el;
+    if (!el || !CHAT.open) return;
+    const k = CHAT.thread, list = el.querySelector('.cw-chat-list');
+    el.querySelectorAll('[data-th]').forEach(b => {
+      b.classList.toggle('on', b.dataset.th === k);
+      const n = CHAT.unread[b.dataset.th];
+      b.querySelector('b').textContent = n ? ' ' + n : '';
+    });
+    const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+    const ms = [...CHAT.msgs[k].values()].sort((a, b) => a.id - b.id);
+    const when = s => { const d = new Date(s); return isNaN(d) ? '' : d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); };
+    list.innerHTML = (CHAT.more[k] ? '<button class="cw-chat-earlier" data-earlier="1">Earlier messages</button>' : '') +
+      (ms.length ? '' : `<div class="cw-chat-empty">No messages ${k === 'notebook' ? 'about this notebook' : 'in ' + esc(S ? S.project : '')} yet.</div>`) +
+      ms.map(m => `<div class="cw-chat-msg${chatMine(m) ? ' mine' : ''}${m.deleted ? ' deleted' : ''}"><div class="cw-chat-meta"><b>${esc(m.author)}</b>` +
+        (m.cell ? `<button class="cw-chat-cellref" data-cell="${esc(m.cell)}" title="Go to the cell">${esc(m.cell)}</button>` : '') +
+        `<span>${esc(when(m.sent_at))}</span>` +
+        (chatMine(m) && !m.deleted ? `<button class="cw-chat-del" data-del="${m.id}" title="Delete">✕</button>` : '') +
+        `</div><div class="cw-chat-text">${m.deleted ? 'Deleted' : esc(m.text)}</div></div>`).join('');
+    if (scroll || atEnd) list.scrollTop = list.scrollHeight;
+    el.querySelector('.cw-chat-cell').innerHTML = CHAT.cell && k === 'notebook'
+      ? `About cell <b>${esc(CHAT.cell)}</b> <button type="button" class="cw-x" data-uncell="1" title="Not about a cell">✕</button>` : '';
+  }
+  function chatToggle(open = !CHAT.open) {
+    CHAT.open = open && !!S;
+    const el = chatPanel();
+    el.style.display = CHAT.open ? '' : 'none';
+    if (CHAT.open) { chatSeen(); chatDraw(true); el.querySelector('textarea').focus(); }
+    chatButton();
+  }
+  // "Discuss": the chat on this notebook's thread, about cell `id`.
+  function chatAbout(id) { CHAT.thread = 'notebook'; CHAT.cell = id; chatToggle(true); chatDraw(true); }
+  const CHAT_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2Z"/></svg>';
+  function chatButton() {
+    let b = document.getElementById('cowrite-chat');
+    if (!S) { if (b) b.remove(); return; }
+    if (!b) {
+      const st = document.getElementById('cowrite-status');
+      if (!st) return;
+      b = document.createElement('button');
+      b.id = 'cowrite-chat';
+      b.onmousedown = e => e.preventDefault();
+      b.onclick = e => { e.stopPropagation(); chatToggle(); };
+      st.insertAdjacentElement('afterend', b);
+    }
+    const n = CHAT.unread.notebook + CHAT.unread.project;
+    const html = CHAT_ICON + (n ? `<b>${n > 99 ? '99+' : n}</b>` : '');
+    if (b.innerHTML !== html) b.innerHTML = html;
+    b.title = n ? `Chat: ${n} unread` : `Chat with ${S.project || 'the project'}'s people`;
+    b.classList.toggle('on', CHAT.open);
   }
 
   // The hubs this one is connected to (collab_hub.jl): the channels code and values will travel over.
