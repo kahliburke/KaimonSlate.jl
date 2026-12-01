@@ -817,6 +817,21 @@ end
         @test basename(NS.hosted_new_notebook!("Tide gauges 2026")) == "tide_gauges_2026_2.jl"
         @test_throws ErrorException NS.hosted_new_notebook!("   ")
         @test length(NS.hosted_notebooks(h)) == 3
+        # Uploads are kept in the folder, unlisted; a standalone is unpacked into a folder of its own,
+        # whose notebook is listed by its path in the project's folder and opened by it.
+        up = NS.uploads_dir()
+        @test up == joinpath(normpath(dir), ".uploads") && isdir(up)
+        write(joinpath(up, "stray.jl"), "#%% md id=intro\n# Not listed\n")
+        @test NS.import_target(joinpath(up, "Reef model.standalone.jl")) == joinpath(normpath(dir), "Reef_model")
+        mkpath(joinpath(dir, "survey"))
+        @test NS.import_target(joinpath(up, "survey.jl")) == joinpath(normpath(dir), "survey_2")
+        model = mkpath(joinpath(dir, "reef_model"))
+        write(joinpath(model, ".slatebundle.json"), """{"env": ".", "notebook": "model.jl"}""")
+        write(joinpath(model, "model.jl"), "#%% md id=intro\n# Reef model\n")
+        @test "reef_model/model.jl" in NS.hosted_notebook_files() && !any(f -> occursin("stray", f) || occursin("rooms", f), NS.hosted_notebook_files())
+        @test NS.hosted_notebook_path("reef_model/model.jl") == joinpath(model, "model.jl")
+        @test NS.hosted_notebook_path("../elsewhere.jl") === nothing && NS.hosted_notebook_path(".uploads/stray.jl") === nothing
+        @test length(NS.hosted_notebooks(h)) == 4
         # Busy while a notebook runs a cell, so the knowledge base leaves its container up.
         @test !NS.hosted_busy(h)
         cell(state) = (; state, run = nothing)

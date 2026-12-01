@@ -745,7 +745,7 @@ body.hosted .colL,body.hosted #sessions .empty,body.hosted #published,body.hoste
   // (original untouched); a static HTML export or foreign file gets a clear message.
   function _dispatchOpen(p, info){
     switch((info&&info.kind)||''){
-      case 'bundle':      openImport(p); break;
+      case 'bundle':      openImport(p, info.import_target); break;
       case 'notebook':    openPath(p); break;
       case 'plain':       offerNewNotebook(p); break;
       case 'html-bundle': extractAndImport(p); break;
@@ -777,10 +777,11 @@ body.hosted .colL,body.hosted #sessions .empty,body.hosted #published,body.hoste
     showLoading('Reading exported notebook…');
     fetch('/api/extract-html-bundle',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:p})})
       .then(function(r){return r.ok?r.json():r.text().then(function(t){return Promise.reject(t);});})
-      .then(function(d){hideLoading();openImport(d.path);})
+      .then(function(d){hideLoading();openImport(d.path, d.import_target);})
       .catch(function(e){hideLoading();alertDark('Could not extract the notebook from this HTML:\n'+e);});}
   function _imBusy(b){imRun.disabled=b;imImport.disabled=b;}
-  function openImport(p){_imPath=p;_imDone=false;imSrc.textContent=p;imTarget.value=_defTarget(p);
+  // `target`: where the hub would unpack it (a hosted hub's project folder), else beside the file.
+  function openImport(p, target){_imPath=p;_imDone=false;imSrc.textContent=p;imTarget.value=target||_defTarget(p);
     imLog.style.display='none';imLog.textContent='';imStatus.textContent='';imStatus.className='imstatus';
     _imBusy(false);imCancel.textContent='Cancel';importBg.classList.add('show');}
   function closeImport(){if(_imES){_imES.close();_imES=null;}importBg.classList.remove('show');}

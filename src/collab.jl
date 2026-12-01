@@ -115,6 +115,56 @@ function hosted_allows(p::AbstractString)
     return q == d || startswith(q, rstrip(d, '/') * "/")
 end
 
+"Where a file uploaded from the browser is kept: the project folder's `.uploads` on a hosted hub, else `~/KaimonSlate/uploads`."
+uploads_dir() = (d = hosted_dir(); mkpath(isempty(d) ? joinpath(homedir(), "KaimonSlate", "uploads") : joinpath(d, ".uploads")))
+
+"""
+    import_target(path) -> String
+
+The folder a standalone notebook at `path` is unpacked into by default: on a hosted hub a new folder
+of the project's named from it (another number on it when that name is taken), else `""`, beside it.
+"""
+function import_target(path::AbstractString)
+    d = hosted_dir()
+    isempty(d) && return ""
+    stem = replace(replace(splitext(basename(String(path)))[1], r"\.standalone$" => ""), r"[^\w\-]+" => "_")
+    stem = strip(stem, ['_', '.'])
+    isempty(stem) && (stem = "imported")
+    t, n = joinpath(d, stem), 1
+    while ispath(t)
+        n += 1
+        t = joinpath(d, "$(stem)_$n")
+    end
+    return t
+end
+
+"""
+    hosted_notebook_files() -> Vector{String}
+
+The notebooks of this hosted hub's project, by their paths in its folder (`/` between parts): its
+`.jl` files, and the notebook of each folder a standalone notebook was unpacked into.
+"""
+function hosted_notebook_files()
+    d = hosted_dir()
+    (isempty(d) || !isdir(d)) && return String[]
+    out = String[]
+    for f in readdir(d)
+        startswith(f, ".") && continue
+        p = joinpath(d, f)
+        if endswith(f, ".jl") && isfile(p)
+            push!(out, f)
+        elseif isdir(p) && isfile(joinpath(p, ".slatebundle.json"))
+            nb = try _read_coords(p).notebook catch; "" end
+            (!isempty(nb) && isfile(nb) && hosted_allows(nb)) && push!(out, join(splitpath(relpath(nb, d)), "/"))
+        end
+    end
+    return out
+end
+
+"The path in this hosted hub's project folder of its notebook `name` (one of `hosted_notebook_files`), else `nothing`."
+hosted_notebook_path(name::AbstractString) =
+    String(name) in hosted_notebook_files() ? joinpath(hosted_dir(), split(String(name), '/')...) : nothing
+
 # A notebook file's title: the first heading of its first markdown cells; `""` for none.
 function _file_title(path::AbstractString)
     md = false
@@ -132,7 +182,7 @@ end
 """
     hosted_notebooks(h) -> Vector{Dict}
 
-The notebooks in this hosted hub's project folder (the copies it joined apart), each `path`, `name`,
+The notebooks in this hosted hub's project folder (`hosted_notebook_files`), each `path`, `name`,
 `title`, `changed` (its file's time), `open` (its id here when open) and `people` (who has it open).
 """
 function hosted_notebooks(h)
@@ -140,9 +190,8 @@ function hosted_notebooks(h)
     (isempty(d) || !isdir(d)) && return Dict{String,Any}[]
     open = Dict(normpath(abspath(String(nb.path))) => nb.id for nb in lock(() -> collect(values(h.notebooks)), h.lock))
     out = Dict{String,Any}[]
-    for f in readdir(d)
-        p = joinpath(d, f)
-        (endswith(f, ".jl") && isfile(p)) || continue
+    for f in hosted_notebook_files()
+        p = joinpath(d, split(f, '/')...)
         id = get(open, p, "")
         push!(out, Dict{String,Any}("path" => p, "name" => f, "title" => (try _file_title(p) catch; "" end),
                                     "changed" => mtime(p), "open" => id, "people" => isempty(id) ? String[] : hosted_viewers(id)))
@@ -205,9 +254,8 @@ function hosted_tool_response(h, req)
     run === nothing && return no(503, "This hub runs no tools for agents")
     name = strip(String(get(b, "notebook", "")))
     endswith(name, ".jl") || (name *= ".jl")
-    (occursin(r"^[^/\\]+\.jl$", name) && !startswith(name, ".")) || return no(400, "Name a notebook of the project by its file name")
-    p = joinpath(hosted_dir(), name)
-    (hosted_allows(p) && isfile(p)) || return no(404, "No notebook $name in this project")
+    p = hosted_notebook_path(name)
+    p === nothing && return no(404, "No notebook $name in this project")
     id = open_notebook!(h, p)
     nb = lock(() -> get(h.notebooks, id, nothing), h.lock)
     nb === nothing && return no(404, "No notebook $name in this project")

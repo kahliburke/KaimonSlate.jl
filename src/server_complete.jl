@@ -1413,7 +1413,7 @@ function _make_router(h::Hub)
         stem, ext = splitext(name); ext = lowercase(ext)
         ext in (".jl", ".html", ".htm") || return HTTP.Response(400,
             "Unsupported file type “$(isempty(ext) ? "?" : ext)”. Upload a .jl notebook or bundle, or a runnable .html export.")
-        dir = joinpath(homedir(), "KaimonSlate", "uploads"); mkpath(dir)
+        dir = uploads_dir()
         path = joinpath(dir, name); i = 1
         while ispath(path); i += 1; path = joinpath(dir, "$(stem)-$(i)$(ext)"); end   # never overwrite an existing file
         write(path, content)
@@ -1424,15 +1424,16 @@ function _make_router(h::Hub)
     # exactly like a downloaded `.jl` bundle. Body: {path}.
     HTTP.register!(router, "POST", "/api/extract-html-bundle", req -> begin
         p = expanduser(strip(String(get(_body(req), "path", ""))))
+        hosted_allows(p) || return HTTP.Response(403, "On this hub, notebooks are opened from its project's folder")
         src = _html_bundle_source(p)
         src === nothing && return HTTP.Response(422,
             "This HTML has no embedded runnable bundle (it's a static export). Re-export with the “Runnable” option to get a launchable notebook.")
-        dir = joinpath(homedir(), "KaimonSlate", "uploads"); mkpath(dir)
+        dir = uploads_dir()
         stem = replace(splitext(basename(p))[1], r"[^\w.\-]" => "_"); isempty(stem) && (stem = "notebook")
         out = joinpath(dir, "$(stem).jl"); i = 1
         while ispath(out); i += 1; out = joinpath(dir, "$(stem)-$(i).jl"); end
         write(out, src)
-        _json(Dict("path" => abspath(out)))
+        _json(Dict("path" => abspath(out), "import_target" => import_target(out)))
     end)
     # Create a NEW notebook from a plain Julia script (no Slate structure), leaving the original
     # untouched: copy it beside the source as `<stem>-notebook.jl` (falling back to the uploads dir if
@@ -1440,6 +1441,7 @@ function _make_router(h::Hub)
     # plain script into cells, and the first save rewrites it in canonical `#%%` form. Body: {path}.
     HTTP.register!(router, "POST", "/api/notebook-from-script", req -> begin
         p = expanduser(strip(String(get(_body(req), "path", ""))))
+        hosted_allows(p) || return HTTP.Response(403, "On this hub, notebooks are opened from its project's folder")
         isfile(p) || return HTTP.Response(404, "no such file: $p")
         content = read(p, String)
         stem = splitext(basename(p))[1]; isempty(stem) && (stem = "notebook")
@@ -1448,11 +1450,12 @@ function _make_router(h::Hub)
             while ispath(o); i += 1; o = joinpath(base, "$(stem)-notebook-$(i).jl"); end
             o
         end
-        out = _dest(dirname(abspath(p)))
+        # On a hosted hub the new notebook goes in the project's folder, where its people see it.
+        out = _dest(isempty(hosted_dir()) ? dirname(abspath(p)) : hosted_dir())
         try
             write(out, content)
         catch
-            dir = joinpath(homedir(), "KaimonSlate", "uploads"); mkpath(dir)
+            dir = uploads_dir()
             out = _dest(dir); write(out, content)
         end
         _json(Dict("path" => abspath(out)))
@@ -1483,7 +1486,7 @@ function _make_router(h::Hub)
         # (bundle / notebook / plain / html-bundle / html-static / foreign) that the open box routes on.
         _json(Dict("path" => p, "exists" => ispath(p), "isdir" => isdir(p), "isfile" => isfile(p),
                    "standalone" => isfile(p) && _has_bundle_footer(p),
-                   "kind" => _source_kind(p)))
+                   "kind" => _source_kind(p), "import_target" => import_target(p)))
     end)
     # Close a notebook by id (the index's per-session shutdown button).
     HTTP.register!(router, "POST", "/api/{id}/shutdown", req -> begin
@@ -3030,10 +3033,8 @@ function _make_router(h::Hub)
     # A hosted notebook opened by its file's name, as the knowledge base's project page links to it.
     HTTP.register!(router, "GET", "/hosted/open", req -> begin
         collab_hosted() || return HTTP.Response(404)
-        name = String(get(HTTP.queryparams(HTTP.URI(req.target)), "name", ""))
-        (occursin(r"^[^/\\]+\.jl$", name) && !startswith(name, ".")) || return HTTP.Response(400, "a notebook's file name")
-        p = joinpath(hosted_dir(), name)
-        (hosted_allows(p) && isfile(p)) || return HTTP.Response(404, "no such notebook")
+        p = hosted_notebook_path(String(get(HTTP.queryparams(HTTP.URI(req.target)), "name", "")))
+        p === nothing && return HTTP.Response(404, "no such notebook")
         HTTP.Response(303, ["Location" => "/n/" * open_notebook!(h, p)])
     end)
     HTTP.register!(router, "POST", "/api/hosted/new", req -> begin

@@ -271,6 +271,12 @@ function _sse_import(stream::HTTP.Stream, h)
     target = let t = strip(get(q, "target", "")); isempty(t) ? "" : expanduser(t); end
     runon = strip(get(q, "runon", ""))              # run-location chosen in the import dialog ("" = local/global)
     try
+        # On a hosted hub a bundle is unpacked into a folder of its own in the project's.
+        if !isempty(hosted_dir())
+            isempty(target) && (target = import_target(path))
+            (hosted_allows(path) && hosted_allows(target) && rstrip(normpath(target), '/') != hosted_dir()) ||
+                return emit("failed", "On this hub, a notebook is imported into a folder of its own in the project's folder")
+        end
         (isfile(path) && _has_bundle_footer(path)) ||
             return emit("failed", "Not a self-contained notebook (no Slate.bundle footer):\n$path")
         (!isempty(target) && isdir(target) && !isempty(readdir(target))) &&
