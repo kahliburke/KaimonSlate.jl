@@ -1029,7 +1029,8 @@ function create_tools(GateTool::Type)
     # A job handed back as a job id tells the agent that started it when it finishes, on gates
     # that can deliver notices (KaimonGate.notify_caller).
     let G = parentmodule(GateTool)
-        isdefined(G, :notify_caller) && NotebookServer.set_job_notices!(G.current_caller, G.notify_caller)
+        isdefined(G, :notify_caller) && NotebookServer.set_job_notices!(G.current_caller, G.notify_caller;
+            notified = isdefined(G, :caller_gets_notices) ? G.caller_gets_notices : () -> false)
     end
 
     # Run a mutating tool, then surface it in the chat panel IF an outside driver made the

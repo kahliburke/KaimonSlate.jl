@@ -583,8 +583,8 @@ struct ScratchJob
     caller::String                        # the agent session told when it finishes ("" = nobody)
     task::Task
     result::Ref{Union{Nothing,String}}    # filled by the task when the work finishes
-    done::Ref{Bool}
-    failed::Ref{Bool}                     # the work threw
+    done::Threads.Atomic{Bool}            # set after `result`, so a reader seeing it sees the result
+    failed::Threads.Atomic{Bool}          # the work threw
     promoted::Threads.Atomic{Bool}        # handed back as a job id (finishing in the grace window isn't)
     noticed::Threads.Atomic{Bool}         # the caller has been told it finished
 end
@@ -597,10 +597,26 @@ _new_scratch_id() = "sj" * string(Threads.atomic_add!(_SCRATCH_SEQ, 1) + 1)
 _scratch_grace() = something(tryparse(Float64, get(ENV, "KAIMONSLATE_SCRATCH_GRACE", "")), 30.0)
 
 # Telling an agent its job finished. The tool host sets this when its gate can deliver notices
-# (`set_job_notices!`): `caller()` names the agent whose tool call is running ("" for none) and
-# `notify(caller, content; meta...)` delivers. Unset, jobs are only collected by polling.
+# (`set_job_notices!`): `caller()` names the agent whose tool call is running ("" for none),
+# `notify(caller, content; meta...)` delivers, and `notified()` says whether that agent receives
+# notices. Unset, jobs are only collected by polling.
 const _JOB_NOTICES = Ref{Any}(nothing)
-set_job_notices!(caller::Function, notify::Function) = (_JOB_NOTICES[] = (; caller, notify); nothing)
+set_job_notices!(caller::Function, notify::Function; notified::Function = () -> false) =
+    (_JOB_NOTICES[] = (; caller, notify, notified); nothing)
+
+"""Whether the agent whose tool call is running will be told when its job finishes."""
+function _caller_notified()
+    h = _JOB_NOTICES[]
+    h === nothing && return false
+    return try; h.notified() === true; catch; false; end
+end
+
+"""How a promoted job's result is collected, for the reply that hands back its id."""
+_collect_hint(jid::AbstractString) = _caller_notified() ?
+    "You'll get a kaimon-jobs notice when it finishes, so there is no need to poll; collect it " *
+    "then with slate.check_eval(job=\"$jid\")." :
+    "Collect it with slate.check_eval(job=\"$jid\"). Do NOT sleep or stall to pass the time — " *
+    "waiting changes nothing about when it finishes."
 function _job_caller()
     h = _JOB_NOTICES[]
     h === nothing && return ""
@@ -617,12 +633,14 @@ tasks don't inherit task-local storage.
 """
 function _start_job(work::Function, nb::LiveNotebook, kind::AbstractString, errprefix::AbstractString)
     resultref = Ref{Union{Nothing,String}}(nothing)
-    doneref, failedref = Ref(false), Ref(false)
+    doneref, failedref = Threads.Atomic{Bool}(false), Threads.Atomic{Bool}(false)
     jid = _new_scratch_id()
     # Re-seed the gate request id that `progress` keys off, so in-run status lines
     # (`_note_run_progress`) still reach the caller during the grace window.
     rid = get(task_local_storage(), :gate_request_id, nothing)
-    task = @async begin
+    # Spawned, not @async: an @async task is pinned to the thread it was started on and waits
+    # behind anything else running there, which can hold the job (and its notice) indefinitely.
+    task = Threads.@spawn begin
         rid === nothing || task_local_storage(:gate_request_id, rid)
         r = try
             work()
@@ -700,9 +718,8 @@ function agent_scratch_eval_bg!(nb::LiveNotebook, source::AbstractString;
     r === nothing || return (; done = true, jobid = "", text = r)
     jid = job.id
     hint = "⏳ Still running after $(round(Int, grace))s — promoted to background job $jid. The eval keeps " *
-           "computing on the worker and its result is kept for you; collect it with " *
-           "slate.check_eval(job=\"$jid\"). Do NOT sleep or stall to pass the time — waiting changes " *
-           "nothing about when it finishes. The notebook's cell runs stay paused until it does."
+           "computing on the worker and its result is kept for you. " * _collect_hint(jid) *
+           " The notebook's cell runs stay paused until it does."
     return (; done = false, jobid = jid, text = hint)
 end
 
@@ -726,9 +743,8 @@ function _run_bg(work::Function, nb::LiveNotebook, label::AbstractString; grace:
     r === nothing || return (; done = true, jobid = "", text = r)
     jid = job.id
     hint = "⏳ still running$(grace > 0 ? " after $(round(Int, grace))s" : "") — promoted to " *
-           "background job $jid. The run continues on the worker and its result is kept for you; " *
-           "collect it with slate.check_eval(job=\"$jid\"). Do NOT sleep or stall to pass the time — " *
-           "waiting changes nothing about when it finishes. Cell RUNS queue behind this one, but " *
+           "background job $jid. The run continues on the worker and its result is kept for you. " *
+           _collect_hint(jid) * " Cell RUNS queue behind this one, but " *
            "reads (read/inspect/api/search_docs) and run=false edits work right now."
     return (; done = false, jobid = jid, text = hint)
 end
@@ -759,9 +775,12 @@ function scratch_check(jobid::AbstractString)
         lock(_SCRATCH_LOCK) do; delete!(_SCRATCH_JOBS, job.id); end
         return something(job.result[], "(no result)")
     end
+    told = job.promoted[] && !isempty(job.caller) && job.caller == _job_caller() && _caller_notified()
     return "⏳ Scratch job $jobid still running ($(round(Int, time() - job.started))s elapsed)" *
-           _userprog_note(job.nb) * ". Poll again with slate.check_eval once you've run out of other " *
-           "work — sleeping between polls only spends your time, not the job's."
+           _userprog_note(job.nb) * (told ?
+           ". You'll get a kaimon-jobs notice when it finishes; no need to poll." :
+           ". Poll again with slate.check_eval once you've run out of other " *
+           "work — sleeping between polls only spends your time, not the job's.")
 end
 
 """What a `run=false` write left behind, for its return string.

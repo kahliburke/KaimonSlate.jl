@@ -949,6 +949,16 @@ end
         _, body, meta = next_notice()
         @test meta[:kind] == "slate.add_cell" && meta[:status] == "error" && occursin("boom", body)
 
+        # An agent that receives notices is told it needn't poll, here and when it does check.
+        NS.set_job_notices!(() -> caller[], (c, body; meta...) -> put!(notices, (c, body, Dict(meta)));
+                            notified = () -> true)
+        r = NS._run_bg(nb, "run cellD"; grace = 0) do
+            sleep(1.0); "z"
+        end
+        @test occursin("no need to poll", r.text) && !occursin(r"(?i)\bsleep"a, r.text)
+        @test occursin("no need to poll", NS.scratch_check(r.jobid))
+        @test next_notice() !== nothing
+
         # A call with no agent behind it (the notebook's own assistant) tells nobody.
         caller[] = ""
         r = NS._run_bg(nb, "run cellC"; grace = 0) do
