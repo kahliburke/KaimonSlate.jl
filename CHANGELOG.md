@@ -12,6 +12,10 @@ were written when they went out. They are marked.
 
 ## [Unreleased]
 
+### Added
+
+- A background job (an `eval`, `run`, `add_cell` or `edit_cell` handed back as a job id) tells the agent that started it when it finishes, under a Kaimon whose KaimonGate has `notify_caller` and with Kaimon's job-notice bridge set up, so the agent doesn't have to poll `check_eval`.
+
 ## [2.5.0] - 2026-11-30
 
 ### Added
