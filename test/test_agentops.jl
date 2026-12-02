@@ -934,7 +934,7 @@ end
         c, body, meta = n
         @test c == "agent-1"
         @test meta[:kind] == "slate.run" && meta[:id] == r.jobid && meta[:status] == "ok"
-        @test occursin("x = 3", body) && occursin("check_eval", body) && occursin(nb.id, body)
+        @test occursin("Result: x = 3. Collect", body) && occursin("check_eval", body) && occursin(nb.id, body)
         @test occursin("x = 3", NS.scratch_check(r.jobid))     # still collectable after the notice
         sleep(0.2); @test !isready(notices)                      # told once
 

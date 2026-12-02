@@ -668,7 +668,7 @@ function _notice_if_finished(jid::AbstractString)
     length(excerpt) > 240 && (excerpt = first(excerpt, 240) * "…")
     body = "Background $(job.kind) job $(job.id) on notebook $(job.nb) " *
            (job.failed[] ? "failed" : "finished") * " after $(secs)s." *
-           (isempty(excerpt) ? "" : " Result: $excerpt") *
+           (isempty(excerpt) ? "" : " Result: $excerpt" * (endswith(excerpt, r"[.…!?]") ? "" : ".")) *
            " Collect it with slate.check_eval(notebook=\"$(job.nb)\", job=\"$(job.id)\")."
     try
         h.notify(job.caller, body; kind = job.kind, id = job.id, status = status)
