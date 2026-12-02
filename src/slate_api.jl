@@ -651,6 +651,28 @@ No-op if nothing declares `name`, and inert on a standalone run. Distinct from t
         The point of writing a tool call as a cell is that agent actions become part of the
         document: durable, inspectable, and re-runnable, instead of happening off-page in a
         transcript nobody keeps."""),
+    SlateApiEntry("@agent_tool", "Session tools",
+        "Offer a function the notebook defines to agents as a tool: `@agent_tool f(x::Int) = …`.",
+        ["offer a tool", "expose", "mcp", "agent", "declare a tool", "notebook tool", "share a function"],
+        "@agent_tool [name = \"…\"] [access = :view] function f(args…; kwargs…) … end",
+        """Define a function and offer it to agents as a tool, its docstring the tool's description and
+        its signature its parameters (`Int`, `Float64`, `String`, `Bool`, `Vector{…}`; other types are
+        passed as strings). It runs in this notebook's worker, with the notebook's packages and values.
+        ```julia
+        \"\"\"
+            shot_energy(shot::Int; window::Float64 = 1.0) -> String
+
+        The stored energy of shot `shot`, averaged over `window` seconds.
+        \"\"\"
+        @agent_tool access = :view function shot_energy(shot::Int; window::Float64 = 1.0)
+            string(mean(energy(shot, window)))
+        end
+        ```
+        On a hub of one's own the worker offers it to the agents of the Kaimon server once the cell
+        runs. On a hosted project's hub the knowledge base serves it as `<project>_<name>` to the
+        people of the project: viewers too with `access = :view`, otherwise contributors. `name`
+        renames the tool. Options are written out, not computed, since a hosted hub reads them from
+        the notebook's source."""),
     SlateApiEntry("slate_tools", "Session tools",
         "List the gate tools this session exposes, with parameter counts and summaries.",
         ["what tools", "available", "discover", "mcp", "agent", "registry"],

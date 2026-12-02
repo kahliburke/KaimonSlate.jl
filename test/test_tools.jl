@@ -307,3 +307,67 @@ const RE = ReportEngine
     end
 
 end
+
+@testset "tools a notebook offers agents" begin
+
+    src = raw"""
+        using Statistics
+
+        \"\"\"
+            shot_energy(shot::Int; window::Float64 = 1.0) -> String
+
+        The stored energy of shot `shot`.
+        \"\"\"
+        @agent_tool access = :view function shot_energy(shot::Int, label::String = "";
+                                                        window::Float64 = 1.0, ids::Vector{Int}, tag)
+            "E"
+        end
+
+        @agent_tool name = "fib" fibs(n::Integer) = n
+        plain(x) = x
+        """
+
+    @testset "declarations are read from the source" begin
+        d = RE.agent_tool_decls(src)
+        @test [x["name"] for x in d] == ["shot_energy", "fib"]
+        e = d[1]
+        @test e["function"] == "shot_energy" && e["access"] == "view"
+        @test occursin("stored energy", e["description"])
+        p = e["schema"]["properties"]
+        @test p["shot"] == Dict("type" => "integer")
+        @test p["label"]["type"] == "string" && p["window"]["type"] == "number"
+        @test p["ids"] == Dict("type" => "array", "items" => Dict("type" => "integer"))
+        @test p["tag"] == Dict{String,Any}()
+        @test Set(e["schema"]["required"]) == Set(["shot", "ids", "tag"])
+        @test d[2]["function"] == "fibs" && d[2]["access"] == "contribute" && d[2]["description"] == ""
+    end
+
+    @testset "source without declarations, or that does not parse, declares none" begin
+        @test isempty(RE.agent_tool_decls("f(x) = x"))
+        @test isempty(RE.agent_tool_decls("@agent_tool function ("))
+        @test isempty(RE.agent_tool_decls("@agent_tool access = :all f(x) = x"))
+    end
+
+    @testset "@agent_tool defines the function, documented, and offers it" begin
+        m = Module(:AgentToolNb)
+        offered = Tuple{String,Any}[]
+        offer = (n, f) -> push!(offered, (n, f))
+        Core.eval(m, :(const __slate_offer_tool = $offer))
+        Core.eval(m, :(macro agent_tool(args...) $(RE._agent_tool_expand)(args...) end))
+        Core.eval(m, Meta.parseall(src))
+        @test Base.invokelatest(m.shot_energy, 3; ids = [1], tag = 0) == "E"
+        @test [n for (n, _) in offered] == ["shot_energy", "fib"]
+        @test offered[2][2] === m.fibs
+        @test occursin("stored energy", string(Base.Docs.doc(m.shot_energy)))
+    end
+
+    @testset "bad options are refused" begin
+        @test_throws ErrorException RE._agent_tool_expand(:(access = :all), :(f(x) = x))
+        @test_throws ErrorException RE._agent_tool_expand(:(colour = "red"), :(f(x) = x))
+        @test_throws ErrorException RE._agent_tool_expand(:(x + 1))
+    end
+
+    @testset "without a running gate nothing is offered" begin
+        @test RE._offer_agent_tool("t", identity) === nothing
+    end
+end

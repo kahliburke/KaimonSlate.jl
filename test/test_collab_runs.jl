@@ -1038,15 +1038,34 @@ end
         call(Dict("tool" => "read", "notebook" => "survey"); headers = ["X-Zemi-Name" => "Claude for Bea"])
         @test length(NS.provenance(nb)) == 1                                                  # nothing added, nothing recorded
         @test first(call(Dict("tool" => "dbg_eval", "notebook" => "survey"))) == 400        # not a notebook tool here
-        @test first(call(Dict("tool" => "read", "notebook" => "../etc/passwd"))) == 400
+        @test first(call(Dict("tool" => "read", "notebook" => "../etc/passwd"))) == 404     # not one of the project's
         @test first(call(Dict("tool" => "read", "notebook" => "missing"))) == 404
         n = length(ran)
         withenv("KAIMONSLATE_HOSTED" => nothing) do
             @test first(call(Dict("tool" => "read", "notebook" => "survey"))) == 404        # a hub of one's own has no such route
         end
         @test length(ran) == n
+        # A tool that takes no notebook runs without one.
+        st, b = call(Dict("tool" => "api", "args" => Dict("topic" => "echart")))
+        @test st == 200 && last(ran) == ("api", Dict("topic" => "echart"))
+        # The catalog: Slate's tools as described by what started the hub, and the notebooks' own,
+        # read from their source.
+        write(joinpath(dir, "tools.jl"), "#%% code id=t\n\"\"\"\nThe first numbers.\n\"\"\"\n@agent_tool access = :view fib(n::Int) = n\n")
+        NS.HOSTED_TOOL_INFO[] = t -> (; description = "about $t", schema = Dict("type" => "object", "properties" => Dict()))
+        catalog(secret) = (r = NS.hosted_tools_response(hub, NS.HTTP.Request("GET", "/api/hosted/tools", ["X-Zemi-Hub-Secret" => secret]));
+                           (r.status, isempty(r.body) ? Dict() : NS.JSON.parse(String(r.body))))
+        @test first(catalog("wrong")) == 403
+        st, c = catalog("s3cret")
+        @test st == 200 && [t["name"] for t in c["tools"]] == collect(NS.HOSTED_AGENT_TOOLS) && c["tools"][1]["description"] == "about read"
+        nt = only(c["notebook_tools"])
+        @test nt["name"] == "fib" && nt["notebook"] == "tools.jl" && nt["cell"] == "t" && nt["access"] == "view" &&
+              nt["description"] == "The first numbers." && nt["schema"]["required"] == ["n"]
+        # A declared tool is called by its notebook; one it does not declare is refused.
+        st, b = call(Dict("tool" => "nope", "notebook" => "survey", "declared" => true))
+        @test st == 200 && b["result"] == "⛔ survey.jl offers no tool nope"
     finally
         NS.HOSTED_TOOLS[] = nothing
+        NS.HOSTED_TOOL_INFO[] = nothing
         try NS.stop_hub(hub) catch end
         for (k, v) in old; v === nothing ? delete!(ENV, k) : (ENV[k] = v); end
     end

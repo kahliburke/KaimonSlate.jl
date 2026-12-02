@@ -2440,6 +2440,11 @@ function _populate_notebook_ns!(m::Module; echart, EChart, slate_table, SlateTab
     Core.eval(m, :(macro tool(ex)
         $(_tool_expand)(ex)     # escapes the VALUES only — see `_tool_expand`
     end))
+    # `@agent_tool function f(…) … end` — offer `f` to agents as a tool (agent_tools.jl).
+    Core.eval(m, :(const __slate_offer_tool = $_offer_agent_tool))
+    Core.eval(m, :(macro agent_tool(args...)
+        $(_agent_tool_expand)(args...)
+    end))
     # ── Reactive async primitives (reactive.jl) ──────────────────────────────────
     Core.eval(m, :(const Reactive = $Reactive))
     Core.eval(m, :(const pause = $pause))

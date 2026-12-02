@@ -3039,6 +3039,7 @@ function _make_router(h::Hub)
                    "busy" => hosted_busy(h))))
     # A notebook tool run for an agent, from the hub's knowledge base (collab.jl).
     HTTP.register!(router, "POST", "/api/hosted/tool", req -> hosted_tool_response(h, req))
+    HTTP.register!(router, "GET", "/api/hosted/tools", req -> hosted_tools_response(h, req))
     # The events of an agent the knowledge base runs for the Agent panel (collab.jl).
     HTTP.register!(router, "POST", "/api/hosted/agent-events", req -> hosted_agent_events_response(req))
     # A hosted notebook opened by its file's name, as the knowledge base's project page links to it.

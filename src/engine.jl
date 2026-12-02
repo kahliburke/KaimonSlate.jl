@@ -1229,6 +1229,7 @@ include(joinpath(@__DIR__, "worker_debug.jl")) # cell stepper (shared with the w
 include(joinpath(@__DIR__, "profile.jl"))      # cell profiler (shared with the worker)
 include(joinpath(@__DIR__, "tables.jl"))    # SlateTable / slate_table (used by capture.jl)
 include(joinpath(@__DIR__, "tools.jl"))     # slate_tool / @tool / slate_tools — gate tool calls as cell values
+include(joinpath(@__DIR__, "agent_tools.jl")) # @agent_tool — a function a notebook offers agents as a tool
 include(joinpath(@__DIR__, "slate_matrix.jl")) # slate_matrix — auto-render for AbstractMatrix (used by capture.jl)
 include(joinpath(@__DIR__, "trace.jl"))     # @trace / SlateTrace inline value tracing (engine + worker)
 include(joinpath(@__DIR__, "paged.jl"))     # PagedProvider / SlatePagedTable / slate_query
