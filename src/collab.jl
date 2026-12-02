@@ -38,10 +38,11 @@ end
     collab_ticket(nb, kb, project) -> NamedTuple
 
 A ticket to notebook `nb`'s room in `project` at knowledge base `kb` (its address): `(; ok = true,
-ws, room, name, expires, rooms, origin, project, hub_key, hub_keys)`, `ws` the WebSocket to open,
-`name` the person's as the knowledge base knows them, `rooms` the project's rooms with someone in
-them, `hub_key` this hub's CURVE public key and `hub_keys` the keys the knowledge base vouches for
-in the room; or `(; ok = false, status, signin, error)`, `signin` when signing in there would help.
+ws, room, name, expires, rooms, origin, project, hub_key, hub_keys, hub_starting)`, `ws` the WebSocket
+to open, `name` the person's as the knowledge base knows them, `rooms` the project's rooms with someone
+in them, `hub_key` this hub's CURVE public key, `hub_keys` the keys the knowledge base vouches for in
+the room, and `hub_starting` when the knowledge base started its project's hosted hub, which keeps the
+room's notebook; or `(; ok = false, status, signin, error)`, `signin` when signing in there would help.
 """
 function collab_ticket(nb, kb::AbstractString, project::AbstractString; members = nothing)
     origin = _bib_origin(String(strip(kb)))
@@ -80,7 +81,8 @@ function collab_ticket(nb, kb::AbstractString, project::AbstractString; members 
     _room_kb!(nb, origin, key)
     ws = replace(origin, r"^http"i => "ws") * String(t["path"]) * "?ticket=" * String(t["ticket"])
     return (; ok = true, ws, room = String(t["room"]), name = String(get(t, "name", "")), expires = String(get(t, "expires", "")),
-            rooms = get(t, "rooms", Any[]), origin, project = key, hub_key, hub_keys = get(t, "hub_keys", Any[]))
+            rooms = get(t, "rooms", Any[]), origin, project = key, hub_key, hub_keys = get(t, "hub_keys", Any[]),
+            hub_starting = get(t, "hub_starting", false) === true)
 end
 
 # ── Hosted by a knowledge base ───────────────────────────────────────────────────────────────────

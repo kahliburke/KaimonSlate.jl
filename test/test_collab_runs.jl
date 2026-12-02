@@ -768,7 +768,7 @@ end
 
         @test haskey(NS.collab_members(nb), "error")                          # shared in no room yet
         t = NS.collab_ticket(nb, "https://kb.example.org", "RF"; members = [2])
-        @test t.ok && last(only(sent))["members"] == [2]
+        @test t.ok && last(only(sent))["members"] == [2] && !t.hub_starting
         NS.collab_ticket(nb, "https://kb.example.org", "RF")
         @test !haskey(last(last(sent)), "members")                           # no choice: left as it is
         NS.collab_shared!(nb, t.origin, t.project)

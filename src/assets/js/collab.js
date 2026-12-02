@@ -76,6 +76,7 @@
   border:1px solid color-mix(in srgb,var(--c) 55%,transparent);background:color-mix(in srgb,var(--c) 12%,transparent)}
 .collab-who .cw-tag.unshared{--c:var(--dim,#6a7090);border-style:dashed}
 .collab-who .cw-tag.cw-by{--c:var(--dim,#6a7090);border-color:transparent} .cell:not(:hover) .collab-who .cw-by{display:none}
+.cw-waiting{max-width:900px;margin:14px auto;padding:10px 14px;border:1px dashed var(--dim,#6a7090);border-radius:8px;color:var(--dim,#6a7090);font-size:13px}
 #cowrite-status{display:inline-flex;align-items:center;gap:0;padding-right:8px}
 #cowrite-status .cw-dot{width:7px;height:7px;margin-right:7px;border-radius:50%;background:var(--dim,#6a7090)}
 #cowrite-status .cw-dot.ok{background:var(--green,#56d364)} #cowrite-status .cw-dot.wait{background:var(--gold,#ffd700)}
@@ -429,6 +430,27 @@
     const i = S.order.toArray().indexOf(id);
     if (i >= 0) S.order.delete(i, 1);
     S.meta.delete(id); S.texts.delete(id); S.committed.delete(id);
+  }
+
+  // A copy opened to join a room is empty until someone in the room sends the notebook: it says so,
+  // and that the project's hub is starting when the knowledge base started it to send it.
+  function waitForRoom(hubStarting) {
+    let el = document.getElementById('cw-waiting');
+    const nb = document.getElementById('nb');
+    if (!el && nb) { el = document.createElement('div'); el.id = 'cw-waiting'; el.className = 'cw-waiting'; nb.parentNode.insertBefore(el, nb); }
+    if (!el) return;
+    el.textContent = hubStarting ? "Waiting for the notebook: its project's hub is starting, which takes a minute or two."
+                                 : 'Waiting for the notebook from the others in its room…';
+    clearTimeout(S.waitTimer);
+    S.waitTimer = setTimeout(() => {
+      const e = document.getElementById('cw-waiting');
+      if (e) e.textContent = 'No one in the room has sent this notebook yet. It fills when someone who has it open is in the room.';
+    }, hubStarting ? 300000 : 45000);
+  }
+  function doneWaiting() {
+    if (S) clearTimeout(S.waitTimer);
+    const e = document.getElementById('cw-waiting');
+    if (e) e.remove();
   }
 
   // Start the room from this notebook, unless someone already has.
@@ -1310,7 +1332,7 @@
       for (const e of evs) { const id = e.path && e.path[0]; if (typeof id === 'string') previewSoon(id); }
       bindAll();
     });
-    const roomChanged = ev => { if (!ev.transaction.local && S.base) reconcileSoon(); };
+    const roomChanged = ev => { if (S.order.length > 0) doneWaiting(); if (!ev.transaction.local && S.base) reconcileSoon(); };
     S.order.observe(roomChanged);
     S.meta.observe(roomChanged);
     ui.say('Joining ' + t.room + '…');
@@ -1318,9 +1340,11 @@
       if (!S) return;
       // An empty room is started by the carrier among this hub's pages; the others take it from there.
       if (S.order.length === 0 && !carrier()) { setTimeout(begin, 200); return; }
+      const empty = cells().length === 0;
       const started = seed();
       if (!started) adopt();
-      ui.say(started ? 'You started the room from this copy.' : '');
+      ui.say(started && !empty ? 'You started the room from this copy.' : '');
+      if (empty && S.order.length === 0 && !HOSTED) waitForRoom(t.hub_starting === true);
       bindAll();
       reconcile();
     });
@@ -1356,6 +1380,7 @@
   function leave() {
     sessionStorage.removeItem(inRoomKey());
     if (!S) return;
+    doneWaiting();
     const s = S;
     S = null;
     inRoom(false);
