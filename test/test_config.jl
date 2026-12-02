@@ -390,3 +390,22 @@ end
     write_manifest(Dict("Local" => [Dict("uuid" => string(Base.UUID(1)), "path" => joinpath(env, "nope"))]))
     @test !KS._manifest_installed(env)
 end
+
+# The scratch spaces' paths are the depot this process runs with, read when asked: an image or a shared
+# install compiles the package in one depot and runs it from another.
+@testset "scratch paths follow the depot run with" begin
+    d = mktempdir()
+    pushfirst!(DEPOT_PATH, d)
+    try
+        withenv("KAIMONSLATE_ASSET_CACHE" => nothing) do
+            @test KS.NotebookServer._vendor_cache() == joinpath(d, "scratchspaces", "kaimonslate-assets")
+        end
+        withenv("KAIMONSLATE_ASSET_CACHE" => joinpath(d, "assets")) do
+            @test KS.NotebookServer._vendor_cache() == joinpath(d, "assets")
+        end
+        @test KS.ReportEngine._kgate_env_root() == joinpath(d, "scratchspaces", "kaimonslate-kgate")
+        @test KS.ReportEngine._infra_env_root() == joinpath(d, "scratchspaces", "kaimonslate-infra")
+    finally
+        popfirst!(DEPOT_PATH)
+    end
+end

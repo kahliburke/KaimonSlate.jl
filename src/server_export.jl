@@ -2954,8 +2954,7 @@ end
 # mode exists to prevent. A target that is already local passes through; one that can't be fetched keeps
 # its remote url, degrading to online behaviour for that module rather than shipping a dead import —
 # the same trade `_lib_script` makes for a library.
-# A function, not a const: `_VENDOR_CACHE` lives in server_hub.jl and this must not depend on include order.
-_import_cache_dir() = joinpath(_VENDOR_CACHE, "imports")
+_import_cache_dir() = joinpath(_vendor_cache(), "imports")
 
 _is_remote_url(u::AbstractString) = startswith(u, "http://") || startswith(u, "https://")
 

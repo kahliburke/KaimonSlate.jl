@@ -11,8 +11,9 @@
 # directory is removed by the next warm.
 const _VENDOR_JSON = joinpath(@__DIR__, "assets", "vendor.json")
 const _VENDOR_LOCK_JSON = joinpath(@__DIR__, "assets", "vendor.lock.json")
-const _VENDOR_CACHE = get(ENV, "KAIMONSLATE_ASSET_CACHE",
-                          joinpath(get(DEPOT_PATH, 1, joinpath(homedir(), ".julia")), "scratchspaces", "kaimonslate-assets"))
+# Read when asked, so the depot (or KAIMONSLATE_ASSET_CACHE) is this process's, not the one it was compiled with.
+_vendor_cache() = get(ENV, "KAIMONSLATE_ASSET_CACHE",
+                      joinpath(get(DEPOT_PATH, 1, joinpath(homedir(), ".julia")), "scratchspaces", "kaimonslate-assets"))
 const _VENDOR_LOCK = ReentrantLock()
 
 _vendor_ctype(p) = site_content_type(String(p))   # serve/mime_types.jl
@@ -72,7 +73,7 @@ function _vendor_file(pkg::AbstractString, sub::AbstractString)
     ver = _vendor_version(pkg, man)
     sri = _vendor_locked_sri(pkg, sub, ver)
     sri === nothing && return nothing
-    dest = joinpath(_VENDOR_CACHE, pkg, ver, sub)
+    dest = joinpath(_vendor_cache(), pkg, ver, sub)
     isfile(dest) && return dest
     return lock(_VENDOR_LOCK) do
         isfile(dest) && return dest
@@ -120,7 +121,7 @@ function _vendor_warm!()
         entry = get(lk, pkg, nothing)
         if entry isa AbstractDict && get(entry, "version", nothing) == ver
             for (sub, sri) in get(entry, "files", Dict())
-                dest = joinpath(_VENDOR_CACHE, pkg, ver, sub)
+                dest = joinpath(_vendor_cache(), pkg, ver, sub)
                 isfile(dest) && _vendor_sri(read(dest)) != sri && rm(dest; force = true)
                 _vendor_file(pkg, sub)
             end
@@ -131,7 +132,7 @@ end
 
 # Remove the cached versions of `pkg` other than `keep`.
 function _vendor_prune!(pkg::AbstractString, keep::AbstractString)
-    dir = joinpath(_VENDOR_CACHE, pkg)
+    dir = joinpath(_vendor_cache(), pkg)
     isdir(dir) || return
     for v in readdir(dir)
         v == keep || rm(joinpath(dir, v); recursive = true, force = true)

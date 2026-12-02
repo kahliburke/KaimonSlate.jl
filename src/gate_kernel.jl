@@ -93,8 +93,10 @@ const _INFRA_ENV = joinpath(@__DIR__, "worker_infra")
 # (`Pkg.develop(path) + instantiate` in a subprocess — never Pkg.activate in-process) and
 # put THAT on the worker's LOAD_PATH. Falls back to the raw dir (the old behaviour, fine
 # for a dev checkout) when the build fails; the build log stays in the env dir.
-const _KGATE_ENV_ROOT = joinpath(get(DEPOT_PATH, 1, joinpath(homedir(), ".julia")),
-                                 "scratchspaces", "kaimonslate-kgate")
+# The depot is the one this process runs with, read when asked: a const would keep the depot the
+# package was compiled in, which an image or a shared install compiles in one place and runs from another.
+_scratch_root(name) = joinpath(get(DEPOT_PATH, 1, joinpath(homedir(), ".julia")), "scratchspaces", name)
+_kgate_env_root() = _scratch_root("kaimonslate-kgate")
 const _KGATE_ENV_LOCK = ReentrantLock()
 
 # ── Worker-env build diagnosis ───────────────────────────────────────────────────────────────────
@@ -127,7 +129,7 @@ function _kgate_env()::String
     # changed deps) or a Julia bump rebuilds; source edits in a dev checkout need no rebuild
     # (develop(path) tracks them live).
     key = string(hash((kgate, read(proj, String), string(VERSION))); base = 16)
-    dir = joinpath(_KGATE_ENV_ROOT, key)
+    dir = joinpath(_kgate_env_root(), key)
     lock(_KGATE_ENV_LOCK) do
         isfile(joinpath(dir, ".ready")) && return dir
         @info "slate: preparing the worker's KaimonGate environment (once per Kaimon version)…" dir
@@ -167,8 +169,7 @@ end
 # Julia version) by instantiating a copy in a subprocess into a scratchspace, and put THAT on LOAD_PATH.
 # `worker_infra/Project.toml` (deps + [compat] + the SEB [sources] path) is the source of truth; the
 # SEB path-dev tracks source edits live, so only a deps/Julia change rebuilds.
-const _INFRA_ENV_ROOT = joinpath(get(DEPOT_PATH, 1, joinpath(homedir(), ".julia")),
-                                 "scratchspaces", "kaimonslate-infra")
+_infra_env_root() = _scratch_root("kaimonslate-infra")
 const _INFRA_ENV_LOCK = ReentrantLock()
 
 # The rewritten path below lands inside a TOML BASIC string, where `\` is the ESCAPE character. A
@@ -196,7 +197,7 @@ function _infra_env()::String
     # Key by every Project.toml (a new dep/compat here, in SEB, SlateWorker or KaimonGate) + the source
     # paths + Julia. A source edit needs no rebuild (path-dev tracks it live), mirroring `_kgate_env()`.
     key = string(hash((ptoml, rd(sebproj), seb, rd(swproj), sw, rd(kgproj), kgate, string(VERSION))); base = 16)
-    dir = joinpath(_INFRA_ENV_ROOT, key)
+    dir = joinpath(_infra_env_root(), key)
     lock(_INFRA_ENV_LOCK) do
         isfile(joinpath(dir, ".ready")) && return dir
         @info "slate: preparing the worker's infra environment (SlateWorker + Revise + ExpressionExplorer + SlateExtensionsBase; once per Julia version)…" dir

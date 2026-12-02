@@ -107,7 +107,7 @@ _asset(body, ctype) = HTTP.Response(200, ["Content-Type" => ctype, "Cache-Contro
 # unloaded id — under its ORIGINAL id, so the browser's existing /n/<id> URL
 # resolves again and it resyncs automatically (no page reload, edits preserved).
 const _REOPEN_LOCK = ReentrantLock()
-_registry_file(h::Hub) = joinpath(_VENDOR_CACHE, "open-notebooks-$(h.port).json")
+_registry_file(h::Hub) = joinpath(_vendor_cache(), "open-notebooks-$(h.port).json")
 
 # Snapshot the current registry to disk. Reentrant-lock safe (callers may already hold h.lock).
 function _persist_registry!(h::Hub)
