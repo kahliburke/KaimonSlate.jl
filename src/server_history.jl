@@ -1802,7 +1802,7 @@ function state_json(nb::LiveNotebook)
         "savedAt" => (try; round(Int, mtime(abspath(nb.path))); catch; 0; end))
     # The project ROOT (dir holding the nearest Project.toml above the notebook) — so "open
     # project in VS Code" opens the project, not the notebooks/ subdir. Omitted when detached.
-    let proj = Base.current_project(dirname(abspath(nb.path)))
+    let proj = notebook_project(nb.path)
         proj === nothing || (meta["project"] = dirname(proj))
     end
     meta["hotreload"] = get(nb.report.meta, "hotreload", true)   # /src auto-reload toggle (default on)

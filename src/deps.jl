@@ -197,6 +197,15 @@ function _summarize_functions!(cell::Cell, stmts)
     return cell
 end
 
+# A cell's top-level statements, with `begin … end` blocks opened: a block at top level makes no
+# scope, so a `using` inside one brings its names in as it does written bare.
+function _toplevel_statements(top)
+    out = Any[]
+    add!(s) = s isa Expr && s.head === :block ? foreach(add!, s.args) : push!(out, s)
+    foreach(add!, top isa Expr && top.head === :toplevel ? top.args : Any[top])
+    return out
+end
+
 # Leaf name a dotted/`as` import path binds: `A.B.C` → :C, `M as L` → :L.
 _leaf_name(s::Symbol) = s
 _leaf_name(e::Expr) = e.head === :. ? (e.args[end] isa Symbol ? e.args[end] : nothing) :
@@ -809,7 +818,7 @@ function _infer_bindings_uncached!(cell::Cell)
     # only when called. No cell writes a dotted name, so these make no edge; they let a source edit
     # to `Pkg.f` find the cell.
     _dotted_paths!(cell.reads, top)
-    stmts = (top isa Expr && top.head === :toplevel) ? top.args : Any[top]
+    stmts = _toplevel_statements(top)
 
     # `@bind name W(…)` statements: the bound name is a WRITE, the widget call's free
     # vars are READS (so `Slider(1:step:hi)` makes the cell depend on `step`/`hi`). No
@@ -1947,7 +1956,7 @@ function refine_usings!(report::Report, kernel::Kernel = InProcessKernel(); rebu
         # and leaving it un-tried lets a later successful run refine it.
         (refines_analysis(c.kind) && c.state == FRESH && :opaque in c.flags) || continue
         top = try; Meta.parseall(c.source); catch; continue; end
-        stmts = (top isa Expr && top.head === :toplevel) ? top.args : Any[top]
+        stmts = _toplevel_statements(top)
         for s in stmts
             s isa LineNumberNode && continue
             _import_names(s) === nothing && append!(pending, _using_module_paths(s))
@@ -2007,7 +2016,7 @@ function unresolved_using_paths_by_side(report::Report, side)
     for c in report.cells
         (refines_analysis(c.kind) && :opaque in c.flags) || continue
         top = try; Meta.parseall(c.source); catch; continue; end
-        stmts = (top isa Expr && top.head === :toplevel) ? top.args : Any[top]
+        stmts = _toplevel_statements(top)
         for s in stmts
             s isa LineNumberNode && continue
             _import_names(s) === nothing && append!(get!(by, String(side(c)), String[]), _using_module_paths(s))

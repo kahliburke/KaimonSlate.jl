@@ -469,6 +469,21 @@ ReportEngine.module_help(::CountingKernel, ::ReportEngine.Report, ::AbstractStri
         @test "b" in dependents_of(r, Set(["setup"]))        # editing it restales downstream
     end
 
+    @testset "a `using` inside a top-level begin block brings its names in as one written bare" begin
+        c = Cell("c", CODE, "begin\n    import Pkg\n    using NotLoadedAnywherePkg\n    ready = true\nend")
+        infer_bindings!(c)
+        @test :opaque in c.flags && :ready in c.writes && :Pkg in c.writes
+        # A cell reading what the `using` brings waits for it, whether its exports are known yet or not.
+        r = parse_report("#%% code id=setup\nbegin\n    using Dates\n    \"ready\"\nend\n" *
+                         "#%% code id=data\nd = Date(2024, 1)")
+        build_dependencies!(r)
+        @test "setup" in findcell(r, "data").deps
+        @test "data" in dependents_of(r, Set(["setup"]))
+        # `let` makes a scope: what is inside it is not the cell's top level.
+        l = Cell("l", CODE, "let\n    y = 1\nend"); infer_bindings!(l)
+        @test !(:y in l.writes)
+    end
+
     @testset "precise import binds names, is NOT a blanket barrier" begin
         # `import X` / `import X: a` / `using X: a` bring KNOWN names → recorded as writes, so a
         # self-contained import doesn't chain every cell below it (only cells that USE the name dep).

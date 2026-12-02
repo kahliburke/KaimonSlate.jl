@@ -537,7 +537,7 @@ function _select_kernel(path::AbstractString, report; threads::AbstractString = 
     # so it inlines as a huge base64 blob. Project ⇒ the project dir; detached ⇒ the per-notebook fork-env
     # dir (a stable location that resolves identically on the hub and every region worker). The gate
     # branches below re-affirm this with their own values; this makes the in-process path get it too.
-    proj = Base.current_project(dirname(abspath(path)))
+    proj = notebook_project(path)
     enclosing = proj === nothing ? "" : dirname(proj)
     report.meta["assetbase"] = isempty(enclosing) ? ReportEngine.notebook_env_dir(path) : enclosing
     # Where the `.jl` itself lives — the fallback for a relative read the asset base doesn't have
@@ -574,7 +574,7 @@ function _select_kernel(path::AbstractString, report; threads::AbstractString = 
             transport = length(parts) >= 2 && !isempty(strip(parts[2])) ? Symbol(strip(parts[2])) : :tunnel
             pport  = length(parts) >= 3 ? something(tryparse(Int, strip(parts[3])), 0) : 0
             psport = length(parts) >= 4 ? something(tryparse(Int, strip(parts[4])), 0) : 0
-            proj = Base.current_project(dirname(abspath(path)))
+            proj = notebook_project(path)
             parent = proj === nothing ? "" : dirname(proj)
             report.meta["assetbase"] = parent
             # The LOCAL env to REPLICATE on the remote so packages/dev-sources match exactly: the notebook's
@@ -596,7 +596,7 @@ function _select_kernel(path::AbstractString, report; threads::AbstractString = 
             return ReportEngine.GateKernel(rproj; parent = parent, threads = threads, target = target,
                                            label = basename(abspath(path)))
         end
-        proj = Base.current_project(dirname(abspath(path)))
+        proj = notebook_project(path)
         parent = proj === nothing ? "" : dirname(proj)
         envdir = ReportEngine.notebook_env_dir(path)
         ReportEngine.mark_notebook_env!(envdir, path)
@@ -1408,7 +1408,7 @@ end
 function _nb_origin_env(nb::LiveNotebook)
     envdir = ReportEngine.notebook_env_dir(nb.path)
     isfile(joinpath(envdir, "Project.toml")) && return envdir
-    proj = Base.current_project(dirname(abspath(nb.path)))
+    proj = notebook_project(nb.path)
     return proj === nothing ? "" : dirname(proj)
 end
 
@@ -1450,7 +1450,7 @@ function _nb_sysimages(nb::LiveNotebook)
 end
 
 # The project a notebook sits in, "" for none.
-_nb_project(nb::LiveNotebook) = (p = Base.current_project(dirname(abspath(nb.path))); p === nothing ? "" : dirname(p))
+_nb_project(nb::LiveNotebook) = (p = notebook_project(nb.path); p === nothing ? "" : dirname(p))
 
 # Ask the page to offer preparing the region (prepare.js). Pushed on every explicit run that meets the
 # wait, so a dialog dismissed once comes back when the person runs the cell again.
@@ -2641,7 +2641,7 @@ function _region_kernel!(nb::LiveNotebook, name::String; preparing::Bool = false
                 Threads.@spawn try; ReportEngine._drop_kernel_conn!(old); catch; end
             end
         end
-        proj = Base.current_project(dirname(abspath(nb.path)))
+        proj = notebook_project(nb.path)
         parent = proj === nothing ? "" : dirname(proj)   # notebook's own /src synced for hot-reload provenance
         # The region worker replicates the NOTEBOOK's exact env — its own fork env if it has one, else the
         # parent project (identical resolution to `_select_kernel`'s whole-notebook remote path). The region's

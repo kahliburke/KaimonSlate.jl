@@ -41,7 +41,7 @@ function doc_bundle_inputs(path::AbstractString)
     files = Dict{String,String}()
     add!(f) = isfile(f) && (files[relpath(f, base)] = _docbundle_sha(f))
     files["(notebook)"] = _docbundle_sha(nb)       # its content, whatever the file is called
-    proj = Base.current_project(base)
+    proj = notebook_project(nb)
     if proj !== nothing
         add!(proj)
         roots = ReportEngine.workspace_chain(proj)
@@ -339,7 +339,7 @@ function doc_bundle_default_dir(nb::LiveNotebook)
         p == d && break
         d = p
     end
-    proj = Base.current_project(dirname(abspath(nb.path)))
+    proj = notebook_project(nb.path)
     base = proj === nothing ? dirname(abspath(nb.path)) : dirname(proj)
     return joinpath(base, "docs", "slate", name)
 end

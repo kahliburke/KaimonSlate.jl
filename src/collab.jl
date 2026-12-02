@@ -774,9 +774,25 @@ collab_render(nb, id::AbstractString, source::AbstractString) =
 
 const _COLLAB_DOCUMENT = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
 
-"Where this hub keeps the copies of notebooks it joined: `KAIMONSLATE_JOIN_DIR`, else `rooms/<PROJECT>` in its data folder."
+"The folder this hub keeps the copies of notebooks it joined under: `KAIMONSLATE_JOIN_DIR`, else `rooms` in its data folder."
+collab_join_root() = (d = strip(get(ENV, "KAIMONSLATE_JOIN_DIR", ""))) |> isempty ? joinpath(SlateHome.data_home(), "rooms") : String(d)
+
+"Where this hub keeps the copies of notebooks it joined in `project`: `KAIMONSLATE_JOIN_DIR`, else `rooms/<PROJECT>` in its data folder."
 collab_join_dir(project::AbstractString) =
-    (d = strip(get(ENV, "KAIMONSLATE_JOIN_DIR", ""))) |> isempty ? joinpath(SlateHome.data_home(), "rooms", uppercase(String(project))) : String(d)
+    isempty(strip(get(ENV, "KAIMONSLATE_JOIN_DIR", ""))) ? joinpath(collab_join_root(), uppercase(String(project))) : collab_join_root()
+
+"""
+    notebook_project(path) -> Union{String,Nothing}
+
+The `Project.toml` the notebook at `path` runs in: the nearest above it, or `nothing`. A copy joined
+from a room has none, so it runs in its own environment: the folder it is kept in is this hub's, and
+a project that happens to enclose that folder is not the notebook's.
+"""
+function notebook_project(path::AbstractString)
+    d, root = normpath(dirname(abspath(path))), normpath(abspath(collab_join_root()))
+    (d == root || startswith(d, rstrip(root, '/') * "/")) && return nothing
+    return Base.current_project(d)
+end
 
 # The join's parameters, checked: `(; kb, project, document, title)`, or a string saying what is wrong.
 function _collab_join_params(q::AbstractDict)

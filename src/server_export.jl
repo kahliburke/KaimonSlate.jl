@@ -6226,9 +6226,8 @@ end
 # would otherwise be `../src`, outside the workspace, and an unattended agent can't get approval.
 # Falls back to the notebook's own directory when there is no enclosing project (detached).
 function _agent_cwd(path::AbstractString)
-    d = dirname(abspath(path))
-    proj = Base.current_project(d)
-    return proj === nothing ? d : dirname(proj)
+    proj = notebook_project(path)
+    return proj === nothing ? dirname(abspath(path)) : dirname(proj)
 end
 
 # A permission preset granted to one notebook's agent for the rest of this hub's run, by answering

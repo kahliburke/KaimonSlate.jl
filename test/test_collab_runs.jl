@@ -394,6 +394,18 @@ end
     end
 end
 
+@testset "a joined copy runs in its own environment, not a project that encloses its folder" begin
+    proj = mktempdir()
+    write(joinpath(proj, "Project.toml"), "name = \"Enclosing\"\n")
+    rooms = joinpath(proj, "data", "rooms")
+    withenv("KAIMONSLATE_JOIN_DIR" => rooms) do
+        @test NS.notebook_project(joinpath(rooms, "doc-1.jl")) === nothing
+        @test NS.notebook_project(joinpath(rooms, "WT", "doc-2.jl")) === nothing
+        @test NS.notebook_project(joinpath(proj, "notebooks", "own.jl")) == joinpath(proj, "Project.toml")
+        @test NS.notebook_project(joinpath(proj, "data", "roomsx", "n.jl")) == joinpath(proj, "Project.toml")
+    end
+end
+
 @testset "a run on another's worker ends when their hub leaves, and the next runs here" begin
     nb, r = peer_notebook("#%% code id=a\nx = 20\n#%% code id=b\ny = x + 1\n")
     try
