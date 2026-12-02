@@ -598,6 +598,9 @@ function _select_kernel(path::AbstractString, report; threads::AbstractString = 
         end
         proj = notebook_project(path)
         parent = proj === nothing ? "" : dirname(proj)
+        # A joined copy's project, checked out from its room's repository, is installed as its worker
+        # starts, which its person asked for by launching it (collab_source.jl).
+        isempty(parent) || !collab_joined_path(path) || ready_joined_env!(parent; online)
         envdir = ReportEngine.notebook_env_dir(path)
         ReportEngine.mark_notebook_env!(envdir, path)
         # Base dir for `@asset "rel/path"` resolution + memo hashing AND the notebook's data root

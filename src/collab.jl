@@ -52,8 +52,10 @@ function collab_ticket(nb, kb::AbstractString, project::AbstractString; members 
     # The hub's CURVE public key goes with it: the knowledge base keeps it as this person's hub's,
     # and answers with the keys it vouches for in the room (see collab_keys.jl).
     hub_key = try first(hub_keypair()) catch; "" end
-    d = Dict{String,Any}("document" => _ensure_docid!(nb), "hub_key" => hub_key, "hub_label" => gethostname(),
-                         "notebook" => collab_notebook_card(nb; hub = "own"))
+    card = collab_notebook_card(nb; hub = "own")
+    source = collab_card_source(nb)
+    source === nothing || (card["source"] = source)
+    d = Dict{String,Any}("document" => _ensure_docid!(nb), "hub_key" => hub_key, "hub_label" => gethostname(), "notebook" => card)
     # Shared with chosen people of the project from the start (account ids; empty: everyone in it).
     members isa AbstractVector && (d["members"] = Int[Int(m) for m in members])
     body = JSON.json(d)
@@ -79,10 +81,11 @@ function collab_ticket(nb, kb::AbstractString, project::AbstractString; members 
     end
     t = JSON.parse(String(resp.body))
     _room_kb!(nb, origin, key)
+    collab_source_given!(nb, source)
     ws = replace(origin, r"^http"i => "ws") * String(t["path"]) * "?ticket=" * String(t["ticket"])
     return (; ok = true, ws, room = String(t["room"]), name = String(get(t, "name", "")), expires = String(get(t, "expires", "")),
             rooms = get(t, "rooms", Any[]), origin, project = key, hub_key, hub_keys = get(t, "hub_keys", Any[]),
-            hub_starting = get(t, "hub_starting", false) === true)
+            hub_starting = get(t, "hub_starting", false) === true, source = get(t, "source", nothing))
 end
 
 # ── Hosted by a knowledge base ───────────────────────────────────────────────────────────────────
@@ -374,14 +377,18 @@ function collab_hosted_ticket(nb)
     base = replace(check, r"/\.zemi/check$" => "")
     (isempty(secret) || base == check) && return (; ok = false, status = 400, signin = false, error = "No knowledge base to ask for the hub's ticket")
     hub_key = first(hub_keypair())
+    card = hosted_notebook_card(nb)
+    source = collab_card_source(nb)
+    source === nothing || (card["source"] = source)
     resp = try
         _BIB_POST[](base * "/.zemi/hub-ticket", ["Content-Type" => "application/json", "Accept" => "application/json", "X-Zemi-Hub-Secret" => secret],
-                    JSON.json(Dict("document" => _ensure_docid!(nb), "hub_key" => hub_key, "notebook" => hosted_notebook_card(nb))))
+                    JSON.json(Dict("document" => _ensure_docid!(nb), "hub_key" => hub_key, "notebook" => card)))
     catch e
         return (; ok = false, status = 502, signin = false, error = "The knowledge base did not answer: " * first(split(sprint(showerror, e), '\n')))
     end
     resp.status == 200 || return (; ok = false, status = Int(resp.status), signin = false, error = "The knowledge base refused the hub's ticket: HTTP $(resp.status)")
     t = JSON.parse(String(resp.body))
+    collab_source_given!(nb, source)
     origin = String(t["kb"])
     ws = replace(origin, r"^http"i => "ws") * String(t["path"]) * "?ticket=" * String(t["ticket"])
     return (; ok = true, ws, room = String(t["room"]), name = String(get(t, "name", "")), expires = String(get(t, "expires", "")),
@@ -787,13 +794,20 @@ collab_join_dir(project::AbstractString) =
     notebook_project(path) -> Union{String,Nothing}
 
 The `Project.toml` the notebook at `path` runs in: the nearest above it, or `nothing`. A copy joined
-from a room has none, so it runs in its own environment: the folder it is kept in is this hub's, and
-a project that happens to enclose that folder is not the notebook's.
+from a room runs in the project of the repository checked out for it (see `collab_follow_source!`),
+else in its own environment: the folder it is kept in is this hub's, and a project that happens to
+enclose that folder is not the notebook's.
 """
 function notebook_project(path::AbstractString)
-    d, root = normpath(dirname(abspath(path))), normpath(abspath(collab_join_root()))
-    (d == root || startswith(d, rstrip(root, '/') * "/")) && return nothing
-    return Base.current_project(d)
+    d, root = normpath(dirname(abspath(path))), rstrip(normpath(abspath(collab_join_root())), '/')
+    (d == root || startswith(d, root * "/")) || return Base.current_project(d)
+    top = d
+    while top != root && !isdir(joinpath(top, ".git"))
+        top = dirname(top)
+    end
+    top == root && return nothing
+    p = Base.current_project(d)
+    return p !== nothing && startswith(p, top * "/") ? p : nothing
 end
 
 # The join's parameters, checked: `(; kb, project, document, title)`, or a string saying what is wrong.
@@ -854,11 +868,15 @@ function collab_join!(h, q::AbstractDict)
     p isa AbstractString && error(p)
     nb = _open_by_docid(h, p.document)
     if nb === nothing
-        path = joinpath(collab_join_dir(p.project), p.document * ".jl")
+        # Where the last copy was, in the repository checked out for it; else a new, empty one: every
+        # cell comes from the room, and a cell of its own would meet the room's of the same id.
+        rec = _checkout_record(collab_checkout_dir(p.project, p.document))
+        prior = isempty(String(get(rec, "path", ""))) ? "" : joinpath(collab_checkout_dir(p.project, p.document), String(rec["path"]))
+        path = isfile(prior) ? prior : joinpath(collab_join_dir(p.project), p.document * ".jl")
         mkpath(dirname(path))
-        # Empty: every cell comes from the room. A cell of its own would meet the room's of the same id.
         isfile(path) || write(path, "")
-        nb = h.notebooks[open_notebook!(h, path; autorun = false)]
+        # Inactive until its person launches it: its environment comes from the room's repository.
+        nb = h.notebooks[open_notebook!(h, path; inactive = true)]
         lock(nb.lock) do
             nb.report.meta["docid"] = p.document
             isempty(p.title) || (nb.report.title = p.title)
@@ -888,13 +906,33 @@ function _room_kb_post(nb, path::AbstractString, body, ctype::AbstractString)
     r = _BIB_POST[](w.origin * "/api/projects/" * w.key * path,
                     ["Content-Type" => ctype, "Accept" => "application/json",
                      (isempty(token) ? Pair{String,String}[] : ["Authorization" => "Bearer " * token])...], body)
-    return (; ok = r.status == 200, status = Int(r.status))
+    said = try JSON.parse(String(r.body)) catch; nothing end
+    return (; ok = r.status == 200, status = Int(r.status), body = said isa AbstractDict ? said : Dict{String,Any}())
 end
 
-"Send notebook `nb`'s card (title, outline, its own choices) to its knowledge base again."
-collab_push_card(nb) =
-    _room_kb_post(nb, "/collab/notebook", JSON.json(merge(collab_notebook_card(nb; hub = "own"), Dict("document" => _ensure_docid!(nb)))),
-                  "application/json")
+"""
+    collab_push_card(nb; hub = nothing) -> NamedTuple
+
+Send notebook `nb`'s card (title, outline, its own choices, and its repository when that changed) to
+its knowledge base again. A joined copy follows the repository the answer names (see
+[`collab_follow_source!`](@ref)), in the background. `(; ok, status)`.
+"""
+function collab_push_card(nb; hub = nothing)
+    card = merge(collab_notebook_card(nb; hub = "own"), Dict{String,Any}("document" => _ensure_docid!(nb)))
+    source = collab_card_source(nb)
+    source === nothing || (card["source"] = source)
+    r = _room_kb_post(nb, "/collab/notebook", JSON.json(card), "application/json")
+    if r.ok
+        collab_source_given!(nb, source)
+        room = get(r.body, "source", nothing)
+        collab_joined_copy(nb) && room isa AbstractDict && @async try
+            collab_follow_source!(nb, room; hub)
+        catch e
+            @warn "slate collab: could not follow the room's repository" exception = (e, catch_backtrace())
+        end
+    end
+    return (; ok = r.ok, status = r.status)
+end
 
 """
     collab_set_card!(nb; show, drop_in) -> NamedTuple
@@ -990,7 +1028,7 @@ end
 
 "Send `bytes`, an image (`type`) of notebook `nb`'s latest figure, to its knowledge base for its card."
 collab_push_shot(nb, bytes::AbstractVector{UInt8}, type::AbstractString) =
-    _room_kb_post(nb, "/collab/shot?document=" * HTTP.escapeuri(_ensure_docid!(nb)), bytes, type)
+    (r = _room_kb_post(nb, "/collab/shot?document=" * HTTP.escapeuri(_ensure_docid!(nb)), bytes, type); (; r.ok, r.status))
 
 # ── This hub's knowledge bases ───────────────────────────────────────────────────────────────────
 # The knowledge bases this hub's person belongs to, kept with the hub's settings (slate.json, by the

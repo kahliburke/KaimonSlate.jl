@@ -406,6 +406,73 @@ end
     end
 end
 
+@testset "a joined copy runs from its room's repository, and only what the repository's remote has" begin
+    base = mktempdir()
+    g(dir, args...) = run(pipeline(`git -C $dir -c user.name=Ada -c user.email=ada@example.org -c init.defaultBranch=main $(collect(args))`;
+                                   stdout = devnull, stderr = devnull))
+    # Ada's repository, published at an address the joining hub fetches from (here a bare one beside it).
+    ada = joinpath(base, "ada"); mkpath(joinpath(ada, "src")); mkpath(joinpath(ada, "notebooks"))
+    write(joinpath(ada, "Project.toml"), "name = \"Reefs\"\n")
+    write(joinpath(ada, "src", "Reefs.jl"), "module Reefs\nsize() = 1\nend\n")
+    write(joinpath(ada, "notebooks", "survey.jl"), "#%% code id=a\nx = 1\n")
+    g(ada, "init", "--quiet"); g(ada, "add", "."); g(ada, "commit", "--quiet", "-m", "Survey")
+    g(base, "clone", "--quiet", "--bare", ada, "reefs.git")
+    g(ada, "remote", "add", "origin", "https://ada:secret@example.org/reefs.git")
+    rooms = joinpath(base, "rooms")
+    withenv("KAIMONSLATE_JOIN_DIR" => rooms, "GIT_CONFIG_COUNT" => "1",
+            "GIT_CONFIG_KEY_0" => "url.file://$base/.insteadOf", "GIT_CONFIG_VALUE_0" => "https://example.org/") do
+        nbfile = joinpath(ada, "notebooks", "survey.jl")
+        s = NS.notebook_source(nbfile)
+        @test s["remote"] == "https://example.org/reefs.git"                       # no password goes with it
+        @test s["path"] == "notebooks/survey.jl" && length(s["commit"]) == 40 && isempty(s["changed"])
+        write(nbfile, "#%% code id=a\nx = 2\n")                                    # the notebook's cells are the room's
+        write(joinpath(ada, "src", "extra.jl"), "1")
+        @test NS.notebook_source(nbfile)["changed"] == ["src/extra.jl"]
+        rm(joinpath(ada, "src", "extra.jl"))
+        @test NS.notebook_source(joinpath(base, "elsewhere.jl")) === nothing
+        lone = joinpath(base, "lone"); mkpath(lone); g(lone, "init", "--quiet"); g(lone, "remote", "add", "origin", "/srv/reefs")
+        @test NS.notebook_source(joinpath(lone, "n.jl")) === nothing               # an origin no one else reaches
+
+        hub = NS.start_hub(; port = freeport())
+        try
+            q = "kb=" * NS.HTTP.escapeuri("https://kb.example.org") * "&project=WT&document=doc-9"
+            NS.HTTP.post("http://127.0.0.1:$(hub.port)/collab/join", ["Content-Type" => "application/x-www-form-urlencoded"], q;
+                         redirect = false)
+            nb = only(values(hub.notebooks))
+            @test nb.report.meta["inactive"] === true                                 # nothing runs until its person launches it
+            NS.collab_shared!(nb, "https://kb.example.org", "WT")
+            @test NS.collab_follow_source!(nb, merge(s, Dict("path" => "../x.jl")); hub) == :none
+            # Checked out beside the copy, the notebook at its path there, in the repository's project.
+            @test NS.collab_follow_source!(nb, merge(s, Dict("changed" => ["data/tides.csv"])); hub) == :moved
+            checkout = joinpath(rooms, "doc-9")
+            @test nb.path == joinpath(checkout, "notebooks", "survey.jl") && !isfile(joinpath(rooms, "doc-9.jl"))
+            @test NS.notebook_project(nb.path) == joinpath(checkout, "Project.toml")
+            st = NS.collab_source_state(nb)
+            @test st["joined"] && st["commit"] == s["commit"] && occursin("data/tides.csv", only(st["notes"]))
+            @test NS.collab_follow_source!(nb, s; hub) == :current
+            @test NS.collab_card_source(nb) === nothing                               # it follows the room, with nothing to tell it
+            # A commit Ada has not pushed stays behind; pushed, the copy moves to it.
+            write(joinpath(ada, "src", "Reefs.jl"), "module Reefs\nsize() = 2\nend\n")
+            g(ada, "commit", "--quiet", "-am", "Bigger")
+            s2 = NS.notebook_source(nbfile)
+            @test NS.collab_follow_source!(nb, s2; hub) == :failed
+            @test any(n -> occursin("has not pushed it", n), NS.collab_source_state(nb)["notes"])
+            g(ada, "push", "--quiet", joinpath(base, "reefs.git"), "HEAD:main")
+            @test NS.collab_follow_source!(nb, s2; hub) == :moved
+            @test occursin("size() = 2", read(joinpath(checkout, "src", "Reefs.jl"), String))
+            # Changes of its person's own keep it where it is, and are theirs to tell the room.
+            write(joinpath(checkout, "src", "Reefs.jl"), "module Reefs\nsize() = 3\nend\n")
+            write(joinpath(ada, "README.md"), "Reefs"); g(ada, "add", "."); g(ada, "commit", "--quiet", "-m", "Readme")
+            g(ada, "push", "--quiet", joinpath(base, "reefs.git"), "HEAD:main")
+            @test NS.collab_follow_source!(nb, NS.notebook_source(nbfile); hub) == :kept
+            @test any(n -> occursin("Your changes here", n), NS.collab_source_state(nb)["notes"])
+            @test NS.collab_card_source(nb)["changed"] == ["src/Reefs.jl"]
+        finally
+            NS.stop_hub(hub)
+        end
+    end
+end
+
 @testset "a run on another's worker ends when their hub leaves, and the next runs here" begin
     nb, r = peer_notebook("#%% code id=a\nx = 20\n#%% code id=b\ny = x + 1\n")
     try

@@ -453,6 +453,21 @@
     if (e) e.remove();
   }
 
+  // A joined copy runs from its room's repository: what that could not bring is said above the notebook
+  // (collab_source.jl). The hub follows the room's repository in the background, so this asks again later.
+  async function showSource() {
+    if (!S || HOSTED) return;
+    let s;
+    try { s = await api('GET', '/api/collab/source'); } catch (_) { return; }
+    const notes = s && s.joined && Array.isArray(s.notes) ? s.notes : [];
+    let el = document.getElementById('cw-source');
+    if (!notes.length) { if (el) el.remove(); return; }
+    const nb = document.getElementById('nb');
+    if (!el && nb) { el = document.createElement('div'); el.id = 'cw-source'; el.className = 'cw-waiting'; nb.parentNode.insertBefore(el, nb); }
+    if (!el) return;
+    el.replaceChildren(...notes.map(n => { const d = document.createElement('div'); d.textContent = n; return d; }));
+  }
+
   // Start the room from this notebook, unless someone already has.
   function seed() {
     if (S.order.length > 0) return false;
@@ -1070,7 +1085,7 @@
   }
   async function sendCard() {
     if (!S || !S.base || !carrier()) return;
-    api('POST', '/api/collab/card', {}).catch(() => {});
+    api('POST', '/api/collab/card', {}).then(() => setTimeout(showSource, 5000)).catch(() => {});
     try {
       const blob = await latestFigure();
       if (!blob || blob.size > 300000) return;
@@ -1309,6 +1324,7 @@
     inRoom(true);
     sessionStorage.setItem(inRoomKey(), JSON.stringify({ kb, project, mode }));
     S.hubTimer = setInterval(pollHubs, 3000);
+    if (t.source) setTimeout(showSource, 5000);
     // The carrier page keeps the notebook's card at the knowledge base current: its title and outline,
     // and its latest figure when it has a new one (see collab.jl's collab_push_card).
     if (!HOSTED) {
@@ -1381,6 +1397,7 @@
     sessionStorage.removeItem(inRoomKey());
     if (!S) return;
     doneWaiting();
+    document.getElementById('cw-source')?.remove();
     const s = S;
     S = null;
     inRoom(false);
