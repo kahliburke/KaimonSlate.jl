@@ -571,7 +571,7 @@ end
         ins = NS._take_peer_inputs!(nb, "summary")
         @test sort([x.name for x in ins]) == ["depths", "n"]
         x = only(filter(x -> x.name == "depths", ins))
-        @test PlainData.decode(x.bytes) == [3.2, 4.8, 6.1] && x.from == "local"
+        @test PlainData.decode(x.get()) == [3.2, 4.8, 6.1] && x.from == "local"
         @test isempty(NS._take_peer_inputs!(nb, "summary"))           # taken by the run they go with
 
         # Sent with a run: not again while they are the same values.
@@ -603,7 +603,7 @@ end
             sprint(TOML.print, Dict("received" => position(got)))
         end
         sent = Ref(false)
-        x = (; name = "depths", bytes, from = "local", sent = () -> (sent[] = true))
+        x = (; name = "depths", get = () -> bytes, from = "local", sent = () -> (sent[] = true))
         NS._peer_send_value(ask, nb, "a", x, "s1", "@Bea")
         @test take!(got) == bytes
         @test length(calls) == 3 && all(c -> c["verb"] == "stage" && c["stage"] == "s1", calls)

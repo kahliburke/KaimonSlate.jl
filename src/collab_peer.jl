@@ -419,10 +419,11 @@ end
 # made on another's worker comes back only when this hub's own run made it there (the worker checks).
 
 """
-A value a run on another's worker reads, made elsewhere: `name`, its plain-data `bytes`, `from` the
-zone it comes from (as the region map names it), and `sent()`, called once it has gone with a run.
+A value a run on another's worker reads, made elsewhere: `name`, `get()` reading it as plain data,
+`from` the zone it comes from (as the region map names it), and `sent()`, called once it has gone
+with a run.
 """
-const PeerInput = NamedTuple{(:name, :bytes, :from, :sent),Tuple{String,Vector{UInt8},String,Any}}
+const PeerInput = NamedTuple{(:name, :get, :from, :sent),Tuple{String,Any,String,Any}}
 
 # By notebook and cell: the values its next run on another's worker takes along (`_region_presync!`).
 const _PEER_INPUTS = Dict{Tuple{String,String},Vector{PeerInput}}()
@@ -487,14 +488,15 @@ _human_bytes(n) = n < 2^10 ? "$n B" : n < 2^20 ? "$(round(n / 2^10; digits = 1))
 
 # Send one value ahead of a run, in chunks, as the worker `ask` reaches takes them.
 function _peer_send_value(ask, nb, cell::AbstractString, x, id::AbstractString, to::AbstractString)
-    total, sha = length(x.bytes), bytes2hex(SHA.sha256(x.bytes))
+    bytes = x.get()
+    total, sha = length(bytes), bytes2hex(SHA.sha256(bytes))
     chunk = 1 << 20
     peer_transfer(nb, cell, x.name, x.from, to, total) do prog
         off = 0
         while true
             last = min(total, off + chunk)
             _peer_call(ask, Dict{String,Any}("verb" => "stage", "stage" => id, "offset" => off, "total" => total, "sha" => sha,
-                                             "data" => Base64.base64encode(view(x.bytes, off+1:last))))
+                                             "data" => Base64.base64encode(view(bytes, off+1:last))))
             off = last
             prog(off)
             off >= total && break

@@ -5016,8 +5016,8 @@ function _crossing_writer(nb::LiveNotebook, cell::Cell, r::Symbol, dst_side::Abs
     return writer
 end
 
-# What `cell`, about to run on person side `dst_side`, reads from other sides: each value read now as
-# plain data, to go with the run (`collab_run_on`). One whose writer's run already went there is not sent again.
+# What `cell`, about to run on person side `dst_side`, reads from other sides: each value, to be read as
+# plain data and go with the run (`collab_run_on`). One whose writer's run already went there is not sent again.
 function _peer_presync!(nb::LiveNotebook, cell::Cell, dst_side::AbstractString)
     digests = something(ReportEngine.state_digests(nb.report.id), Dict{String,String}())
     to = _zone_name(nb, dst_side)
@@ -5029,19 +5029,23 @@ function _peer_presync!(nb::LiveNotebook, cell::Cell, dst_side::AbstractString)
         token = _transfer_token(nb, cell, writer, r, src_side, digests)
         key = string(dst_side, ':', r)
         lock(_REGION_LOCK) do; get(get(_REGION_SYNCED, nb.id, Dict{String,String}()), key, ""); end == token && continue
-        bytes = if is_peer_side(src_side)
+        # Read when the run is allowed (`collab_run_on`), so a run its owner declines moves nothing.
+        read_value = if is_peer_side(src_side)
             # From a third person's worker, through this hub, on its way to `to`.
-            peer_value(nb, peer_kernel(nb, src_side).key, string(r); cell = cell.id, to)
+            key_of = peer_kernel(nb, src_side).key
+            () -> peer_value(nb, key_of, string(r); cell = cell.id, to)
         else
-            src_k = _side_kernel!(nb, src_side)
-            ReportEngine.prepare!(src_k, nb.report)
-            res = ReportEngine._tool(src_k, "__slate_plain_of", Dict{String,Any}("name" => string(r)); timeout = ReportEngine._blob_xfer_timeout())
-            err = _gf(res, :error, nothing)
-            err === nothing || error("`$r` cannot go from $(_side_label(nb, src_side)) to $(_side_label(nb, dst_side)): $err")
-            Vector{UInt8}(res.data)
+            () -> begin
+                src_k = _side_kernel!(nb, src_side)
+                ReportEngine.prepare!(src_k, nb.report)
+                res = ReportEngine._tool(src_k, "__slate_plain_of", Dict{String,Any}("name" => string(r)); timeout = ReportEngine._blob_xfer_timeout())
+                err = _gf(res, :error, nothing)
+                err === nothing || error("`$r` cannot go from $(_side_label(nb, src_side)) to $(_side_label(nb, dst_side)): $err")
+                Vector{UInt8}(res.data)
+            end
         end
         sent = () -> lock(_REGION_LOCK) do; get!(Dict{String,String}, _REGION_SYNCED, nb.id)[key] = token; end
-        push!(xs, (; name = string(r), bytes, from = _zone_name(nb, src_side), sent))
+        push!(xs, (; name = string(r), get = read_value, from = _zone_name(nb, src_side), sent))
     end
     peer_inputs!(nb, cell.id, xs)
     return nothing
