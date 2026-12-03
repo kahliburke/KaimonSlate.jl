@@ -317,13 +317,16 @@ function notebook_agent_tools(path::AbstractString)
 end
 
 """
-    run_agent_tool(nb, name, args) -> String
+    run_agent_tool(nb, name, args; caller = "") -> String
 
-Call the function notebook `nb` offers as tool `name` (`@agent_tool`) with `args`, in its worker, as a
-scratch evaluation, which the notebook's scratch panel shows; its result as text. The notebook's stale
-cells are run first when the cell that defines it has not run.
+Call the function notebook `nb` offers as tool `name` (`@agent_tool`) with `args`, in its worker, as
+`caller` (`KaimonGate.current_caller()` there, the person whose agent is calling); its result as text.
+The call goes to the tool its worker's gate offers, in a task of its own, so a call that waits holds
+up no one else's, and it is not shown in the notebook: its arguments may be the caller's secrets. A
+kernel in the hub's own process runs it as a scratch evaluation instead. The notebook's stale cells
+are run first when the cell that defines it has not run.
 """
-function run_agent_tool(nb, name::AbstractString, args::AbstractDict)
+function run_agent_tool(nb, name::AbstractString, args::AbstractDict; caller::AbstractString = "")
     decls = notebook_agent_tools(nb.path)
     i = findfirst(d -> d["name"] == name, decls)
     i === nothing && return "⛔ $(basename(nb.path)) offers no tool $name"
@@ -337,6 +340,13 @@ function run_agent_tool(nb, name::AbstractString, args::AbstractDict)
         fresh() || return "⛔ The cell that defines $name has not run yet: $ran"
     end
     given = Dict{String,Any}(String(k) => v for (k, v) in args)
+    k = nb.kernel
+    if k isa ReportEngine.GateKernel && k.conn !== nothing
+        K = ReportEngine._kaimon()
+        return task_local_storage(:mcp_caller, String(caller)) do
+            string(Base.invokelatest(getfield(K, :_call_session_tool_async), k.conn, String(name), given))
+        end
+    end
     src = """
         let g = Base.loaded_modules[Base.PkgId(Base.UUID("5ee84a8c-75bd-412f-a7b8-4e6463aa635f"), "KaimonGate")],
             r = g._dispatch_tool_call($(decl["function"]), $(repr(given)); tool_name = $(repr(String(name))))
@@ -381,13 +391,18 @@ function hosted_tool_response(h, req)
     id = open_notebook!(h, p)
     nb = lock(() -> get(h.notebooks, id, nothing), h.lock)
     nb === nothing && return no(404, "No notebook $name in this project")
+    # A notebook that keeps agents to its own tools (`agenttoolsonly`): nothing else reaches its worker,
+    # so an agent learns only what those tools tell it.
+    !declared && get(nb.report.meta, "agenttoolsonly", false) === true &&
+        return no(403, "$name lets agents use only the tools it offers")
     # The agent acts for its person: a run it starts is asked of others as theirs, and the cells it adds
     # are recorded as added by it (`X-Zemi-Name`, "Claude for …"), which the pages carry to the room.
     run_actor!(nb, req)
     before = Set(c.id for c in nb.report.cells)
     args["notebook"] = id
     text = try
-        declared ? run_agent_tool(nb, tool, delete!(args, "notebook")) : String(Base.invokelatest(run, tool, args))
+        declared ? run_agent_tool(nb, tool, delete!(args, "notebook"); caller = ws_person(req).id) :
+                   String(Base.invokelatest(run, tool, args))
     catch e
         "⛔ " * sprint(showerror, e)
     end

@@ -300,6 +300,8 @@ const _CITATION_STYLES = ("ieee", "american-physics-society", "american-institut
 const _CONFIG_UI = (
     (key = "agentmodel", group = "Agent", label = "Agent model", type = :string, default = "",
      choices = String[], global_default = nothing, restart = false),
+    (key = "agenttoolsonly", group = "Agent", label = "Agents use only its tools", type = :bool, default = false,
+     choices = String[], global_default = nothing, restart = false),
     # Off by default: a finding's evidence runs to paragraphs, and carrying that in the document on
     # every save is diff noise. On, the notebook takes its own conclusions with it — which is what
     # someone opening it on another machine has no other way to get.

@@ -889,8 +889,11 @@ const _CONFIG_KEYS = ("sharefindings", "parallel", "threads", "hotreload", "macr
                       # Writing it together (collab.jl): the room it was shared into, at which knowledge
                       # base and in which project, so a copy's reader is offered that room; and how it may
                       # be seen and joined there when it says so itself.
-                      "collab_kb", "collab_project", "collab_show", "collab_drop_in")
-const _CONFIG_TYPES = Dict("sharefindings" => :bool, "parallel" => :bool, "threads" => :string, "hotreload" => :bool,
+                      "collab_kb", "collab_project", "collab_show", "collab_drop_in",
+                      # `agenttoolsonly`: on a hosted hub, agents reach this notebook only through the
+                      # tools it offers (`@agent_tool`), for a notebook whose worker holds secrets.
+                      "agenttoolsonly")
+const _CONFIG_TYPES = Dict("agenttoolsonly" => :bool, "sharefindings" => :bool, "parallel" => :bool, "threads" => :string, "hotreload" => :bool,
                            # `macroexpand` = macro-aware dependency analysis (expand unknown macros in
                            # the kernel to recover their true reads/writes). Off = conservative static
                            # analysis only, for the rare macro with expansion-time side effects.

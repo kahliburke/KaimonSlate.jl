@@ -1063,6 +1063,12 @@ end
         # A declared tool is called by its notebook; one it does not declare is refused.
         st, b = call(Dict("tool" => "nope", "notebook" => "survey", "declared" => true))
         @test st == 200 && b["result"] == "⛔ survey.jl offers no tool nope"
+        # A notebook that keeps agents to its own tools refuses Slate's, and still runs its own.
+        write(joinpath(dir, "table.jl"), "#%% code id=a\na = 1\n\n# ╔═╡ Slate.config · per-notebook settings (Settings panel)\n#   agenttoolsonly = true\n# ╚═╡\n")
+        n = length(ran)
+        @test first(call(Dict("tool" => "read", "notebook" => "table"))) == 403 && length(ran) == n
+        st, b = call(Dict("tool" => "nope", "notebook" => "table", "declared" => true))
+        @test st == 200 && b["result"] == "⛔ table.jl offers no tool nope"
     finally
         NS.HOSTED_TOOLS[] = nothing
         NS.HOSTED_TOOL_INFO[] = nothing

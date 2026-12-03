@@ -672,7 +672,9 @@ No-op if nothing declares `name`, and inert on a standalone run. Distinct from t
         runs. On a hosted project's hub the knowledge base serves it as `<project>_<name>` to the
         people of the project: viewers too with `access = :view`, otherwise contributors. `name`
         renames the tool. Options are written out, not computed, since a hosted hub reads them from
-        the notebook's source."""),
+        the notebook's source. A hosted call runs as the person whose agent calls
+        (`KaimonGate.current_caller()`, `zemi:<user>`) and is not shown in the notebook. With the
+        notebook setting `agenttoolsonly`, agents on a hosted hub may use nothing else on it."""),
     SlateApiEntry("slate_tools", "Session tools",
         "List the gate tools this session exposes, with parameter counts and summaries.",
         ["what tools", "available", "discover", "mcp", "agent", "registry"],
