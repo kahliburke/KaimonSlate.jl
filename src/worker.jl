@@ -66,6 +66,7 @@ include(joinpath(@__DIR__, "animation.jl")) # animate(frames;…) → Animation 
 include(joinpath(@__DIR__, "reactive.jl"))  # reactive/@onclick/pause async primitives (shared with the engine)
 include(joinpath(@__DIR__, "tables.jl"))    # SlateTable / slate_table — uses no deps; soft-detects Tables.jl
 include(joinpath(@__DIR__, "tools.jl"))     # slate_tool / @tool / slate_tools — gate tool calls as cell values
+include(joinpath(@__DIR__, "agent_tools.jl")) # @agent_tool — a notebook's functions offered to agents (shared with the engine)
 include(joinpath(@__DIR__, "slate_matrix.jl")) # slate_matrix — auto-render for AbstractMatrix (used by capture.jl)
 include(joinpath(@__DIR__, "trace.jl"))     # @trace / SlateTrace inline value tracing (engine + worker)
 include(joinpath(@__DIR__, "paged.jl"))     # PagedProvider / SlatePagedTable / slate_query (provider registry)

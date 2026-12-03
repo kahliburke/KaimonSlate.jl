@@ -79,6 +79,33 @@ _includes(path) = Set(m.captures[1] for m in
     @test occursin("510215fc-4207-5dde-b226-833fc4488ee2", read(w, String))
 end
 
+# widgets.jl splices functions into each notebook's namespace (`$name` in its quoted code). Each must be
+# defined in the worker as well as in the engine, or the worker fails as it builds the namespace.
+@testset "what widgets.jl puts in a notebook's namespace, the worker defines" begin
+    function defined(path)
+        out = Set{Symbol}()
+        name(x) = x isa Symbol ? x : (x isa Expr && x.head in (:call, :where, :(::), :curly) ? name(x.args[1]) : nothing)
+        walk(x) = x isa Expr && begin
+            if x.head === :function || (x.head === :(=) && x.args[1] isa Expr && x.args[1].head in (:call, :where))
+                n = name(x.args[1]); n === nothing || push!(out, n)
+            elseif x.head === :const && x.args[1] isa Expr && x.args[1].args[1] isa Symbol
+                push!(out, x.args[1].args[1])
+            end
+            foreach(walk, x.args)
+        end
+        walk(Meta.parseall(read(path, String)))
+        return out
+    end
+    module_defs(file) = reduce(union, (defined(joinpath(_SRC, f)) for f in [file; collect(_includes(joinpath(_SRC, file)))]
+                                       if isfile(joinpath(_SRC, f))))
+    spliced = Set{Symbol}()
+    walk(x) = x isa Expr && ((x.head === :$ && x.args[1] isa Symbol && push!(spliced, x.args[1])); foreach(walk, x.args))
+    walk(Meta.parseall(read(joinpath(_SRC, "widgets.jl"), String)))
+    E, W = module_defs("engine.jl"), module_defs("worker.jl")
+    @test :_offer_agent_tool in spliced
+    @test sort(collect(setdiff(intersect(spliced, E), W))) == Symbol[]
+end
+
 # The worker is a package, and a package can only import what its Project.toml declares: an import
 # missing from `[deps]` fails the image build, and a host whose env lacks it never boots a worker.
 # Imports evaluated into `Main` are excluded, since they resolve from the notebook's env.
