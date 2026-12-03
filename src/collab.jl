@@ -238,7 +238,7 @@ const HOSTED_TOOLS = Ref{Any}(nothing)
 
 "The notebook tools an agent may use on a hosted hub, each acting on one of its project's notebooks (`api` on none)."
 const HOSTED_AGENT_TOOLS = ("read", "add_cell", "edit_cell", "rename_cell", "delete_cell", "run", "view", "inspect",
-                            "eval", "check_eval", "pkg", "set_bind", "diag", "api")
+                            "eval", "check_eval", "pkg", "set_bind", "diag", "api", "spec_ask")
 
 "The hosted tools that take no notebook."
 const HOSTED_NOTEBOOKLESS = ("api",)

@@ -378,6 +378,24 @@ current_agent_id() = nothing
             end
         end
 
+        @testset "the notebook's own agent asks its person, with choices, and gets the one picked" begin
+            # Not a specialist: the ask has no role, so the Agent panel shows it in its own chat.
+            tools = Dict(t.name => t.f for t in KaimonSlate.create_tools(ToolSpec))
+            old = KaimonSlate._HUB[]
+            KaimonSlate._HUB[] = hub
+            try
+                t = @async tools["spec_ask"](nb.id, "How many rows?"; options = "10=Ten|20=Twenty")
+                @test timedwait(() -> !isempty(NS.asks_json(nb)), 10.0) == :ok
+                a = only(NS.asks_json(nb))
+                @test a["role"] == "" && a["kind"] == "choice" && [o["value"] for o in a["options"]] == ["10", "20"]
+                @test NS.answer_ask!(nb, a["id"], "20")
+                @test fetch(t) == "20"
+                @test "spec_ask" in NS.HOSTED_AGENT_TOOLS
+            finally
+                KaimonSlate._HUB[] = old
+            end
+        end
+
         @testset "the protocol belongs to every role, not to the debugger" begin
             # Summoning and the conversation around it were spelled `dbg_*` and passed the debugger
             # role as a literal, so the second kind of specialist could not use any of it: the

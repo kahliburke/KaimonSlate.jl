@@ -2270,11 +2270,13 @@ function create_tools(GateTool::Type)
     """
         spec_ask(notebook, question; options="") -> String
 
-    Ask the person watching — or whoever started you — and WAIT for the reply.
+    Ask the person working in the notebook — or, for a specialist, whoever started you — and WAIT
+    for the reply. The question shows in the notebook's Agent panel.
 
-    You know the frame in front of you and nothing about why this notebook exists. When what to do
-    next turns on that, ask instead of guessing. This blocks your turn until an answer arrives, so
-    ask a specific question and expect a real answer.
+    When what to do next turns on something only they know (a value you were not given, which of
+    several approaches they want, why the notebook exists), ask instead of guessing. This blocks
+    your turn until an answer arrives (15 minutes at most), so ask a specific question and expect a
+    real answer.
 
     `options` turns it into a CHOICE and returns the picked value: `value=label` pairs separated by
     `|`, shown as a button each.
