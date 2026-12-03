@@ -1696,13 +1696,17 @@ function _peer_run(peer::String, req::AbstractDict)
     before = _ns_ids(_NS[])
     w = __slate_eval(source; filename = "peer:" * peer * (isempty(label) ? "" : ":" * label), run_id = "peer:" * peer * ":" * first(hash, 12))
     isempty(label) || lock(() -> (_PEER_RAN[label] = (; hash, at = time(), wire = w)), _PEER_LOCK)
-    # What the run made here is the peer's to read back (`_peer_give`).
+    # What the run made here is the peer's to read back (`_peer_give`): the names its code assigns, and
+    # any other global it changed. An assigned value equal to the one before is still the run's: an
+    # immutable value's identity is its content.
     after = _ns_ids(_NS[])
+    b = _expanded_bindings_of(ExpressionExplorer, _expand_cell_statements(_NS[], source))
+    assigned = b === nothing ? Symbol[] : collect(Symbol, b[2])
     key = _peer_key(peer)
     lock(_PEER_LOCK) do
         made = get!(Dict{Symbol,UInt}, _PEER_MADE, key)
         for (n, id) in after
-            get(before, n, nothing) == id || (made[n] = id)
+            (n in assigned || get(before, n, nothing) != id) && (made[n] = id)
         end
     end
     return Dict{String,Any}(
