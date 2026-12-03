@@ -795,6 +795,8 @@ and the notebook runs. What the room changes after is held again. Returns how ma
 """
 function collab_run_held!(nb)
     n = release_held!(nb)
+    # A joined copy still waiting to be launched starts now, and runs everything: its person asked for that.
+    launch_notebook!(nb) && return n
     n == 0 && return 0
     _restale_blocked!(nb)
     _eval!(nb)
