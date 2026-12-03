@@ -913,6 +913,65 @@ end
     end
 end
 
+# An agent that starts a slow run is told when it ends, so it doesn't have to poll for it.
+@testset "a promoted job tells its caller when it finishes" begin
+    hub = NS.start_hub(; port = freeport())
+    notices = Channel{Any}(Inf)
+    caller = Ref("agent-1")
+    try
+        nbp = tempname() * ".jl"
+        write(nbp, "#%% md id=intro\n# T\n")
+        nb = hub.notebooks[NS.open_notebook!(hub, nbp)]
+        NS.set_job_notices!(() -> caller[], (c, body; meta...) -> put!(notices, (c, body, Dict(meta))))
+        next_notice() = timedwait(() -> isready(notices), 10.0) === :ok ? take!(notices) : nothing
+
+        r = NS._run_bg(nb, "run cellA"; grace = 0) do
+            sleep(0.3); "x = 3"
+        end
+        @test !r.done
+        n = next_notice()
+        @test n !== nothing
+        c, body, meta = n
+        @test c == "agent-1"
+        @test meta[:kind] == "slate.run" && meta[:id] == r.jobid && meta[:status] == "ok"
+        @test occursin("Result: x = 3. Collect", body) && occursin("check_eval", body) && occursin(nb.id, body)
+        @test occursin("x = 3", NS.scratch_check(r.jobid))     # still collectable after the notice
+        sleep(0.2); @test !isready(notices)                      # told once
+
+        # Work that ends inside its grace window is returned by the call itself: no notice.
+        r = NS._run_bg(() -> "quick", nb, "run cellB"; grace = 5)
+        @test r.done && r.text == "quick"
+        sleep(0.2); @test !isready(notices)
+
+        r = NS._run_bg(nb, "add_cell c2"; grace = 0) do
+            sleep(0.2); error("boom")
+        end
+        _, body, meta = next_notice()
+        @test meta[:kind] == "slate.add_cell" && meta[:status] == "error" && occursin("boom", body)
+
+        # An agent that receives notices is told it needn't poll, here and when it does check.
+        NS.set_job_notices!(() -> caller[], (c, body; meta...) -> put!(notices, (c, body, Dict(meta)));
+                            notified = () -> true)
+        r = NS._run_bg(nb, "run cellD"; grace = 0) do
+            sleep(1.0); "z"
+        end
+        @test occursin("no need to poll", r.text) && !occursin(r"(?i)\bsleep"a, r.text)
+        @test occursin("no need to poll", NS.scratch_check(r.jobid))
+        @test next_notice() !== nothing
+
+        # A call with no agent behind it (the notebook's own assistant) tells nobody.
+        caller[] = ""
+        r = NS._run_bg(nb, "run cellC"; grace = 0) do
+            sleep(0.2); "y"
+        end
+        @test timedwait(() -> NS._SCRATCH_JOBS[r.jobid].done[], 10.0) === :ok
+        sleep(0.2); @test !isready(notices)
+    finally
+        NS._JOB_NOTICES[] = nothing
+        NS.stop_hub(hub)
+    end
+end
+
 # A page that loads mid-run learns of the run only from /api/state: the event stream reports runs
 # that start while it listens. So the state carries each running cell's start and current bars.
 @testset "state carries a running cell's start and progress" begin
