@@ -318,6 +318,9 @@ end
     @test timedwait(() -> cell("w").output !== nothing && cell("w").output.value_repr == "21", 30.0) == :ok
     NS.collab_apply!(nb, [Dict("op" => "source", "id" => "z", "source" => "z = 30")])
     @test "z" in NS.held_cells(nb)
+    # The room saying a cell's text again, as when a page comes back, holds nothing.
+    @test NS.collab_apply!(nb, [Dict("op" => "source", "id" => "w", "source" => cell("w").source)]) == 0
+    @test !("w" in NS.held_cells(nb))
 
     # Running the whole notebook lets the held cells go too.
     @test NS.release_held!(nb) == 1 && isempty(NS.held_cells(nb))

@@ -795,10 +795,11 @@ and the notebook runs. What the room changes after is held again. Returns how ma
 """
 function collab_run_held!(nb)
     n = release_held!(nb)
+    waiting = get(nb.report.meta, "inactive", false) === true
+    (n == 0 && !waiting) && return 0
+    _restale_blocked!(nb)
     # A joined copy still waiting to be launched starts now, and runs everything: its person asked for that.
     launch_notebook!(nb) && return n
-    n == 0 && return 0
-    _restale_blocked!(nb)
     _eval!(nb)
     return n
 end
@@ -867,6 +868,8 @@ function collab_apply!(nb, ops)
             elseif kind == "source"
                 i === nothing && continue
                 source = String(get(op, "source", ""))
+                # The text it has already (the room said it again, as on a page's return): nothing new to hold.
+                cells[i].source == source && continue
                 replace_cells!(nb, Dict(id => source); label = "from the room")
                 push!(_runs_code(cells[i].kind, source) ? held : freed, id)
             else
@@ -1064,7 +1067,7 @@ function collab_push_card(nb; hub = nothing)
             @warn "slate collab: could not follow the room's repository" exception = (e, catch_backtrace())
         end
     end
-    return (; ok = r.ok, status = r.status)
+    return (; ok = r.ok, status = get(r, :status, 0))
 end
 
 """
