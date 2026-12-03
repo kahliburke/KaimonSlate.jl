@@ -464,7 +464,8 @@ end
 
 The hubs notebook `nb`'s hub has met in its room, `peers`: `(; id, name, state, local, remote, rtt_ms,
 key, vouched)`, `local` and `remote` the selected candidates' types (`host`, `srflx`, `prflx`, `relay`).
-With them the asks to run code here and what others are allowed (`collab_allowances`).
+With them the asks to run code here, what others are allowed (`collab_allowances`), and where each
+cell runs (`runs_on`).
 """
 function collab_hubs(nb)
     l = lock(() -> get(HUB_LINKS, nb.id, nothing), HUB_LINKS_LOCK)
@@ -475,7 +476,8 @@ function collab_hubs(nb)
            key = p.key, vouched = p.vouched === nothing ? "" : p.vouched.name)
     end
     g = collab_allowances(nb, l)
-    return (; room = l.room, connected = l.ws !== nothing, peers, key = l.key, vouched_keys = length(l.authority.keys), g...)
+    return (; room = l.room, connected = l.ws !== nothing, peers, key = l.key, vouched_keys = length(l.authority.keys),
+              runs_on = runs_on(nb), g...)
 end
 
 """

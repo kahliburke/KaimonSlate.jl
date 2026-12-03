@@ -4847,8 +4847,8 @@ end
 # the cell — DAG order guarantees writers already ran. Throws (→ the cell errors) if a value can't cross.
 function _region_presync!(nb::LiveNotebook, cell::Cell, dst_k; dst_side::AbstractString = _cell_region(cell))
     _region_active(nb) || return nothing
-    # Another person's worker computes the notebook's values itself: nothing is shipped to it.
-    is_peer_side(dst_side) && return nothing
+    # Another person's worker: the values go with the run its owner allows.
+    is_peer_side(dst_side) && return _peer_presync!(nb, cell, dst_side)
     # ── Validity gate: cross-boundary MUTATION is invalid, and must fail FAST and clearly.
     # Without this, `df[!, :col] = …` in a local cell against a region-held df would pull the
     # whole value over the wire (minutes for a big frame), mutate the LOCAL COPY, and leave the
@@ -4903,9 +4903,10 @@ function _region_presync!(nb::LiveNotebook, cell::Cell, dst_k; dst_side::Abstrac
         # natively there instead. (Subsumes the old pure-`using` skip.)
         (r in writer.provides || ReportEngine._cell_effect(writer) == ReportEngine.EVERYWHERE) && continue
         src_side = _cell_side(nb, writer)
-        is_peer_side(src_side) &&
-            error("`$r` is computed on $(_side_label(nb, src_side)) (cell $(writer.id) runs there for you), and values " *
-                  "do not travel between people's workers. Run cell $(writer.id) here, or this cell there too.")
+        if is_peer_side(src_side)
+            _peer_value_here!(nb, cell, writer, r, src_side, dst_k, dst_side, digests)
+            continue
+        end
         src_k = _side_kernel!(nb, src_side)
         # A `:resource` writer is a live per-worker handle (DB / file / socket) — it must NOT cross the
         # wire (it would land as a dangling pointer). Open it on THIS side instead: replay the resource
@@ -4996,6 +4997,77 @@ function _region_presync!(nb::LiveNotebook, cell::Cell, dst_k; dst_side::Abstrac
     end
     return nothing
 end
+
+# ── Values to and from another person's worker ───────────────────────────────────────────────────
+# A person's worker in the room is a side like a region, but it is theirs: what it runs, and what goes
+# there, is what its owner allows (collab_peer.jl). Values travel as plain data, through this hub.
+
+# The writer of `r` that `cell` reads, on a side other than `dst_side`, when its value has to cross.
+function _crossing_writer(nb::LiveNotebook, cell::Cell, r::Symbol, dst_side::AbstractString)
+    r === ReportEngine._THEME_SENTINEL && return nothing
+    writer = nothing
+    for o in nb.report.cells
+        (o !== cell && r in o.writes && _cell_side(nb, o) != dst_side) && (writer = o; break)
+    end
+    (writer === nothing || writer.output === nothing) && return nothing
+    (r in writer.provides || ReportEngine._cell_effect(writer) in (ReportEngine.EVERYWHERE, ReportEngine.RESOURCE)) && return nothing
+    # A function or type goes to another's worker only as code its owner allows: its cell runs there too.
+    r in ReportEngine._definition_names(writer.source) && return nothing
+    return writer
+end
+
+# What `cell`, about to run on person side `dst_side`, reads from other sides: each value read now as
+# plain data, to go with the run (`collab_run_on`). One whose writer's run already went there is not sent again.
+function _peer_presync!(nb::LiveNotebook, cell::Cell, dst_side::AbstractString)
+    digests = something(ReportEngine.state_digests(nb.report.id), Dict{String,String}())
+    to = _zone_name(nb, dst_side)
+    xs = PeerInput[]
+    for r in cell.reads
+        writer = _crossing_writer(nb, cell, r, dst_side)
+        writer === nothing && continue
+        src_side = _cell_side(nb, writer)
+        token = _transfer_token(nb, cell, writer, r, src_side, digests)
+        key = string(dst_side, ':', r)
+        lock(_REGION_LOCK) do; get(get(_REGION_SYNCED, nb.id, Dict{String,String}()), key, ""); end == token && continue
+        bytes = if is_peer_side(src_side)
+            # From a third person's worker, through this hub, on its way to `to`.
+            peer_value(nb, peer_kernel(nb, src_side).key, string(r); cell = cell.id, to)
+        else
+            src_k = _side_kernel!(nb, src_side)
+            ReportEngine.prepare!(src_k, nb.report)
+            res = ReportEngine._tool(src_k, "__slate_plain_of", Dict{String,Any}("name" => string(r)); timeout = ReportEngine._blob_xfer_timeout())
+            err = _gf(res, :error, nothing)
+            err === nothing || error("`$r` cannot go from $(_side_label(nb, src_side)) to $(_side_label(nb, dst_side)): $err")
+            Vector{UInt8}(res.data)
+        end
+        sent = () -> lock(_REGION_LOCK) do; get!(Dict{String,String}, _REGION_SYNCED, nb.id)[key] = token; end
+        push!(xs, (; name = string(r), bytes, from = _zone_name(nb, src_side), sent))
+    end
+    peer_inputs!(nb, cell.id, xs)
+    return nothing
+end
+
+# Value `r`, made on person side `src_side` by `writer`, to `dst_k` (this hub's worker or a region),
+# where `cell` reads it.
+function _peer_value_here!(nb::LiveNotebook, cell::Cell, writer::Cell, r::Symbol, src_side::AbstractString,
+                           dst_k, dst_side::AbstractString, digests::AbstractDict)
+    _crossing_writer(nb, cell, r, dst_side) === writer || return nothing
+    token = _transfer_token(nb, cell, writer, r, src_side, digests)
+    key = string(isempty(dst_side) ? "main" : dst_side, ':', r, ":g", _kgen(dst_k))
+    lock(_REGION_LOCK) do; get(get(_REGION_SYNCED, nb.id, Dict{String,String}()), key, ""); end == token && return nothing
+    bytes = peer_value(nb, peer_kernel(nb, src_side).key, string(r); cell = cell.id, to = _zone_name(nb, dst_side))
+    ReportEngine.prepare!(dst_k, nb.report)
+    res = ReportEngine._tool(dst_k, "__slate_bind_plain", Dict{String,Any}("name" => string(r), "data" => bytes);
+                             timeout = ReportEngine._blob_xfer_timeout())
+    err = _gf(res, :error, nothing)
+    err === nothing || error("`$r` from $(_side_label(nb, src_side)) did not land on $(_side_label(nb, dst_side)): $err")
+    lock(_REGION_LOCK) do; get!(Dict{String,String}, _REGION_SYNCED, nb.id)[key] = token; end
+    return nothing
+end
+
+# A side as the region map names its zone: `local` for this hub's worker, `@<person>` for a person's.
+_zone_name(nb::LiveNotebook, side::AbstractString) =
+    isempty(side) ? "local" : is_peer_side(side) ? "@" * peer_side_name(nb, side) : String(side)
 
 # Evaluate ONE cell with the lock-release discipline. Markdown (fast interp) runs under the lock;
 # code marks RUNNING + announces under the lock, evals WITHOUT it, then merges under the lock iff the

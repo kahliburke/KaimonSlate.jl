@@ -70,7 +70,16 @@ end
 Ask another participant's worker at `endpoint` (`tcp://host:port`), whose CURVE server key is
 `server_key`, as this hub's key: send `text` (a TOML request) and return its answer.
 """
-function peer_ask(endpoint::AbstractString, server_key::AbstractString, text::AbstractString; timeout::Real = 60)
+peer_ask(endpoint::AbstractString, server_key::AbstractString, text::AbstractString; timeout::Real = 60) =
+    peer_session(ask -> ask(text; timeout), endpoint, server_key)
+
+"""
+    peer_session(f, endpoint, server_key)
+
+Call `f(ask)` with one connection to another participant's worker (see [`peer_ask`](@ref)):
+`ask(text; timeout = 60)` sends a request and returns its answer, as many times as `f` needs.
+"""
+function peer_session(f, endpoint::AbstractString, server_key::AbstractString)
     pub, sec = hub_keypair()
     ctx = ZMQ.Context()
     sock = ZMQ.Socket(ctx, ZMQ.REQ)
@@ -80,14 +89,24 @@ function peer_ask(endpoint::AbstractString, server_key::AbstractString, text::Ab
         _zset(sock, _ZMQ_CURVE_PUBLICKEY, pub)
         _zset(sock, _ZMQ_CURVE_SECRETKEY, sec)
         ZMQ.connect(sock, endpoint)
-        ZMQ.send(sock, text)
-        reply = _recv_by(sock, time() + timeout)
-        reply === nothing && error("The other worker did not answer in $(timeout) s (not admitted, or away)")
-        return String(reply)
+        ask = function (text::AbstractString; timeout::Real = 60)
+            ZMQ.send(sock, text)
+            reply = _recv_by(sock, time() + timeout)
+            reply === nothing && error("The other worker did not answer in $(timeout) s (not admitted, or away)")
+            return String(reply)
+        end
+        return f(ask)
     finally
         close(sock)
         close(ctx)
     end
+end
+
+# A request to another's worker as TOML, its answer parsed; an answer with an error throws it.
+function _peer_call(ask, d::AbstractDict; timeout::Real = 60)
+    r = TOML.parse(ask(sprint(TOML.print, d); timeout))
+    haskey(r, "error") && error(string(r["error"]))
+    return r
 end
 
 
@@ -349,7 +368,8 @@ asked of its owner's hub, which answers at once when its owner has allowed it, e
 answered. The run's `stdout`, `stderr`, `value`, `displays`, `exception` and `duration_ms`, with
 `ran_on`, whose worker it was, or `error`.
 """
-function collab_run_on(nb, cell::AbstractString, peer::AbstractString, source::AbstractString; who = nothing)
+function collab_run_on(nb, cell::AbstractString, peer::AbstractString, source::AbstractString; who = nothing,
+                       inputs = PeerInput[])
     l = lock(() -> get(HUB_LINKS, nb.id, nothing), HUB_LINKS_LOCK)
     l === nothing && error("This notebook is in no room")
     p = lock(() -> get(l.peers, String(peer), nothing), l.lock)
@@ -363,17 +383,155 @@ function collab_run_on(nb, cell::AbstractString, peer::AbstractString, source::A
         return Dict{String,Any}("error" => "$(p.name) did not answer: " * sprint(showerror, e), "ran_on" => p.name)
     end
     get(r, "ok", false) === true || return Dict{String,Any}("error" => string(get(r, "why", "Not allowed")), "ran_on" => p.name)
-    # Their worker, reached over the channel between the two hubs, wherever its machine is.
+    server_key = string(r["server_key"])
+    lock(() -> (_PEER_WORKER_KEY[p.key] = server_key), _ALLOWED_LOCK)
+    # Their worker, reached over the channel between the two hubs, wherever its machine is. The values
+    # the cell reads from elsewhere go first, now that its owner has allowed the run they are for.
     tunnel = _worker_tunnel(p)
     answer = try
-        peer_ask(tunnel.endpoint, string(r["server_key"]),
-                 sprint(TOML.print, Dict("verb" => "run", "source" => String(source), "hash" => hash, "label" => String(cell))))
+        peer_session(tunnel.endpoint, server_key) do ask
+            sent = Dict{String,Any}[]
+            for x in inputs
+                id = bytes2hex(rand(UInt8, 8))
+                _peer_send_value(ask, nb, String(cell), x, id, "@" * p.name)
+                push!(sent, Dict("name" => x.name, "stage" => id))
+            end
+            run = Dict{String,Any}("verb" => "run", "source" => String(source), "hash" => hash, "label" => String(cell))
+            isempty(sent) || (run["inputs"] = sent)
+            reply = ask(sprint(TOML.print, run); timeout = PEER_RAN_MAX_SECONDS)
+            # Bound there unless the run was refused: the next run there need not send them again.
+            haskey(TOML.parse(reply), "error") || foreach(x -> x.sent(), inputs)
+            reply
+        end
+    catch e
+        return Dict{String,Any}("error" => sprint(showerror, e), "ran_on" => p.name)
     finally
         tunnel.close()
     end
     out = TOML.parse(answer)
     out["ran_on"] = p.name
     return out
+end
+
+# ── Values between workers ───────────────────────────────────────────────────────────────────────
+# A cell on another's worker reads values made elsewhere: on this hub's worker, a region, or a third
+# person's worker. They go to it with the run its owner allows, as plain data (plaindata.jl). A value
+# made on another's worker comes back only when this hub's own run made it there (the worker checks).
+
+"""
+A value a run on another's worker reads, made elsewhere: `name`, its plain-data `bytes`, `from` the
+zone it comes from (as the region map names it), and `sent()`, called once it has gone with a run.
+"""
+const PeerInput = NamedTuple{(:name, :bytes, :from, :sent),Tuple{String,Vector{UInt8},String,Any}}
+
+# By notebook and cell: the values its next run on another's worker takes along (`_region_presync!`).
+const _PEER_INPUTS = Dict{Tuple{String,String},Vector{PeerInput}}()
+# By hub key: its worker's CURVE server key, as its hub last gave it.
+const _PEER_WORKER_KEY = Dict{String,String}()
+
+"Keep the values cell `cell` takes along on its next run on another's worker."
+peer_inputs!(nb, cell::AbstractString, xs::Vector{PeerInput}) =
+    lock(() -> (_PEER_INPUTS[(nb.id, String(cell))] = xs), _ALLOWED_LOCK)
+_take_peer_inputs!(nb, cell::AbstractString) =
+    lock(() -> something(pop!(_PEER_INPUTS, (nb.id, String(cell)), nothing), PeerInput[]), _ALLOWED_LOCK)
+
+"""
+    peer_transfer(f, nb, cell, name, from, to, total)
+
+One value moving between zones of notebook `nb` for cell `cell`: shown as it goes in the cell's progress
+bar and the transfers view (which the region map animates), kept for the transfer dashboard. `f(prog)`
+moves it, calling `prog(done)` as bytes go.
+"""
+function peer_transfer(f, nb, cell::AbstractString, name::AbstractString, from::AbstractString, to::AbstractString, total::Integer)
+    E = ReportEngine
+    vid = Threads.atomic_add!(E._XFER_VIEW_SEQ, 1)
+    t0 = time()
+    ts, bs = Float64[t0], Int[0]
+    E._xfer_view_prune!()
+    lock(() -> (E._XFER_VIEWS[vid] = E.XferView(String(to), String(from), String(name), "room", 0, Int(total), t0, 0.0, "")), E._XFER_VIEW_LOCK)
+    upd(g) = lock(E._XFER_VIEW_LOCK) do; v = get(E._XFER_VIEWS, vid, nothing); v === nothing || g(v); end
+    # The notebook's pages draw it moving on the region map as it starts and ends (dag.js `onXfer`).
+    say(active, done) = try
+        _broadcast(nb, "xfer:" * JSON.json(Dict("src" => from, "dst" => to, "name" => name, "done" => done,
+                                                "total" => total, "active" => active)))
+    catch
+    end
+    say(true, 0)
+    shown = Ref(-1.0)
+    prog = done -> begin
+        push!(ts, time()); push!(bs, done)
+        upd(v -> (v.done = done))
+        frac = total > 0 ? done / total : 1.0
+        if frac - shown[] >= 0.02 || done >= total
+            shown[] = frac
+            E._do_userprog(nb.report.id, cell, "xfer-" * cell, frac,
+                           "⇄ $(name): $(_human_bytes(done))/$(_human_bytes(total)) $(lstrip(from, '@')) → $(lstrip(to, '@'))", done >= total)
+        end
+        nothing
+    end
+    err = ""
+    try
+        return f(prog)
+    catch e
+        err = first(sprint(showerror, e), 200)
+        rethrow()
+    finally
+        say(false, isempty(err) ? total : 0)
+        upd(v -> (v.finished = time(); v.err = err))
+        E._xfer_trace_push!((; src = from, dst = to, name, via = "room"), t0, total, ts, bs, err)
+        isempty(err) && _stats_xfer!(nb, cell, "'$(name)' $(_human_bytes(total)) $(lstrip(from, '@')) → $(lstrip(to, '@'))", total)
+    end
+end
+
+_human_bytes(n) = n < 2^10 ? "$n B" : n < 2^20 ? "$(round(n / 2^10; digits = 1)) KB" : "$(round(n / 2^20; digits = 1)) MB"
+
+# Send one value ahead of a run, in chunks, as the worker `ask` reaches takes them.
+function _peer_send_value(ask, nb, cell::AbstractString, x, id::AbstractString, to::AbstractString)
+    total, sha = length(x.bytes), bytes2hex(SHA.sha256(x.bytes))
+    chunk = 1 << 20
+    peer_transfer(nb, cell, x.name, x.from, to, total) do prog
+        off = 0
+        while true
+            last = min(total, off + chunk)
+            _peer_call(ask, Dict{String,Any}("verb" => "stage", "stage" => id, "offset" => off, "total" => total, "sha" => sha,
+                                             "data" => Base64.base64encode(view(x.bytes, off+1:last))))
+            off = last
+            prog(off)
+            off >= total && break
+        end
+    end
+end
+
+"""
+    peer_value(nb, key, name; cell, to) -> Vector{UInt8}
+
+Read back value `name` from the worker of hub `key` in `nb`'s room, as plain data: one this hub's runs
+made there. `cell` is the cell it is read for, `to` the zone it goes to, for the transfer's display.
+"""
+function peer_value(nb, key::AbstractString, name::AbstractString; cell::AbstractString, to::AbstractString)
+    p = _open_peer(nb, key)
+    p === nothing && error("Their hub has left the room")
+    server_key = lock(() -> get(_PEER_WORKER_KEY, String(key), nothing), _ALLOWED_LOCK)
+    server_key === nothing && error("Nothing of yours has run on $(p.name)'s worker, so it has nothing to give you")
+    tunnel = _worker_tunnel(p)
+    try
+        return peer_session(tunnel.endpoint, server_key) do ask
+            g = _peer_call(ask, Dict("verb" => "give", "name" => String(name)))
+            total, buf = Int(g["bytes"]), IOBuffer()
+            peer_transfer(nb, cell, name, "@" * p.name, to, total) do prog
+                while position(buf) < total
+                    c = _peer_call(ask, Dict("verb" => "give_chunk", "id" => g["id"], "offset" => position(buf)))
+                    write(buf, Base64.base64decode(string(c["data"])))
+                    prog(position(buf))
+                end
+            end
+            bytes = take!(buf)
+            bytes2hex(SHA.sha256(bytes)) == string(g["sha"]) || error("The value of $name did not arrive whole")
+            bytes
+        end
+    finally
+        tunnel.close()
+    end
 end
 
 # ── Where each cell runs, as this hub's person prefers ───────────────────────────────────────────
@@ -406,8 +564,9 @@ end
 # ── Another person's worker as a side of the notebook ────────────────────────────────────────────
 # A cell this hub's person runs on another's worker has that person's hub as its side, like a region:
 # every run of it (its ▶, the stale pass, a re-run of everything) goes there. While that hub is not in
-# the room the cell runs on its own side, and goes back when the hub returns. Values do not cross: each
-# person's worker computes the notebook's values itself.
+# the room the cell runs on its own side, and goes back when the hub returns. The values it reads go
+# there with its run (`_region_presync!`); the functions and types it uses are defined there by the
+# cells that define them running there too.
 
 "The side named for hub key `key`."
 peer_side(key::AbstractString) = "@" * first(bytes2hex(SHA.sha256(String(key))), 12)
@@ -494,17 +653,26 @@ _peer_chart_value(v::AbstractDict) = Dict{String,Any}(string(k) => _peer_chart_v
 _peer_chart_value(v::AbstractVector) = Any[_peer_chart_value(x) for x in v]
 _peer_chart_value(v) = v
 
-# A name their worker does not have: each person's worker computes the notebook's values itself, so the
-# cell that writes it has to have run there. Says which cell that is, after the error.
+# A name their worker does not have. A value: what was sent there is gone (their worker started again),
+# so everything is sent again on the next run. A function or type: it goes there only by the cell that
+# defines it running there too. Says which, after the error.
 function _peer_missing_note(k::PeerKernel, exc::AbstractString)
     m = match(r"UndefVarError: `([^`]+)` not defined", exc)
     m === nothing && return String(exc)
     name = Symbol(m.captures[1])
     writer = findfirst(c -> name in c.writes, k.nb.report.cells)
     writer === nothing && return String(exc)
-    id = k.nb.report.cells[writer].id
-    return string(exc, "\n\n`", name, "` is computed by cell ", id, ", which has not run on ", k.name,
-                  "'s worker: values are not sent between people's workers, so ", k.name, " runs it there first.")
+    c = k.nb.report.cells[writer]
+    if name in ReportEngine._definition_names(c.source)
+        return string(exc, "\n\n`", name, "` is defined by cell ", c.id, ", which has not run on ", k.name,
+                      "'s worker. Definitions go to another person's worker only as code they allow: run cell ", c.id, " there too.")
+    end
+    side = peer_side(k.key)
+    lock(_REGION_LOCK) do
+        synced = get(_REGION_SYNCED, k.nb.id, nothing)
+        synced === nothing || filter!(kv -> !startswith(kv[1], side * ":"), synced)
+    end
+    return string(exc, "\n\nThe value of `", name, "` sent to ", k.name, "'s worker is no longer there. Run the cell again to send it again.")
 end
 
 function _peer_table(t)
@@ -524,8 +692,9 @@ function ReportEngine.eval_capture(k::PeerKernel, report::ReportEngine.Report, s
     ReportEngine._rlog("collab: asking $(k.name)'s hub to run $cell")
     # The run ends when their hub leaves: it cannot finish there, and waiting for it to time out would
     # hold the cell. Its next run goes where it runs while they are away.
+    inputs = _take_peer_inputs!(k.nb, cell)
     t = Threads.@spawn try
-        collab_run_on(k.nb, cell, p.id, source; who = collab_hosted() ? run_actor(k.nb) : nothing)
+        collab_run_on(k.nb, cell, p.id, source; who = collab_hosted() ? run_actor(k.nb) : nothing, inputs)
     catch e
         Dict{String,Any}("error" => sprint(showerror, e))
     end

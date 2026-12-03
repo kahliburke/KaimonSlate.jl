@@ -33,6 +33,7 @@ module Jobcell;   include("test_jobcell.jl");   end
 module FormatT;   include("test_format.jl");    end
 module Effectstore; include("test_effectstore.jl"); end
 module Blobchannel; include("test_blobchannel.jl"); end
+module PlainDataT; include("test_plaindata.jl"); end
 module RemotePool; include("test_remote_pool.jl"); end
 module SshTransportT; include("test_sshtransport.jl"); end
 module Regions;   include("test_regions.jl");   end
@@ -104,7 +105,7 @@ module Confine;   include("test_confine.jl");   end
 # not existing.
 const _TESTMODS = (Defname, Prepare, Demux, Termcook, SharedInc, Parsched, Memostore, Slatetask,
                    Batchsweep, Transfer, SyncDictT, Dataset, TablesInc, Jobcell, FormatT, Effectstore,
-                   Blobchannel, RemotePool, Regions, Machines, SlateDiagT, Parallel, Animation, Echarts, SlateLook,
+                   Blobchannel, PlainDataT, RemotePool, Regions, Machines, SlateDiagT, Parallel, Animation, Echarts, SlateLook,
                    Engine, Eval, Deps, Edits, Envprep, ForkRebuild, Gateauth, PeerOwnerT, SshTransportT, Tools, Registry, Toolcell, Web,
                    Bind, ReactiveState, Render, LiveOutput, Tables, Trace, Complete, RunRecord, History, SlateApi,
                    Agentops, CollabRuns, Repro, Slides, Recording, Debugger, Profiler, Specialist, Findings, ToolDocs, AppRender,

@@ -5,7 +5,7 @@ using ReTest
 using KaimonSlate
 const NS = KaimonSlate.NotebookServer
 const RE = KaimonSlate.ReportEngine
-import SHA, TOML, Sockets
+import SHA, TOML, Sockets, Base64
 const DC = NS.DataChannels
 include(joinpath(@__DIR__, "freeport.jl"))
 
@@ -108,7 +108,7 @@ end
         @test r.sent[end]["id"] == "q2"
         a = only(waiting(r))
         @test (a.source, a.was) == ("y = 3", "y = 2")
-        @test only(NS.collab_allowances(r.nb, r.l).allowed) == (; key = "B"^40, name = "Bea", always = false, codes = 1)
+        @test only(NS.collab_allowances(r.nb, r.l).allowed) == (; key = "B"^40, who = "", name = "Bea", always = false, codes = 1)
     finally
         done!(r)
     end
@@ -211,6 +211,14 @@ end
     end
 end
 
+# This process's notebooks stand in for workers that give their values as plain data, by kernel.
+include(joinpath(@__DIR__, "..", "src", "plaindata.jl"))
+const PLAIN_NS = Dict{UInt,Any}()   # kernel → its report, whose module is made when it first runs
+function RE._tool(k::RE.InProcessKernel, name::String, args::Dict; timeout::Float64 = 120.0)
+    name == "__slate_plain_of" || error("no tool $name here")
+    return (; data = PlainData.encode(Base.invokelatest(getglobal, PLAIN_NS[objectid(k)].mod, Symbol(args["name"]))))
+end
+
 # A notebook run in this process, its hub in a room with Bea's.
 function peer_notebook(src)
     rep = RE.parse_report(src)
@@ -218,6 +226,7 @@ function peer_notebook(src)
     nb = NS.LiveNotebook("peer-side", joinpath(mktempdir(), "peer.jl"), rep, RE.InProcessKernel(), 1,
                          String[], String[], ReentrantLock(), Channel{String}[],
                          ReentrantLock(), "", false, Dict{String,String}())
+    PLAIN_NS[objectid(nb.kernel)] = rep
     return nb, room(; nb)
 end
 
@@ -518,14 +527,96 @@ end
     end
 end
 
-@testset "a name another's worker lacks says which cell computes it" begin
-    nb, r = peer_notebook("#%% code id=sites\ndepths = [1.0, 2.0]\n#%% code id=b\nsum(depths)\n")
+@testset "where each cell runs comes with the room's hubs, so every page of the notebook sees a change" begin
+    nb, r = peer_notebook("#%% code id=a\nx = 1\n")
+    r.l.authority = (; keys = Dict{String,Any}())
+    try
+        @test isempty(NS.collab_hubs(nb).runs_on)
+        NS.runs_on!(nb, "a", r.p.key, "Bea")
+        @test NS.collab_hubs(nb).runs_on["a"] == Dict("key" => r.p.key, "name" => "Bea")
+    finally
+        done!(r)
+    end
+end
+
+@testset "a name another's worker lacks: a value is sent again, a definition goes only as code its owner allows" begin
+    nb, r = peer_notebook("#%% code id=sites\ndepths = [1.0, 2.0]\n#%% code id=f\nhalf(x) = x / 2\n#%% code id=b\nhalf(sum(depths))\n")
     try
         k = NS.PeerKernel(nb, r.p.key, "Bea")
+        side = NS.peer_side(r.p.key)
+        lock(() -> (get!(Dict{String,String}, NS._REGION_SYNCED, nb.id)[side * ":depths"] = "t"), NS._REGION_LOCK)
         note = NS._peer_missing_note(k, "UndefVarError: `depths` not defined in `Main.NB`")
-        @test occursin("computed by cell sites", note) && occursin("Bea's worker", note)
+        @test occursin("sent to Bea's worker is no longer there", note)
+        @test !haskey(NS._REGION_SYNCED[nb.id], side * ":depths")      # the next run sends it again
+        note = NS._peer_missing_note(k, "UndefVarError: `half` not defined in `Main.NB`")
+        @test occursin("defined by cell f", note) && occursin("run cell f there too", note)
         @test NS._peer_missing_note(k, "DomainError") == "DomainError"
         @test NS._peer_missing_note(k, "UndefVarError: `nowhere` not defined") == "UndefVarError: `nowhere` not defined"
+    finally
+        done!(r)
+    end
+end
+
+@testset "a cell run on another's worker takes along the values it reads from here, once each" begin
+    nb, r = peer_notebook("#%% code id=sites\ndepths = [3.2, 4.8, 6.1]\n#%% code id=n\nn = 3\n#%% code id=summary\nsum(depths) / n\n")
+    try
+        NS._eval!(nb; wait_all = true)
+        summary = nb.report.cells[3]
+        NS.runs_on!(nb, "summary", r.p.key, "Bea")
+        side = NS._cell_side(nb, summary)
+        NS._peer_presync!(nb, summary, side)
+        ins = NS._take_peer_inputs!(nb, "summary")
+        @test sort([x.name for x in ins]) == ["depths", "n"]
+        x = only(filter(x -> x.name == "depths", ins))
+        @test PlainData.decode(x.bytes) == [3.2, 4.8, 6.1] && x.from == "local"
+        @test isempty(NS._take_peer_inputs!(nb, "summary"))           # taken by the run they go with
+
+        # Sent with a run: not again while they are the same values.
+        foreach(x -> x.sent(), ins)
+        NS._peer_presync!(nb, summary, side)
+        @test isempty(NS._take_peer_inputs!(nb, "summary"))
+        # sites runs again (summary with it, here): its new value goes, n does not.
+        NS.runs_on!(nb, "summary", "", "")
+        RE.force_stale!(nb.report.cells[1])
+        NS._eval!(nb; wait_all = true)
+        NS.runs_on!(nb, "summary", r.p.key, "Bea")
+        NS._peer_presync!(nb, summary, side)
+        @test [x.name for x in NS._take_peer_inputs!(nb, "summary")] == ["depths"]
+    finally
+        done!(r)
+    end
+end
+
+@testset "a value going to another's worker goes in chunks, shown as it goes and kept for the dashboard" begin
+    nb, r = peer_notebook("#%% code id=a\nx = 1\n")
+    try
+        bytes = rand(UInt8, 2_500_000)
+        got = IOBuffer()
+        calls = Dict{String,Any}[]
+        ask = function (text; timeout = 60)
+            d = TOML.parse(text)
+            push!(calls, d)
+            write(got, Base64.base64decode(d["data"]))
+            sprint(TOML.print, Dict("received" => position(got)))
+        end
+        sent = Ref(false)
+        x = (; name = "depths", bytes, from = "local", sent = () -> (sent[] = true))
+        NS._peer_send_value(ask, nb, "a", x, "s1", "@Bea")
+        @test take!(got) == bytes
+        @test length(calls) == 3 && all(c -> c["verb"] == "stage" && c["stage"] == "s1", calls)
+        @test [c["offset"] for c in calls] == [0, 2^20, 2^21]
+        @test all(c -> c["sha"] == bytes2hex(SHA.sha256(bytes)), calls)
+        @test !sent[]                                                  # sent once the run takes it, not before
+        v = first(filter(v -> v.name == "depths" && v.via == "room", RE.xfer_views()))
+        @test (v.src, v.dst, v.done, v.total) == ("local", "@Bea", length(bytes), length(bytes)) && v.finished > 0
+        t = last(RE.xfer_traces())
+        @test (t.src, t.dst, t.name, t.via, t.total) == ("local", "@Bea", "depths", "room", length(bytes)) && length(t.ts) >= 4
+        @test occursin("'depths'", NS._CELL_STATS[nb.id]["a"].last_xfer)
+
+        # A worker that refuses a chunk ends the transfer with its reason.
+        no = (text; timeout = 60) -> sprint(TOML.print, Dict("error" => "Nothing is allowed you here"))
+        @test_throws ErrorException NS._peer_send_value(no, nb, "a", x, "s2", "@Bea")
+        @test last(RE.xfer_traces()).err != ""
     finally
         done!(r)
     end

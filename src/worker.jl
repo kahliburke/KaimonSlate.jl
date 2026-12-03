@@ -1435,6 +1435,8 @@ function __slate_authorize_client(pubkey::String)
     end
 end
 
+include(joinpath(@__DIR__, "plaindata.jl"))   # values between people's workers, as data only
+
 # ── Other people's hubs (gate protocol v3) ───────────────────────────────────────────────────────
 # Besides its own hub, this worker's gate may admit the hubs of the others writing the notebook with
 # its owner. Which keys are whose, and what each may ask, is the owner's hub's to say, through
@@ -1481,9 +1483,149 @@ function _peer_request(peer::String, text::String)
     admitted = lock(() -> peer in values(_PEER_POLICY[].keys), _PEER_LOCK)
     admitted || return _peer_reply(Dict("error" => "Not admitted"))
     verb = get(req, "verb", "")
-    verb == "hello" && return _peer_reply(Dict("peer" => peer, "verbs" => ["hello", "run"]))
+    verb == "hello" && return _peer_reply(Dict("peer" => peer, "verbs" => ["hello", "run", "stage", "give", "give_chunk"]))
     verb == "run" && return _peer_reply(_peer_run(peer, req))
+    verb == "stage" && return _peer_reply(_peer_stage(peer, req))
+    verb == "give" && return _peer_reply(_peer_give(peer, req))
+    verb == "give_chunk" && return _peer_reply(_peer_give_chunk(peer, req))
     return _peer_reply(Dict("error" => "No verb $(repr(verb)) for a peer"))
+end
+
+# ── Values between people's workers ──────────────────────────────────────────────────────────────
+# A run a peer asks for may come with values made elsewhere, sent ahead (`stage`) and bound before its
+# code runs; a peer may read back (`give`) a value its own runs made here, while it is still that value.
+# Values travel as plain data (plaindata.jl): never through the deserializer.
+
+"What a peer may send ahead of its runs, in all, at once."
+const PEER_STAGE_MAX = 2^31
+"How much of a value one request carries, either way."
+const PEER_CHUNK = 2^20
+# By peer: values sent ahead of a run, by id (`(; buf, total, sha, at)`).
+const _PEER_STAGED = Dict{String,Dict{String,Any}}()
+# By peer's key (its id changes when the policy does): the values its runs made here, name → the
+# value's objectid as the run left it.
+const _PEER_MADE = Dict{String,Dict{Symbol,UInt}}()
+
+"The key of peer `peer` (an id the policy gave it), or `\"\"`."
+_peer_key(peer::String) = lock(() -> something(findfirst(==(peer), _PEER_POLICY[].keys), ""), _PEER_LOCK)
+# By peer: values being read back, by id.
+const _PEER_GIVING = Dict{String,Dict{String,Vector{UInt8}}}()
+
+_peer_allowed_any(peer) = lock(() -> haskey(_PEER_POLICY[].allow, peer), _PEER_LOCK)
+
+function _peer_stage(peer::String, req::AbstractDict)
+    _peer_allowed_any(peer) || return Dict("error" => "Nothing is allowed you here")
+    id, off = first(String(get(req, "stage", "")), 64), Int(get(req, "offset", 0))
+    total, sha = Int(get(req, "total", 0)), String(get(req, "sha", ""))
+    isempty(id) && return Dict("error" => "A value sent ahead has an id")
+    data = try Base64.base64decode(String(get(req, "data", ""))) catch; return Dict("error" => "Its data is not base64") end
+    lock(_PEER_LOCK) do
+        mine = get!(Dict{String,Any}, _PEER_STAGED, peer)
+        # Values sent ahead and never run with are dropped after a while.
+        filter!(((_, s),) -> time() - s.at < 3600, mine)
+        s = get(mine, id, nothing)
+        if s === nothing
+            off == 0 || return Dict("error" => "A value sent ahead starts at its beginning")
+            sum((x.total for x in values(mine)); init = 0) + total <= PEER_STAGE_MAX ||
+                return Dict("error" => "More is sent ahead than this worker takes at once")
+            s = mine[id] = (; buf = IOBuffer(), total, sha, at = time())
+        end
+        position(s.buf) == off || return Dict("error" => "Out of order: expected offset $(position(s.buf))")
+        position(s.buf) + length(data) <= s.total || return Dict("error" => "More than the value's size")
+        write(s.buf, data)
+        return Dict("received" => position(s.buf))
+    end
+end
+
+# The values sent ahead that run `req` names (`inputs`, each `{ name, stage }`), decoded: name → value.
+function _peer_inputs(peer::String, req::AbstractDict)
+    ins = get(req, "inputs", Any[])
+    isempty(ins) && return Pair{Symbol,Any}[]
+    out = Pair{Symbol,Any}[]
+    for x in ins
+        x isa AbstractDict || continue
+        name, id = String(get(x, "name", "")), String(get(x, "stage", ""))
+        Base.isidentifier(name) || error("$(repr(name)) is not a name")
+        s = lock(() -> pop!(get(_PEER_STAGED, peer, Dict{String,Any}()), id, nothing), _PEER_LOCK)
+        s === nothing && error("The value of $name was not sent ahead")
+        bytes = take!(s.buf)
+        length(bytes) == s.total || error("The value of $name arrived in part")
+        bytes2hex(SHA.sha256(bytes)) == s.sha || error("The value of $name is not what was sent")
+        push!(out, Symbol(name) => PlainData.decode(bytes))
+    end
+    return out
+end
+
+# The identity of each global the notebook's namespace holds now, to tell what a run changed. In the
+# latest world: a run that just defined a global is newer than the code asking.
+function _ns_ids(m::Module)
+    ids = Dict{Symbol,UInt}()
+    for n in Base.invokelatest(names, m; all = true)
+        Base.invokelatest(isdefined, m, n) || continue
+        ids[n] = objectid(Base.invokelatest(getglobal, m, n))
+    end
+    return ids
+end
+
+function _peer_give(peer::String, req::AbstractDict)
+    name = String(get(req, "name", ""))
+    s = Symbol(name)
+    m = _NS[]
+    made = lock(() -> get(get(_PEER_MADE, _peer_key(peer), Dict{Symbol,UInt}()), s, nothing), _PEER_LOCK)
+    ok = made !== nothing && Base.invokelatest(isdefined, m, s) && objectid(Base.invokelatest(getglobal, m, s)) == made
+    ok || return Dict("error" => "$name here is not a value your runs made")
+    bytes = try
+        PlainData.encode(Base.invokelatest(getglobal, m, s))
+    catch e
+        return Dict("error" => sprint(showerror, e))
+    end
+    id = bytes2hex(rand(UInt8, 8))
+    lock(() -> (get!(Dict{String,Vector{UInt8}}, _PEER_GIVING, peer)[id] = bytes), _PEER_LOCK)
+    return Dict("id" => id, "bytes" => length(bytes), "sha" => bytes2hex(SHA.sha256(bytes)))
+end
+
+function _peer_give_chunk(peer::String, req::AbstractDict)
+    id, off = String(get(req, "id", "")), Int(get(req, "offset", 0))
+    bytes = lock(() -> get(get(_PEER_GIVING, peer, Dict{String,Vector{UInt8}}()), id, nothing), _PEER_LOCK)
+    bytes === nothing && return Dict("error" => "No value is being read as $id")
+    0 <= off <= length(bytes) || return Dict("error" => "Past the value's end")
+    last = min(length(bytes), off + PEER_CHUNK)
+    last == length(bytes) && lock(() -> delete!(_PEER_GIVING[peer], id), _PEER_LOCK)
+    return Dict("data" => Base64.base64encode(view(bytes, off+1:last)), "end" => last)
+end
+
+"""
+    __slate_plain_of(name) -> NamedTuple
+
+The namespace global `name` as plain data (plaindata.jl), to be sent to another person's worker:
+`(; data)`, or `(; error)` when it is not a value plain data holds.
+"""
+function __slate_plain_of(name::String)
+    m, s = _NS[], Symbol(name)
+    Base.invokelatest(isdefined, m, s) || return (; error = "no global named '$name'")
+    try
+        return (; data = PlainData.encode(Base.invokelatest(getglobal, m, s)))
+    catch e
+        return (; error = sprint(showerror, e))
+    end
+end
+
+"""
+    __slate_bind_plain(name, data) -> NamedTuple
+
+Decode `data`, a value another person's worker sent as plain data, and assign it to the namespace
+global `name`: `(; ok)` or `(; error)`.
+"""
+function __slate_bind_plain(name::String, data::Vector{UInt8})
+    Base.isidentifier(name) || return (; error = "$(repr(name)) is not a name")
+    v = try
+        PlainData.decode(data)
+    catch e
+        return (; error = sprint(showerror, e))
+    end
+    s = Symbol(name)
+    Core.eval(_NS[], :($s = $v))
+    return (; ok = true)
 end
 
 """
@@ -1541,9 +1683,28 @@ function _peer_run(peer::String, req::AbstractDict)
     bytes2hex(SHA.sha256(source)) == hash || return Dict("error" => "The code is not the code its hash names")
     why = _peer_may_run!(peer, hash)
     why === nothing || return Dict("error" => why, "hash" => hash)
+    # The values it reads that were made elsewhere, sent ahead: bound only now, for a run allowed.
+    inputs = try
+        _peer_inputs(peer, req)
+    catch e
+        return Dict("error" => sprint(showerror, e), "hash" => hash)
+    end
+    for (s, v) in inputs
+        Core.eval(_NS[], :($s = $v))
+    end
     isempty(label) || lock(() -> (_PEER_RAN[label] = (; hash, at = time(), wire = nothing)), _PEER_LOCK)
+    before = _ns_ids(_NS[])
     w = __slate_eval(source; filename = "peer:" * peer * (isempty(label) ? "" : ":" * label), run_id = "peer:" * peer * ":" * first(hash, 12))
     isempty(label) || lock(() -> (_PEER_RAN[label] = (; hash, at = time(), wire = w)), _PEER_LOCK)
+    # What the run made here is the peer's to read back (`_peer_give`).
+    after = _ns_ids(_NS[])
+    key = _peer_key(peer)
+    lock(_PEER_LOCK) do
+        made = get!(Dict{Symbol,UInt}, _PEER_MADE, key)
+        for (n, id) in after
+            get(before, n, nothing) == id || (made[n] = id)
+        end
+    end
     return Dict{String,Any}(
         "hash" => hash, "stdout" => String(w.stdout), "stderr" => String(w.stderr),
         "value" => String(w.value_repr), "duration_ms" => Float64(w.duration_ms),
@@ -3122,6 +3283,8 @@ function tools()
     return KaimonGate.GateTool[
         KaimonGate.GateTool("__slate_peer_policy", __slate_peer_policy),
         KaimonGate.GateTool("__slate_peer_ran", __slate_peer_ran),
+        KaimonGate.GateTool("__slate_plain_of", __slate_plain_of),
+        KaimonGate.GateTool("__slate_bind_plain", __slate_bind_plain),
         KaimonGate.GateTool("__slate_spawn_id", __slate_spawn_id),
         KaimonGate.GateTool("__slate_cluster_status", __slate_cluster_status),
         KaimonGate.GateTool("__slate_cluster_forget", __slate_cluster_forget),

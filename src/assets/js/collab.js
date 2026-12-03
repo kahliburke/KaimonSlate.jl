@@ -1334,7 +1334,7 @@
     }
     awareness.on('change', recolor);
     S.committed.observe(ev => { if (!ev.transaction.local && S.base) for (const id of ev.keysChanged) applyCommit(id); });
-    if (!HOSTED) api('GET', '/api/collab/runs-on').then(r => { if (S && r && !r.error) { S.runsOn = r; compute(); document.dispatchEvent(new CustomEvent('slate:regions')); } }).catch(() => {});
+    api('GET', '/api/collab/runs-on').then(r => { if (S && r && !r.error) { S.runsOn = r; compute(); document.dispatchEvent(new CustomEvent('slate:regions')); } }).catch(() => {});
     // Who added each cell: kept by this hub too, so it outlasts the room.
     S.provenance = {};
     api('GET', '/api/collab/provenance').then(r => { if (S && r && !r.error) { S.provenance = { ...r, ...S.provenance }; decorate(); } }).catch(() => {});
@@ -1578,7 +1578,10 @@
     try {
       S.hubs = await api('GET', '/api/collab/hubs');
       const here = (S.hubs.peers || []).filter(x => x.state === 'open' && x.vouched).map(x => x.key).sort().join(',');
-      if (here !== S.peopleHere) { S.peopleHere = here; document.dispatchEvent(new CustomEvent('slate:regions')); }
+      // Where cells run comes with the room's hubs: on a hosted hub it is the notebook's, and another may change it.
+      const where = JSON.stringify(S.hubs.runs_on || {});
+      if (S.hubs.runs_on && where !== JSON.stringify(S.runsOn || {})) S.runsOn = S.hubs.runs_on;
+      if (here !== S.peopleHere || where !== S.whereSeen) { S.peopleHere = here; S.whereSeen = where; document.dispatchEvent(new CustomEvent('slate:regions')); }
       if (!HOSTED && S && S.base && S.hubs && S.hubs.room !== S.room && !S.rejoiningHub) {
         S.rejoiningHub = true;
         try { await api('POST', '/api/collab/ticket', { kb: S.kb, project: S.project }); } finally { if (S) S.rejoiningHub = false; }
