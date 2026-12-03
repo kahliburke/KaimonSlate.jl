@@ -834,8 +834,10 @@ window._dagXferDashRefresh = _dagXferDashRefresh;
 
 // How each route KIND paints: direct = fast green, ssh-bridge = blue, relay = amber (via hub), unresolved
 // = neutral (will probe on the next transfer). Mirrors the region hues' intent — a glance says the path.
-const _DAG_ROUTE_COL = { direct: '#3fb96e', ssh: '#4f7cf0', relay: '#e8a13f', unresolved: '#6a7183' };
-const _DAG_ROUTE_LBL = { direct: 'direct', ssh: 'ssh-bridge', relay: 'relay', unresolved: 'unresolved' };
+const _DAG_ROUTE_COL = { direct: '#3fb96e', ssh: '#4f7cf0', relay: '#e8a13f', room: '#3fbdc0', unresolved: '#6a7183' };
+const _DAG_ROUTE_LBL = { direct: 'direct', ssh: 'ssh-bridge', relay: 'relay', room: 'room', unresolved: 'unresolved' };
+// A pair of zones with no measured route yet: a person's worker is always reached through the room.
+const _dagRouteKind = (r, src, dst) => r ? r.kind : (_dagPerson(src) || _dagPerson(dst)) ? 'room' : 'unresolved';
 function _dagAge(s) { return s < 0 ? '' : s < 90 ? s + 's ago' : Math.round(s / 60) + 'm ago'; }
 const _dagEsc = s => window.slateEscHtml(s);
 
@@ -848,6 +850,7 @@ async function _dagFetchRoutes() {
     const d = await (await fetch(_apipath('/api/peer-plan'))).json();
     const map = {}; for (const r of (d.routes || [])) map[r.src + '\0' + r.dst] = r;
     _dagRouteData = map;
+    for (const t of (d.transfers || [])) if (t.active) _dagXferNote(t);
   } catch (_) { if (!_dagRouteData) _dagRouteData = {}; }
   if (_dagRegionsOn) _dagQueue();                          // repaint with fresh verdicts/throughput
 }
@@ -857,6 +860,52 @@ function _dagRoutesPoll(on) {
   if (_dagRouteTimer) { clearInterval(_dagRouteTimer); _dagRouteTimer = 0; }
   if (on) { _dagFetchRoutes(); _dagRouteTimer = setInterval(_dagFetchRoutes, 5000); }
 }
+// ── Values moving between zones, drawn on the region edges ─────────────────────────────────────
+// By 'src>dst' zone pair ('' for this hub's worker): { name, done, total, start, until }. Fed by the hub as
+// each transfer starts and ends (`xfer:` events, panels.js) and by the plan's live transfers. A value that
+// crosses in an instant still shows for long enough to be seen go.
+const _dagLive = new Map();
+const _DAG_XFER_SHOW_MS = 2200;
+let _dagXferAnim = 0, _dagRegEdgesNow = [];
+const _dagZoneKey = z => (z === 'local' ? '' : z || '');
+function _dagXferNote(t) {
+  const k = _dagZoneKey(t.src) + '>' + _dagZoneKey(t.dst), now = performance.now();
+  const was = _dagLive.get(k), start = was && was.until > now ? was.start : now;
+  const ended = t.active === false;
+  _dagLive.set(k, { name: t.name, done: t.done || 0, total: t.total || 0, start,
+                    until: ended ? Math.max(now + 700, start + _DAG_XFER_SHOW_MS) : now + 60000 });
+  _dagXferAnimSync();
+}
+window.onXfer = _dagXferNote;
+function _dagXferApply() {
+  if (!_dagChart || !_dagRegEdgesNow.length) return;
+  const t = performance.now();
+  try { _dagChart.setOption({ series: [{ id: 'dag-region-edges', data: _dagRegEdgesNow.map((_, i) => [i, t]) }] }); } catch (_) {}
+}
+function _dagXferAnimSync() {
+  if (_dagXferAnim || !_dagRegionsOn || !_dagOpen()) return;
+  const loop = () => {
+    const now = performance.now();
+    for (const [k, v] of _dagLive) if (v.until < now) _dagLive.delete(k);
+    _dagXferApply();
+    if (!_dagLive.size || !_dagRegionsOn || !_dagOpen()) { _dagXferAnim = 0; return; }
+    _dagXferAnim = setTimeout(() => requestAnimationFrame(loop), 33);
+  };
+  _dagXferAnim = 1; requestAnimationFrame(loop);
+}
+// The point `f` (0..1) of the way along polyline `pts`, by length.
+function _dagAlong(pts, f) {
+  let total = 0; const seg = [];
+  for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); seg.push(d); total += d; }
+  let want = Math.max(0, Math.min(1, f)) * total;
+  for (let i = 0; i < seg.length; i++) {
+    if (want <= seg[i] || i === seg.length - 1) { const u = seg[i] ? want / seg[i] : 0;
+      return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * u, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * u]; }
+    want -= seg[i];
+  }
+  return pts[pts.length - 1];
+}
+
 // px edge width HINTING throughput (log-scaled — MB/s spans orders of magnitude; unmeasured = thin default).
 function _dagThroughputWidth(mbps) { return Math.max(2, Math.min(13, 2.4 + 3.3 * Math.log10(1 + (mbps || 0)))); }
 // Speed label: "0.2 MB/s" · "12 MB/s" · "" when unmeasured.
@@ -1644,6 +1693,7 @@ function _dagOption() {
     }
   }
   const _regRoutes = (_dagRegionsOn && _regEdges.length) ? _dagCachedRegionRoutes(L, _regEdges) : null;
+  _dagRegEdgesNow = _regEdges;
 
   let bx0 = 0, by0 = 0, bx1 = L.gw, by1 = L.gh;
   L.nodes.forEach(n => {
@@ -1672,8 +1722,9 @@ function _dagOption() {
 
   const regionEdgeTip = i => {
     const e = _regEdges[i]; if (!e) return '';
-    const r = _dagRouteFor(e.src, e.dst), kind = r ? r.kind : 'unresolved';
-    const via = { direct: 'direct peer', ssh: 'SSH bridge', relay: 'via hub (relay)', unresolved: 'not yet resolved' }[kind] || kind;
+    const r = _dagRouteFor(e.src, e.dst), kind = _dagRouteKind(r, e.src, e.dst);
+    const via = { direct: 'direct peer', ssh: 'SSH bridge', relay: 'via hub (relay)', room: 'through the room, by way of this hub',
+                  unresolved: 'not yet resolved' }[kind] || kind;
     let h = `<b>${_dagEsc(e.dst || 'local')} ← ${_dagEsc(e.src || 'local')}</b>` +
       `<br>transport: <b style="color:${_DAG_ROUTE_COL[kind] || P.text}">${via}</b>`;
     if (r && r.addr) h += `<br>address: ${_dagEsc(r.addr)}`;
@@ -1748,12 +1799,14 @@ function _dagOption() {
         data: _regEdges.map((_, i) => [i]),
         renderItem: (params, api) => {
           const e = _regEdges[params.dataIndex]; if (!e) return null;
-          const r = _dagRouteFor(e.src, e.dst), kind = r ? r.kind : 'unresolved';
+          const r = _dagRouteFor(e.src, e.dst), kind = _dagRouteKind(r, e.src, e.dst);
+          const live = _dagLive.get(e.src + '>' + e.dst);
           const col = _DAG_ROUTE_COL[kind] || '#6a7183';
-          const lw = _dagThroughputWidth(r ? r.mbps : 0);
-          const dash = kind === 'relay' ? [9, 6] : kind === 'unresolved' ? [3, 5] : null;
+          const lw = _dagThroughputWidth(r ? r.mbps : 0) + (live ? 1.5 : 0);
+          const dash = live ? null : kind === 'relay' ? [9, 6] : kind === 'unresolved' ? [3, 5] : null;
           const spd = _dagSpeed(r ? r.mbps : 0);
-          const lbl = (_DAG_ROUTE_LBL[kind] || kind) + (spd ? ' · ' + spd : '');
+          const lbl = live ? `⇄ ${live.name} · ${_dagBytes(live.total || live.done)}`
+                           : (_DAG_ROUTE_LBL[kind] || kind) + (spd ? ' · ' + spd : '');
           // Routed polyline (LAYOUT coords → pixels), decimated then splined like cell edges. Fallback to a
           // straight facing-border line if routing produced nothing (no path / overlay just toggled).
           const route = _regRoutes && _regRoutes[e.src + '>' + e.dst];
@@ -1786,6 +1839,16 @@ function _dagOption() {
           }
           kids.push({ type: 'polygon', silent: true, style: { fill: col, opacity: 0.95 },
             shape: { points: [[tip[0], tip[1]], [bx - uy * aw, by + ux * aw], [bx + uy * aw, by - ux * aw]] } });
+          // A value on its way: a run of dots travelling the edge toward the zone that reads it.
+          if (live) {
+            const f0 = ((performance.now() - live.start) / 1100) % 1;
+            for (let j = 0; j < 4; j++) {
+              const f = f0 - j * 0.07; if (f < 0) continue;
+              const [x, y] = _dagAlong(pts, f);
+              kids.push({ type: 'circle', silent: true, z2: 20, shape: { cx: x, cy: y, r: (5.5 - j * 1.1) * _sc },
+                style: { fill: j ? col : '#ffffff', opacity: 1 - j * 0.22, shadowBlur: 12, shadowColor: col } });
+            }
+          }
           // Label as a CHIP, OFFSET off the edge so it never sits on the line/arrow: a dark rounded
           // background (reads over anything), bright text (not the edge colour — that overlapped illegibly),
           // route-coloured border for the direct/ssh/relay cue. High z2 so EVERY label paints above EVERY

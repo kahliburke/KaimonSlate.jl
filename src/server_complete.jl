@@ -1159,6 +1159,20 @@ function _ranged(req, hdrs, n::Integer, whole, slice)
     return HTTP.Response(206, vcat(hdrs, ["Content-Range" => "bytes $lo-$hi/$n"]), slice(lo, hi))
 end
 
+# The routes values take to and from people's workers, by zone pair, from the last that went each way:
+# `kind = "room"`, through the room's channel by way of this hub.
+function _room_routes(zones::Set{String})
+    last = Dict{Tuple{String,String},Any}()
+    for t in ReportEngine.xfer_traces()
+        (t.via == "room" && isempty(t.err) && (t.src in zones || t.dst in zones)) || continue
+        last[(t.src, t.dst)] = t
+    end
+    return [Dict("src" => src == "local" ? "" : src, "dst" => dst == "local" ? "" : dst, "kind" => "room",
+                 "mbps" => (t.finished > t.started && t.total > 0) ? round(t.total / (t.finished - t.started) / 1e6; digits = 1) : 0.0,
+                 "age_s" => round(Int, time() - t.finished))
+            for ((src, dst), t) in last]
+end
+
 function _make_router(h::Hub)
     router = HTTP.Router()
     # Front page + inlined last-known ledger (see `_index_html`). An APP hub has no front page: the
@@ -2667,20 +2681,26 @@ function _make_router(h::Hub)
         # The region set the DAG actually shows = declared footer ∪ cell-tagged (a cell can be tagged into a
         # region the footer never listed). Mirror `_regions_json` so the plan matches the zones on screen.
         names = _nb_display_regions(nb)
+        # The people whose workers run its cells: zones of their own, whose values go through the room.
+        people = unique!(["@" * string(get(p, "name", "")) for p in values(runs_on(nb))])
         ref = get(HTTP.queryparams(HTTP.URI(req.target)), "refresh", "0") == "1"
-        isempty(names) && return _json(Dict("regions" => String[], "routes" => [], "hosts" => [], "refreshed" => ref))
-        data = try; ReportEngine.peer_plan_data(names; refresh = ref)
+        isempty(names) && isempty(people) && return _json(Dict("regions" => String[], "routes" => [], "hosts" => [], "refreshed" => ref))
+        data = isempty(names) ? Dict{String,Any}("regions" => String[], "routes" => Any[], "hosts" => Any[]) :
+               try; ReportEngine.peer_plan_data(names; refresh = ref)
                catch e; Dict("regions" => names, "routes" => [], "hosts" => [],
                              "error" => first(sprint(showerror, e), 200)); end
-        # LIVE transfers touching this notebook's regions (active first, then recent) — drives the DAG's
+        # LIVE transfers touching this notebook's zones (active first, then recent) — drives the DAG's
         # animated region edges. Off the gate; this reads the hub's orchestration view.
-        rset = Set(names); now = time()
+        rset = Set(vcat(names, people)); now = time()
         data["transfers"] = [begin
             el = (v.finished > 0 ? v.finished : now) - v.started
             Dict("src" => v.src, "dst" => v.dst, "name" => v.name, "via" => v.via,
                  "done" => v.done, "total" => v.total, "active" => (v.finished == 0.0), "err" => v.err,
                  "mbps" => (el > 0 && v.done > 0) ? round(v.done / el / 1e6; digits = 1) : 0.0)
         end for v in ReportEngine.xfer_views() if (v.src in rset || v.dst in rset)]
+        # A person's zone is reached through the room, this hub carrying the value: its route is that,
+        # measured by the last value that went.
+        isempty(people) || append!(data["routes"], _room_routes(rset))
         _json(data)
     end))
     # On-demand transfer PROBE (the DAG "recalculate" action): for every ordered cross-region pair, run a
