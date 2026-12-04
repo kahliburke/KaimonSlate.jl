@@ -21,7 +21,7 @@ cellof(nb, id) = nb.report.cells[findfirst(c -> c.id == id, nb.report.cells)]
         @test RE.is_running(c) && RE.shown_state(c) == RE.RUNNING && c.state == RE.STALE
         @test_throws Exception RE.begin_run!(c)
         # Ending someone else's run does nothing.
-        @test !RE.end_run!(c, RE.Run(RE._new_run_id(), c.src_hash, "", :preparing, false, 0.0, time(), 0.0, nothing, 0, 0))
+        @test !RE.end_run!(c, RE.Run(RE._new_run_id(), c.src_hash, "", false, :preparing, false, 0.0, time(), 0.0, nothing, 0, 0))
         @test RE.end_run!(c, run) && !RE.is_running(c)
         @test RE._new_run_id() != RE._new_run_id()
     end
@@ -35,6 +35,21 @@ cellof(nb, id) = nb.report.cells[findfirst(c -> c.id == id, nb.report.cells)]
         NS._settle!(c -> RE.mark_errored!(c, "no node"), nb, "a", run)
         a = cellof(nb, "a")
         @test a.run === nothing && a.state == RE.STALE
+    end
+
+    @testset "a ▶ while a run is out joins it only when that run is where the cell is set to run" begin
+        nb = mknb("moved", "#%% code id=a\nx = 1\n")
+        a = cellof(nb, "a")
+        run = RE.begin_run!(a)
+        @test NS._run_in_flight_serves(nb, a)             # not routed yet: it goes where the cell is set to run
+        run.side = ""; run.routed = true
+        NS.edit_cell!(nb, "a", a.source; force = true, run = false)
+        @test !run.rerun                                   # the run in flight is the one asked for
+        a = cellof(nb, "a")
+        push!(a.flags, Symbol("region=gpu"))              # moved while it runs
+        @test !NS._run_in_flight_serves(nb, a)
+        NS.edit_cell!(nb, "a", a.source; force = true, run = false)
+        @test cellof(nb, "a").run === run && run.rerun   # it runs again, routed afresh, when this run ends
     end
 
     @testset "a result for a namespace that is gone is dropped" begin

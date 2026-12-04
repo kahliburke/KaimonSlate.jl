@@ -1096,7 +1096,7 @@ shown_state(c::Cell) = c.run === nothing ? c.state : RUNNING
 function begin_run!(c::Cell)
     c.run === nothing || error("cell $(c.id) is already running")
     _unblock!(c)
-    c.run = Run(_new_run_id(), c.src_hash, "", :preparing, false, 0.0, time(), 0.0, nothing, 0, 0)
+    c.run = Run(_new_run_id(), c.src_hash, "", false, :preparing, false, 0.0, time(), 0.0, nothing, 0, 0)
     bump_rev!(c)
     return c.run
 end

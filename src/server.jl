@@ -5488,7 +5488,7 @@ function _eval_one_run!(nb::LiveNotebook, cid::AbstractString, run::ReportEngine
         wait && (try; facts_changed!(); catch; end)
         return nothing
     end
-    lock(nb.lock) do; run.side = String(side); end
+    lock(nb.lock) do; run.side = String(side); run.routed = true; end
     if is_prose(cell.kind)
         # Tagged markdown interpolates on its region (bring the kernel up first, like a code cell); an
         # untagged md (side=="") stays on main. Presync pulls any cross-boundary names it interpolates.

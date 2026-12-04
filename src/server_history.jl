@@ -2000,6 +2000,11 @@ function replace_cells!(nb::LiveNotebook, edits::AbstractDict; label::AbstractSt
     return changed
 end
 
+# Whether `c`'s run in flight computes what running it now would: its current code, on the side it is
+# set to run on. A run routed before the cell was moved computes its result in the old place.
+_run_in_flight_serves(nb::LiveNotebook, c::Cell) =
+    is_running(c) && c.run.src_hash == c.src_hash && (!c.run.routed || c.run.side == _cell_side(nb, c))
+
 # Edit a cell's source → reconcile (mark it + dependents stale) → run stale →
 # persist back to the `.jl`.
 function edit_cell!(nb::LiveNotebook, id::AbstractString, source::AbstractString; announce::Bool = false, force::Bool = false, run::Bool = true)
@@ -2045,9 +2050,9 @@ function edit_cell!(nb::LiveNotebook, id::AbstractString, source::AbstractString
         # otherwise downstream cells keep stale/errored results from the previous run (e.g. re-running a
         # producer that previously errored leaves its consumers stuck ERRORED). update_source! only
         # restales dependents when the SOURCE changed, so on an unchanged force-run we do it explicitly.
-        # A ▶ on a cell already running its current code asks for the run in flight, not a second one
-        # queued behind it.
-        if force && !(is_running(cells[idx]) && !changed)
+        # A ▶ on a cell already running its current code where it is now set to run asks for the run in
+        # flight, not a second one queued behind it.
+        if force && !(!changed && _run_in_flight_serves(nb, cells[idx]))
             i = findfirst(c -> c.id == id, nb.report.cells)
             if i !== nothing
                 frc = get!(Set{String}, _FORCE_RUN, nb.id)

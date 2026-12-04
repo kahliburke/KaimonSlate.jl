@@ -3073,7 +3073,7 @@ end
     nb = NS.LiveNotebook("unheld", tempname() * ".jl", r, RE.InProcessKernel(), 0, String[], String[],
                          ReentrantLock(), Channel{String}[], ReentrantLock(), "", false, Dict{String,String}())
     held = RE._new_run_id(); stray = RE._new_run_id()
-    r.byid["a"].run = RE.Run(held, r.byid["a"].src_hash, "", :dispatched, false, 0.0, time(), 0.0, nothing, 0, 0)
+    r.byid["a"].run = RE.Run(held, r.byid["a"].src_hash, "", true, :dispatched, false, 0.0, time(), 0.0, nothing, 0, 0)
     pairs = [(held, "a"), (stray, "b"), ("rOTHERHUB-1", "b"), ("x#prime", "x#prime")]
     @test isempty(NS._runs_to_stop!(nb, pairs))                     # first sight: could be settling
     @test NS._runs_to_stop!(nb, pairs) == [stray]                   # still unheld: stopped

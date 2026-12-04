@@ -105,6 +105,7 @@ mutable struct Run
     id::String
     src_hash::UInt64          # the source this run computes
     side::String              # "" = the main kernel, else the region; set when the cell is routed
+    routed::Bool              # whether `side` has been set
     phase::Symbol             # :preparing | :dispatched | :mirroring
     rerun::Bool
     stop_at::Float64
