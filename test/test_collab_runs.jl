@@ -948,6 +948,7 @@ end
 @testset "a notebook reads its knowledge base's data through the hub, and a cell that follows it goes stale when it changes" begin
     get_, persist = NS._BIB_GET[], NS._KBS_PERSIST[]
     NS._KBS_PERSIST[] = nothing; empty!(NS._KBS_MEM)
+    NS.publish_secret_set!(NS.bib_token_ref("https://kb.example.org"), "")   # not signed in there yet
     asked = Any[]
     answer = Ref{Any}(NS.HTTP.Response(200, ["X-Zemi-Fingerprint" => "f1", "Server" => "x"], "{}"))
     NS._BIB_GET[] = (url, headers) -> (push!(asked, (url, Dict(headers))); answer[])
