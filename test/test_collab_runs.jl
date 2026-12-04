@@ -858,6 +858,7 @@ end
         @test k["url"] == "https://kb.example.org" && only(k["projects"])["key"] == "RF" && isempty(k["error"])
         @test any(u -> occursin("/api/collab/projects?remote=git%40github.com%3Areefs%2Fsurvey.git", u), asked)
     finally
+        NS.publish_secret_set!(NS.bib_token_ref("https://kb.example.org"), "")
         NS._BIB_GET[], NS._KBS_PERSIST[] = get_, persist
         empty!(NS._KBS_MEM)
     end
