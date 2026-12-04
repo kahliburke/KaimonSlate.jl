@@ -570,3 +570,17 @@ end
     @test RE._xfer_label((; target = RE.RemoteTarget("h"; region = "gpu"))) == "gpu"
     @test RE._xfer_label((; target = RE.LocalTarget())) == "local"
 end
+
+@testset "a hub's orchestration log and attach records live in its own home, whichever home it starts with" begin
+    a, b = mktempdir(), mktempdir()
+    withenv("KAIMONSLATE_HOME" => a, "KAIMONSLATE_REMOTE_LOG" => nothing) do
+        @test startswith(RE._remote_log_path(), a) && startswith(RE._attach_dir(), a)
+        RE._rlog("one")
+        @test occursin("one", RE.remote_log())
+    end
+    withenv("KAIMONSLATE_HOME" => b, "KAIMONSLATE_REMOTE_LOG" => nothing) do
+        @test startswith(RE._remote_log_path(), b) && startswith(RE._attach_dir(), b)
+        @test !occursin("one", RE.remote_log())
+        @test startswith(RE._using_disk_path(), b)
+    end
+end

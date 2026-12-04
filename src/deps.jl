@@ -281,13 +281,14 @@ _bump_resolution!() = (Threads.atomic_add!(_RESOLUTION_GEN, 1); nothing)
 # session-only. Best-effort throughout — a missing/corrupt file just means one more round-trip.
 const _USING_DISK = Ref{Union{Nothing,Dict{String,Any}}}(nothing)   # lazy in-memory file image
 const _USING_DISK_MAX = 500
-const _USING_DISK_PATH = Ref(joinpath(SlateHome.cache_home(), "usings.json"))
+const _USING_DISK_PATH = Ref{Union{Nothing,String}}(nothing)     # set by a test; otherwise the cache home's
+_using_disk_path() = something(_USING_DISK_PATH[], joinpath(SlateHome.cache_home(), "usings.json"))
 
 function _using_disk_load()
     lock(_USING_LOCK) do
         if _USING_DISK[] === nothing
             d = try
-                p = _USING_DISK_PATH[]
+                p = _using_disk_path()
                 isfile(p) ? JSON.parse(read(p, String)) : nothing
             catch
                 nothing
@@ -313,7 +314,7 @@ function _using_disk_store!(key::String, syms::Vector{Symbol})
             end
         end
         try
-            p = _USING_DISK_PATH[]
+            p = _using_disk_path()
             mkpath(dirname(p))
             tmp = p * ".tmp.$(getpid())"
             write(tmp, JSON.json(d))

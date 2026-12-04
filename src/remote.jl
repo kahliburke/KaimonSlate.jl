@@ -46,10 +46,10 @@ import SHA as _SHA
 # ".cache/kaimonslate" ($HOME-relative over ssh) — the remote's env isn't cheaply knowable.
 _slate_cache_dir() = SlateHome.cache_home()
 
-const _REMOTE_LOG = joinpath(_slate_cache_dir(), "remote.log")
-# Resolved at write time so a test (or a sandboxed run) can redirect the durable log to a throwaway path
-# via `KAIMONSLATE_REMOTE_LOG` — otherwise a test process shares the running hub's real remote.log.
-_remote_log_path() = get(ENV, "KAIMONSLATE_REMOTE_LOG", _REMOTE_LOG)
+# Resolved on each use, never in a `const`: a const is fixed when the package precompiles, so every hub
+# on the machine would log into the home of whichever process compiled it. `KAIMONSLATE_REMOTE_LOG`
+# redirects it (a test's throwaway path).
+_remote_log_path() = get(() -> joinpath(_slate_cache_dir(), "remote.log"), ENV, "KAIMONSLATE_REMOTE_LOG")
 
 # ── Per-region acquisition trace ───────────────────────────────────────────────────────────────
 # The worker panel wants to show a region's bring-up while it happens - queued, node granted,
@@ -184,8 +184,9 @@ end
 
 "Tail the durable remote-orchestration log (last `maxbytes`)."
 function remote_log(; maxbytes::Int = 60_000)
-    isfile(_REMOTE_LOG) || return "(no remote activity logged yet — $_REMOTE_LOG)"
-    s = read(_REMOTE_LOG, String)
+    p = _remote_log_path()
+    isfile(p) || return "(no remote activity logged yet — $p)"
+    s = read(p, String)
     return ncodeunits(s) > maxbytes ? "…(truncated)…\n" * String(last(s, maxbytes)) : s
 end
 
@@ -5177,14 +5178,14 @@ end
 # whose success IS the validation. A dead record fails the short dial and demotes to probe →
 # spawn. One flat hand-written JSON file per attachment (regex-read like the worker manifests —
 # ReportEngine deliberately has no JSON dep), keyed by hash(host, label).
-const _ATTACH_DIR = joinpath(_slate_cache_dir(), "attach")
+_attach_dir() = joinpath(_slate_cache_dir(), "attach")    # per use, like `_remote_log_path`
 
 # Keyed by the OWNING hub as well: the attach dir lives under a state home that two hubs on one
 # machine can share (an `--ai` host pins its Slate homes to the user's own), and a record is tried
 # FIRST, before any probe — so without the owner in the key, hub B dials the worker hub A recorded
 # for the same notebook and captures it. Same identity as the manifests (`_manifest_ours`).
 _attach_path(host, label) =
-    joinpath(_ATTACH_DIR, string(hash((String(host), String(label), worker_owner_tag())); base = 16) * ".json")
+    joinpath(_attach_dir(), string(hash((String(host), String(label), worker_owner_tag())); base = 16) * ".json")
 
 function _attach_record!(host, label; port::Int, stream_port::Int, transport::Symbol,
                          server_key::AbstractString = "", remote_ip::AbstractString = "",
@@ -5197,7 +5198,7 @@ function _attach_record!(host, label; port::Int, stream_port::Int, transport::Sy
               "ts" => string(round(Int, time()))]
     body = _flat_json(fields)
     try
-        mkpath(_ATTACH_DIR)
+        mkpath(_attach_dir())
         p = _attach_path(host, label); tmp = p * ".tmp"
         write(tmp, body); mv(tmp, p; force = true)
     catch e
@@ -5228,10 +5229,10 @@ _attach_clear!(host, label) = (try; rm(_attach_path(host, label); force = true);
 # covers `reap_remote_worker`.
 function _attach_clear_port!(host, port::Int)
     h = String(host)
-    isdir(_ATTACH_DIR) || return nothing
-    for f in readdir(_ATTACH_DIR)
+    isdir(_attach_dir()) || return nothing
+    for f in readdir(_attach_dir())
         endswith(f, ".json") || continue
-        p = joinpath(_ATTACH_DIR, f)
+        p = joinpath(_attach_dir(), f)
         s = try; read(p, String); catch; continue; end
         _manifest_get(s, "owner") == worker_owner_tag() || continue   # another hub's record is not ours to drop
         (_manifest_get(s, "host") == h && tryparse(Int, _manifest_get(s, "port")) == port) &&

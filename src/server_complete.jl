@@ -383,7 +383,7 @@ function worker_log(nb::LiveNotebook; maxbytes::Int = 100_000)
         # (provision/spawn/connect steps + failures) followed by the ssh-fetched remote worker log,
         # so "what happened" is answerable from one place even when the remote never came up.
         io = IOBuffer()
-        println(io, "═══ local orchestration log (", ReportEngine._REMOTE_LOG, ") ═══")
+        println(io, "═══ local orchestration log (", ReportEngine._remote_log_path(), ") ═══")
         println(io, ReportEngine.remote_log(; maxbytes = maxbytes ÷ 2))
         println(io, "\n═══ remote worker log (", nb.kernel.target.ssh_host, ") ═══")
         println(io, ReportEngine.fetch_remote_worker_log(nb.kernel; maxbytes = maxbytes ÷ 2))

@@ -4,8 +4,8 @@
 #   run_tests(pattern="parsched")                       # via Kaimon
 #   julia --project -e 'using Pkg; Pkg.test(test_args=["parsched"])'
 # The suite's OWN home, set before anything reads one. `KAIMONSLATE_HOME` is the documented
-# shortcut for all three (`SlateHome`: config, data, cache), and a const like `_REMOTE_LOG` resolves
-# at module load, so this has to come before the includes below.
+# shortcut for all three (`SlateHome`: config, data, cache), and anything that reads a home while
+# the files load has to see this, so it comes before the includes below.
 #
 # Without it every home falls back to the developer's. The registry is the one that bites: a test
 # that invents a region writes it into the real Remotes list, and the sweep then walks the REAL
