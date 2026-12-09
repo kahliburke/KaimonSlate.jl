@@ -53,23 +53,30 @@ end
 # runner mutates `report.cells` (a Vector) under nb.lock on another thread, so counting over it while
 # only holding h.lock would race that mutation (a torn read, or an error mid-iteration). Never takes
 # nb.lock WHILE h.lock is held (h.lock is released first), preserving the h.lock→(no nb.lock) ordering.
+#
+# A notebook whose lock stays held gets a "busy" row without cell counts rather than stalling
+# the whole index behind it.
 function _notebooks_json(h::Hub)
     nbs = lock(h.lock) do; collect(values(h.notebooks)); end
-    rows = [with_report(nb) do report
-        cs = report.cells
-        Dict("id" => nb.id, "title" => report.title, "path" => abspath(nb.path),
-             "cells" => length(cs),
-             "code" => count(c -> evaluates(c.kind), cs),
-             "md" => count(c -> is_prose(c.kind), cs),
-             "errors" => count(c -> c.state == ERRORED, cs),
-             "stale" => count(c -> c.state == STALE, cs),
-             "running" => count(is_running, cs),
-             "binds" => sum(c -> length(c.binds), cs; init = 0),
-             "compute_ms" => sum(c -> c.output === nothing ? 0.0 : c.output.duration_ms, cs; init = 0.0),
+    rows = map(nbs) do nb
+        row = try_with_report(nb) do report
+            cs = report.cells
+            Dict{String, Any}("title" => report.title,
+                 "cells" => length(cs),
+                 "code" => count(c -> evaluates(c.kind), cs),
+                 "md" => count(c -> is_prose(c.kind), cs),
+                 "errors" => count(c -> c.state == ERRORED, cs),
+                 "stale" => count(c -> c.state == STALE, cs),
+                 "running" => count(is_running, cs),
+                 "binds" => sum(c -> length(c.binds), cs; init = 0),
+                 "compute_ms" => sum(c -> c.output === nothing ? 0.0 : c.output.duration_ms, cs; init = 0.0))
+        end
+        row === nothing && (row = Dict{String, Any}("title" => nb.id, "busy" => true))
+        merge!(row, Dict{String, Any}("id" => nb.id, "path" => abspath(nb.path),
              "mtime" => _file_mtime(nb.path),
              "worker" => _worker_label(nb), "port" => _worker_port(nb),
-             "runLocation" => _worker_location(nb))
-    end for nb in nbs]
+             "runLocation" => _worker_location(nb)))
+    end
     # Most-recently-edited first (the dict's iteration order is otherwise arbitrary).
     sort!(rows; by = d -> d["mtime"], rev = true)
     return rows

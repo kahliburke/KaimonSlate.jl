@@ -1050,6 +1050,7 @@ h1{color:var(--strong);font-size:1.3rem;} .empty{color:var(--dim);}
   function fmtDur(ms){if(!ms||ms<1)return ''; if(ms<1000)return Math.round(ms)+'ms';
     var s=ms/1000; return (s<10?s.toFixed(1):Math.round(s))+'s';}
   function nbBadges(n){
+    if(n.busy) return '<span class="bdg run" title="notebook locked by another operation">busy</span>';
     var split=(n.code||0)+' code'+(n.md?' · '+n.md+' md':'');
     var b=['<span class="bdg" title="'+n.cells+' cells">'+split+'</span>'];
     if(n.binds)   b.push('<span class="bdg ctrl" title="interactive @bind controls">'+n.binds+' ⊞</span>');

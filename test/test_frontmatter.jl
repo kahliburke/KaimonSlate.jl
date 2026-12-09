@@ -1081,3 +1081,28 @@ x = 1
         end
     end
 end
+
+# The hub index answers while one notebook's lock is held: that notebook gets a "busy" row and the
+# others their full counts, instead of the whole request waiting on the held lock.
+@testset "notebook index skips a notebook whose lock is held" begin
+    mk(id, src) = NS.LiveNotebook(id, "/tmp/$id.jl", RE.parse_report(src; title = id),
+        RE.InProcessKernel(), 1, String[], String[], ReentrantLock(), Channel{String}[],
+        ReentrantLock(), "", false, Dict{String,String}())
+    held = mk("held", "#%% code id=c\n1 + 1\n")
+    free = mk("free", "#%% code id=c\n1 + 1\n#%% md id=m\nhi\n")
+    h = NS.Hub(Dict("held" => held, "free" => free), nothing, "127.0.0.1", 0, ReentrantLock(), false, false,
+               Dict{String,Any}())
+    locked = Channel{Nothing}(1); release = Channel{Nothing}(1)
+    t = Threads.@spawn lock(held.lock) do; put!(locked, nothing); take!(release); end
+    take!(locked)
+    try
+        rows = nothing
+        @test (@elapsed rows = NS._notebooks_json(h)) < 5
+        byid = Dict(r["id"] => r for r in rows)
+        @test get(byid[held.id], "busy", false) && !haskey(byid[held.id], "cells")
+        @test byid[free.id]["cells"] == 2 && !haskey(byid[free.id], "busy")
+    finally
+        put!(release, nothing); wait(t)
+    end
+    @test !haskey(only(r for r in NS._notebooks_json(h) if r["id"] == held.id), "busy")
+end

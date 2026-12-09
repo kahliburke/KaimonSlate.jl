@@ -143,6 +143,21 @@ end
 # default. `@report_op` adds a compile-time guard (below).
 @inline with_report(f, nb::LiveNotebook) = lock(() -> f(nb.report), nb.lock)
 
+# `with_report` for read-only views that must answer even when one notebook's lock is held for
+# long: waits at most `timeout` seconds, then returns `nothing` instead of `f`'s result.
+function try_with_report(f, nb::LiveNotebook; timeout::Real = 0.25)
+    deadline = time() + timeout
+    while !trylock(nb.lock)
+        time() >= deadline && return nothing
+        sleep(0.01)
+    end
+    try
+        return f(nb.report)
+    finally
+        unlock(nb.lock)
+    end
+end
+
 # Kernel round-trip / blocking-boundary calls that must NEVER run while `nb.lock` is held.
 const _KERNEL_BOUNDARY = Set{Symbol}((:prepare!, :eval_cell!, :eval_stale!, :_eval!, :_eval_one!,
     :_run_code_batch!, :refine_usings!, :refine_macros!, :resolve_usings!, :resolve_macros!,
