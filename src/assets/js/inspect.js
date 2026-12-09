@@ -253,7 +253,12 @@ function _paletteIsDark(vars) {
   else return true;                                   // unreadable → dark, which is Slate's default
   return 0.2126 * r + 0.7152 * g + 0.0722 * b < 128;
 }
-async function _slateComponentFig(reqid, cellId, slot, theme) {
+// `fig` holds the size of the figure that the hub computed from the columns of the page, as for a Julia
+// figure hook (SlateExtensionsBase `FigureContext`): `width` of its column in CSS px (the slide unit on a
+// slide), `max_height` (the figure cap on a slide, `null` in a document), `scale` for a raster,
+// `text_size` (the body text size of the page in the same px) and `roles` (the colour roles as hex, by
+// role name).
+async function _slateComponentFig(reqid, cellId, slot, theme, fig) {
   const out = { reqid, ok: false, svg: '', png: '', err: '' };
   try {
     const cell = document.getElementById('cell-' + cellId);
@@ -266,7 +271,8 @@ async function _slateComponentFig(reqid, cellId, slot, theme) {
     const impl = (window.slateWidgets || {})[kind];
     if (el && impl && typeof impl.exportFigure === 'function') {
       const vars = (typeof _themeVarsFor === 'function') ? _themeVarsFor(theme) : {};
-      const r = await impl.exportFigure(el, { params: props, kind, theme, vars, dark: _paletteIsDark(vars) });
+      const { width, max_height, scale, text_size, roles } = fig;
+      const r = await impl.exportFigure(el, { params: props, kind, theme, vars, dark: _paletteIsDark(vars), width, max_height, scale, text_size, roles });
       if (r && r.svg) out.svg = String(r.svg);
       else if (r && r.png) out.png = String(r.png);
     }

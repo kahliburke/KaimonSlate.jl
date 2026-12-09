@@ -1,0 +1,13 @@
+[
+ {"in": "# Intro", "title": "Intro", "rule": "h1"},
+ {"in": "###### Deep\n\ntext", "title": "Deep", "rule": "h6 followed by text"},
+ {"in": "\n\n## Padded ##\nbody", "title": "Padded", "rule": "leading blank lines, closing hashes"},
+ {"in": "text first\n## Later", "title": null, "rule": "a heading after prose is not the title"},
+ {"in": "```\n# not a heading\n```", "title": null, "rule": "a fenced line is not a heading"},
+ {"in": "#hashtag", "title": null, "rule": "no space after the hashes"},
+ {"in": "", "title": null, "rule": "no source, no title"},
+ {"in": "   ## Indented", "title": "Indented", "rule": "up to three leading spaces"},
+ {"in": "    ## Code", "title": null, "rule": "four spaces make a code block"},
+ {"in": "# Title##", "title": "Title##", "rule": "a closing run needs a space before it"},
+ {"in": "# Title ##", "title": "Title", "rule": "a spaced closing run is dropped"}
+]

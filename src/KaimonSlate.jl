@@ -1129,6 +1129,22 @@ function create_tools(GateTool::Type)
         return (nb, "")
     end
 
+    # Write the bytes of an export to `path`, or to the per-user temp directory when `path` is empty.
+    # The default directory is per user: a fixed name under the shared `tempdir()` belongs to whoever
+    # creates it first, and everyone after gets EACCES. An explicit `path` is used as given.
+    # Returns `(out, nothing)`, or `(out, message)` when the write fails; `what` starts the message.
+    function _write_export(nb, path, bytes, ext, what)
+        out = isempty(path) ?
+            joinpath(tempdir(), "slate-export-" * ReportEngine._slate_user_tag(), NotebookServer._download_name(nb, ext)) :
+            String(path)
+        try
+            mkpath(dirname(out)); write(out, bytes)
+        catch e
+            return out, "$what ($(length(bytes)) bytes) but writing to $out failed: " * sprint(showerror, e)
+        end
+        return out, nothing
+    end
+
     """
         run_on(notebook::String, host::String, scope::String) -> String
 
@@ -3411,10 +3427,11 @@ function create_tools(GateTool::Type)
     Read or change a notebook's own settings: the ones under Settings → This notebook, kept in the
     `.jl` so they travel with it. Among them the slide deck's style (`deckstyle`), default transition
     (`slidetransition`), autoplay seconds (`slideauto`), aspect ratio (`slideratio`) and the heading level
-    that starts a slide (`slidelevel`), and the citation style.
+    that starts a slide (`slidelevel`), the deck settings TOML (`decksettings`), and the citation style.
 
     With no `key`: every setting with its current value and, for a choice, the allowed values. With
-    `key` and `value`: set it (open pages update). `clear="true"`: back to its default.
+    `key` and `value`: set it (open pages update). `clear="true"`: back to its default. A set of
+    `decksettings` also lists the warnings of its checks: a key or value that fails one is not used.
     """
     function settings_tool(notebook::String; key::String = "", value::String = "", clear::String = "false")::String
         nb, err = _nb(notebook); nb === nothing && return err
@@ -3439,7 +3456,8 @@ function create_tools(GateTool::Type)
         get(res, "ok", false) === true || return "⛔ " * string(get(res, "message", "could not set '$key'"))
         NS._agent_push!(nb)
         now = get(nb.report.meta, String(key), it.default)
-        return "✅ $key = $(repr(now))" * (doclear ? "  (default)" : "")
+        warns = key == "decksettings" ? NS.notebook_deck_settings(nb).warnings : String[]
+        return "✅ $key = $(repr(now))" * (doclear ? "  (default)" : "") * join(("\n⚠ " * w for w in warns))
     end
 
     """
@@ -3551,6 +3569,9 @@ function create_tools(GateTool::Type)
     ("article","report")`; `columns ∈ ("1","2")`; `code ∈ ("normal","small","smaller","tiny",
     "hidden")`; `body ∈ ("","large","normal","compact","small")`. `path` overrides the output
     file (default: a temp path). Returns the written path — pass it to `Read` to see the pages.
+    For a deck (`slides` or `present`), the answer also lists the export warnings of the export
+    dialog: a deck setting that failed its check, and each slide that does not fit at the text
+    floor.
 
     Set `layout="slides"` to render a 16:9 (or the notebook's `slideratio`, 16:10 or 4:3) presentation DECK — one slide
     per page, segmented by markdown headings + `slide`/`notes` cell tags (see the live "Present"
@@ -3582,10 +3603,10 @@ function create_tools(GateTool::Type)
         # Deck defaults: code hidden unless the caller explicitly opts in.
         slides = layout == "slides"
         slide_source = slides ? (source == "1") : (source != "0")
-        pdf = try
+        pdf, warns = try
             layout == "present" ?
-                NotebookServer.deck_pdf(NotebookServer.deck_print_url(_base(), nb.id; theme = charttheme, steps)) :
-            export_pdf(nb; include_source = slide_source, style = style,
+                NotebookServer.deck_print_report(nb, _base(); theme = charttheme, steps) :
+            NotebookServer._export_pdf_report(nb; include_source = slide_source, style = style,
                        columns = something(tryparse(Int, columns), 1), theme = theme,
                        charttheme = charttheme, override = override == "1",
                        code = code, body = body, include_params = params == "1",
@@ -3597,18 +3618,44 @@ function create_tools(GateTool::Type)
         # Per-user default directory, for the same reason the worker logs are: a fixed name under the
         # shared unix `tempdir()` belongs to whoever creates it first, and everyone after them gets
         # EACCES on the write. An explicit `path` is the caller's business and is used as given.
-        out = isempty(path) ? joinpath(tempdir(), "slate-export-" * ReportEngine._slate_user_tag(),
-                  replace(splitext(basename(nb.path))[1], r"[^A-Za-z0-9_.-]" => "_") * ".pdf") : String(path)
-        try
-            mkpath(dirname(out)); write(out, pdf)
-        catch e
-            return "PDF rendered ($(length(pdf)) bytes) but writing to $out failed: " * sprint(showerror, e)
-        end
+        out, werr = _write_export(nb, path, pdf, ".pdf", "PDF rendered")
+        werr === nothing || return werr
         warn = notab ? "\n⚠ $htmlcells cell(s) render as HTML (a record grid, a custom card). No " *
                        "browser tab is open, so they fell back to plain text — the PDF is complete " *
                        "but those cells are not what the page shows. Open the notebook in a browser " *
                        "and re-export to capture them." : ""
+        # The export warnings of the dialog: deck settings checks and slides at the fit floor.
+        isempty(warns) || (warn *= "\nExport warnings (the PDF is complete):" * join(("\n⚠ " * w for w in warns)))
         return "Wrote $(length(pdf)) bytes → $out\n(open it with Read to view the pages)" * warn
+    end
+
+    """
+        export(notebook; format, path="") -> String
+
+    Export the notebook as a slide deck with an exporter that one of its loaded packages registers
+    (`SlateExtensionsBase.register_exporter!`, for example a PowerPoint writer of a deck template),
+    and WRITE the file. `format` is the name of the exporter; an unknown name lists the registered
+    ones. The exporter gets the slides with the boxes and the text sizes of the slides PDF, in the
+    default palette of the slides PDF. `path` overrides the output file (default: a temp path with the
+    file extension of the exporter). Returns the written path and the export warnings of the dialog:
+    those of the slides PDF, then those that the exporter gives.
+    """
+    function export_tool(notebook::String; format::String = "", path::String = "")::String
+        nb, err = _nb(notebook); nb === nothing && return err
+        r = try
+            NotebookServer.export_with(nb, format)
+        catch e
+            return "Export failed: " * sprint(showerror, e)
+        end
+        if r === nothing
+            names = [e.name for e in NotebookServer.notebook_exporters(nb)]
+            return "No exporter named \"$format\". " *
+                   (isempty(names) ? "The packages of this notebook register none." : "Registered: " * join(names, ", ") * ".")
+        end
+        out, werr = _write_export(nb, path, r.bytes, "." * r.exporter.ext, "Exported")
+        werr === nothing || return werr
+        warn = isempty(r.warnings) ? "" : "\nExport warnings (the file is complete):" * join(("\n⚠ " * w for w in r.warnings))
+        return "Wrote $(length(r.bytes)) bytes → $out" * warn
     end
 
     """
@@ -4297,6 +4344,7 @@ function create_tools(GateTool::Type)
         GateTool("check_eval", check_scratch_eval),
         GateTool("eval_js", eval_js),
         GateTool("export_pdf", export_pdf_tool; timeout_ms = RENDER_MS),
+        GateTool("export", export_tool; timeout_ms = RENDER_MS),
         GateTool("export_app", export_app_tool; timeout_ms = DEPLOY_MS),
         GateTool("export_docs", export_docs_tool; timeout_ms = DEPLOY_MS),
         GateTool("index_docs", index_docs; timeout_ms = RENDER_MS),
