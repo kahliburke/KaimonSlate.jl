@@ -252,10 +252,13 @@ end
         RE.Profile.clear()
         toms = RE._clock_ms(r); run_ms = (r[4] - r[2]) / 1e6
         @test !isempty(clocks)
-        # A sample is stamped on whichever core the sampler ran on, and a virtual machine's cores
-        # need not agree on the counter to the cycle: allow a millisecond either side.
+        # A sample is stamped on whichever core the sampler ran on, and a shared virtual machine's
+        # cores can disagree on the counter by milliseconds. A misplaced clock is off by far more
+        # than the run, so the tolerance only has to be small next to it.
         span = isempty(clocks) ? (0.0, 0.0) : extrema(toms, clocks)
-        @test -1 <= span[1] && span[2] <= run_ms + 1
+        tol = max(10.0, 0.1 * run_ms)
+        @test span[1] >= -tol
+        @test span[2] <= run_ms + tol
         @test RE._clock_ms((UInt64(5), 0, UInt64(5), 10)) === nothing
     end
 
