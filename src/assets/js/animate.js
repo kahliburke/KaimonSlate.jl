@@ -140,7 +140,7 @@
         '<canvas class="anim-cbar" title="colorbar"></canvas></div>' +
         '<div class="anim-axes"></div>' +
         '<div class="anim-bar">' +
-          '<button class="anim-play" title="Play/Pause (space)">▶</button>' +
+          '<button class="anim-play" title="Play/Pause (space)">' + _ic('play') + '</button>' +
           '<input class="anim-scrub" type="range" min="0" max="0" step="1" value="0">' +
           '<span class="anim-time">0 / 0</span>' +
           '<select class="anim-speed" title="Speed">' +
@@ -395,8 +395,8 @@
       return layer / Math.max(1e-6, this.fps);
     }
 
-    play() { if (this.playing || this.N <= 1) return; this.playing = true; this.elPlay.textContent = '⏸'; this.t0 = 0; this._startLoop(); }
-    pause() { this.playing = false; this.elPlay.textContent = '▶'; this._stopLoop(); }
+    play() { if (this.playing || this.N <= 1) return; this.playing = true; this.elPlay.innerHTML = _ic('pause'); this.t0 = 0; this._startLoop(); }
+    pause() { this.playing = false; this.elPlay.innerHTML = _ic('play'); this._stopLoop(); }
     toggle() { this.playing ? this.pause() : this.play(); }
     step(d) { this.pause(); this.layer = Math.max(0, Math.min(this.N - 1, Math.round(this.layer + d))); this._draw(); this._tick(); }
 

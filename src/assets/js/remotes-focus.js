@@ -89,7 +89,7 @@ function regionPrep(name, go) {
   const r = (regions.value || []).find(x => x.name === name) || {};
   const sched = r.scheduler && r.scheduler !== 'none';
   openPrepare({
-    key: name, title: 'Prepare 🖧 ' + name,
+    key: name, title: 'Prepare ' + name,
     sub: (r.host || focusHost.value || '') + (sched ? ' · ' + r.scheduler : ''),
     planned: ['Sign in to ' + (r.host || focusHost.value || 'the host'), 'Julia and the worker runtime', 'Read the site',
               ...(sched ? ['Get a node', 'Read the node', 'Install and precompile the packages there', 'Start a worker and load them']
@@ -110,9 +110,9 @@ function ReadinessRow(name) {
   const now = running ? (d.preparing.steps || []).find(x => x.status === 'running') : null;
   const head = running ? html`<span class="pddim"><span class="hydspin"></span> preparing${now ? ' · ' + now.step : ''}</span>`
     : !has ? html`<span class="pddim">not prepared</span>`
-    : site.stale ? html`<span class="rppsyswarn">⚠ ${site.stale}</span>`
+    : site.stale ? html`<span class="rppsyswarn"><svg class="ic"><use href="#i-alert"/></svg> ${site.stale}</span>`
     : html`<span class=${rec.ok && !hasWarnings(rec) ? 'rppsysok' : 'rppsyswarn'}>${
-        !rec.ok ? '⚠ prepared with failures' : hasWarnings(rec) ? '⚠ prepared with warnings' : '✓ prepared'} · ${ago(rec.prepared_at)}</span>`;
+        !rec.ok ? html`<svg class="ic"><use href="#i-alert"/></svg> prepared with failures` : hasWarnings(rec) ? html`<svg class="ic"><use href="#i-alert"/></svg> prepared with warnings` : '✓ prepared'} · ${ago(rec.prepared_at)}</span>`;
   return html`<div class="rpprow"><label>Readiness</label><div class="rppsysbox rppprep">
       <div class="rppprephead">${head}
         ${running ? null : html`<button class="rppsysbtn" title="set up the host, read the site, and on a scheduler region try a worker on a node" onClick=${() => regionPrep(name, true)}>${has ? 'Prepare again' : 'Prepare'}</button>`}
@@ -259,12 +259,12 @@ function RegionList() {
   return html`<div>
     <div class="rppreglist">
       ${regs.map(r => { const kind = _M.regionKind(r); return html`<div class=${'rppregrow' + (e && e.name === r.name ? ' sel' : '')} onClick=${() => editRegion.value = r}>
-        <span class="rppregname">${kind === 'machine' ? '🖥' : isSched(r) ? '⎈' : '🖧'} ${r.name}</span>
+        <span class="rppregname">${kind !== 'machine' && isSched(r) ? '⎈' : html`<svg class="ic"><use href=${'#i-' + _M.regionIconName(r)}/></svg>`} ${r.name}</span>
         ${kind === 'machine' ? html`<span class="rppregkind">machine</span>` : kind === 'variant' ? html`<span class="rppregkind">on ${r.machine}</span>` : null}
         <span class="rppregmeta">${(r.node && r.node !== r.host) ? 'on ' + r.node + ' · ' : ''}${isSched(r)
           ? (r.walltime || '') + (r.partition ? ' · ' + r.partition : '') + (r.walltime || r.partition ? ' · ' : '')
-          : 'warm ' + (+r.warm || 0) + ' · '}${r.transport || 'tunnel'}${r.sysimage ? ' · ⚙ sysimage' : ''}${r.data_root ? ' · root ' + r.data_root : ''}</span>
-        ${(r.status && !r.status.ok) ? html`<span class="rppregst err">⚠ ${r.status.msg}</span>` : null}
+          : 'warm ' + (+r.warm || 0) + ' · '}${r.transport || 'tunnel'}${r.sysimage ? ' · sysimage' : ''}${r.data_root ? ' · root ' + r.data_root : ''}</span>
+        ${(r.status && !r.status.ok) ? html`<span class="rppregst err"><svg class="ic"><use href="#i-alert"/></svg> ${r.status.msg}</span>` : null}
         ${kind === 'machine'
           // The machine's own region is the machine; removing it only drops what was changed here.
           ? (r.own && Object.keys(r.own).length
@@ -448,14 +448,14 @@ function Roster() {
         if (st.cpu !== undefined && st.cpu >= 0) tel.push('cpu ' + window.slateModel.coresText(st.cpu));
         if (st.rss) tel.push('rss ' + fmtB(st.rss));
         if (st.memo_bytes > 0) tel.push('memo ' + fmtB(st.memo_bytes));
-        const warm = st.warm || '', wc = warm.indexOf('ready') === 0 ? '#56d364' : warm.indexOf('warming') === 0 ? '#e8a13f' : '#8a90a8';
+        const warm = st.warm || '', wc = warm.indexOf('ready') === 0 ? 'var(--green)' : warm.indexOf('warming') === 0 ? 'var(--warn)' : 'var(--text2)';
         return html`<div class="rppworker" title="worker details + history" onClick=${ev => { if (ev.target.closest && ev.target.closest('.rppwacts')) return; detail.value = { host: h, port: +w.port }; }}>
-          <div class="rppw1"><span class="rppwport">${isAlive(w) ? '🟢' : '⚪'} :${w.port}</span>
+          <div class="rppw1"><span class="rppwport"><span class="wpdot ${isAlive(w) ? 'ok' : 'off'}"></span> :${w.port}</span>
             ${w.state ? html`<span class=${'rppbadge ' + (workerState(w) === 'attached' ? 'attached' : 'idle')}>${w.state}</span>` : null}
             ${mf.region ? html`<span class="rppbadge pool">${mf.region}</span>` : null}
             ${(workerState(w) === 'attached' && mf.notebook) ? html`<span class="rppwnb">${mf.notebook}</span>` : null}
             ${tel.length ? html`<div class="rppwtel">${tel.join(' · ')}</div>` : null}
-            ${warm ? html`<div class="rppwtel" style=${'color:' + wc}>${warm.indexOf('warming') === 0 ? '⏳ ' : warm.indexOf('ready') === 0 ? '✓ ' : ''}${warm}</div>` : null}</div>
+            ${warm ? html`<div class="rppwtel" style=${'color:' + wc}>${warm.indexOf('warming') === 0 ? html`<svg class="ic"><use href="#i-hourglass"/></svg> ` : warm.indexOf('ready') === 0 ? '✓ ' : ''}${warm}</div>` : null}</div>
           <div class="rppwacts">
             <button class="rppwrestart" title="give it a fresh process and re-run what was using it" onClick=${ev => { ev.stopPropagation(); restartWorker(h, +w.port); }}>↻ Restart</button>
             <button class="rppreap" title="kill this worker + remove its files" onClick=${ev => { ev.stopPropagation(); reapWorker(h, +w.port); }}>✕ Reap</button></div></div>`;
@@ -469,7 +469,7 @@ export function Focus() {
   const h = focusHost.value;
   if (!h) return null;
   return html`<div>
-    <div class="rtfhead"><strong><span class="rtfcrumb" title="back to Remotes" onClick=${() => { focusHost.value = ''; editRegion.value = null; }}>Remotes</span> › 🖧 ${h}</strong><span class="rtfsub">— regions & live workers</span></div>
+    <div class="rtfhead"><strong><span class="rtfcrumb" title="back to Remotes" onClick=${() => { focusHost.value = ''; editRegion.value = null; }}>Remotes</span> › <svg class="ic"><use href="#i-server"/></svg> ${h}</strong><span class="rtfsub">— regions & live workers</span></div>
     <${RegionList}/><${Editor}/><${Roster}/></div>`;
 }
 

@@ -28,23 +28,28 @@ The hub's **front page** lives at **`http://127.0.0.1:8765`**. It is the launche
 and where you open or upload a document. Press **`o`** in the status TUI to open it, or visit that
 address yourself. Only `slate <file.jl>` opens a browser on its own.
 
-![The KaimonSlate hub front page: an open-a-notebook row with path completion, a Run-on selector, ⬆ Upload and 🖧 Remotes buttons, a ☁ Publishing manager, the list of open notebooks, and a published-sites strip](./assets/home.png)
+![The KaimonSlate hub front page: an open-a-notebook row with path completion, the Remotes, Publishing and Settings buttons, the list of open notebooks, and a published-sites strip](./assets/home.png)
 
-- **Open by path** — type a path (Tab completes) and hit **Open**, or pass it on the shell as
-  `slate path/to/notebook.jl`. A path that doesn't exist yet is created.
+- **Open** — type a path (Tab completes) and hit **Open**, or pass it on the shell as
+  `slate path/to/notebook.jl`. With nothing typed, or a path that is a folder, missing, or not
+  something Slate opens, Open shows a file browser over the hub's disk, starting in the typed folder;
+  the file you choose fills the box and opens.
+- **⌘O** (Ctrl+O off a Mac) — upload a file from the computer your browser runs on; the hub saves a
+  copy and opens it. This is how a file reaches a hub on another machine. The file browser's
+  **From this computer…** does the same. (You can also just ask the **💬 agent** to open one.)
 - **＋ New notebook** — create an empty notebook at a path you pick, starting from the last directory
   you opened from.
-- **⬆ Upload** — pick a file from *this* computer; the hub saves it and opens it. (You can also just
-  ask the **💬 agent** to open one.)
-- **Launch worker on open** — checked, a notebook boots its worker and runs as it opens. Unchecked, it
-  opens inactive as a static preview you can launch later. The setting sticks per browser.
 - **Open notebooks** — everything currently open on the hub; click to jump back in.
 - **Recent** — a searchable list of notebooks you have opened, kept per browser.
-- **Run on** — choose where a notebook's worker runs: locally, or on a remote SSH host you set up with
-  **🖧 Remotes**. See [Remotes](remotes.md).
-- **☁ Publishing** — manage published sites and destinations. See [Publishing](publishing.md).
+- **Remotes** — set up and test the SSH hosts notebooks can run on. See [Remotes](remotes.md).
+- **Publishing** — manage published sites and destinations. See [Publishing](publishing.md).
+- **Settings** — the same Global settings a notebook's Settings has, including where notebooks run
+  and whether opening one starts its worker. See [Settings](settings.md).
+- **The version** beside the title opens a panel describing the hub: where Slate was loaded from and
+  whether that copy changed since it started, whether Kaimon started it, its address and state
+  folders, and the machine. **Copy** puts it on the clipboard, for a bug report.
 
-Open and Upload both classify whatever you point them at. A Slate notebook opens directly. A plain
+Open and upload both classify whatever you point them at. A Slate notebook opens directly. A plain
 Julia script is copied beside itself as `<stem>-notebook.jl` and opened as a notebook, leaving your
 original untouched. A self-contained bundle offers to be expanded into a project rather than opened
 bare. A runnable `.html` export has its embedded notebook extracted first, then follows the bundle
@@ -86,7 +91,7 @@ Now change the first cell to `x = 50` and run it. The second cell **restales and
 automatically** — it depends on `x`, so KaimonSlate re-runs it for you. This is the core
 idea; see [Reactive Cells](reactivity.md).
 
-To see what a cell is connected to, click the **🔗** button on its header. The notebook filters down
+To see what a cell is connected to, choose **⋯ → Focus dependency chain** on its header. The notebook filters down
 to that cell's dependency chain, its precursors and its dependents, and a banner appears across the
 top. Click the banner or press `Esc` to return to the whole notebook.
 

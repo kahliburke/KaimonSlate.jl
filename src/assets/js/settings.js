@@ -1,30 +1,3 @@
-// ── Slate UI theme ──────────────────────────────────────────────────────────────
-// Registry for the Settings → Theme dropdown. Each name (except "midnight", the bare default)
-// has a matching `html[data-slate-theme="<name>"]` palette block in notebook.css. `dark` is
-// advisory metadata. Keep this list in sync with those CSS blocks.
-const SLATE_UI_THEMES = [
-  { name: 'midnight', label: 'Midnight (default)', dark: true },
-  { name: 'graphite', label: 'Graphite', dark: true },
-  { name: 'nord', label: 'Nord', dark: true },
-  { name: 'dracula', label: 'Dracula', dark: true },
-  { name: 'solarized-dark', label: 'Solarized Dark', dark: true },
-  { name: 'daylight', label: 'Daylight', dark: false },
-  { name: 'solarized-light', label: 'Solarized Light', dark: false },
-];
-const _SLATE_THEME_NAMES = new Set(SLATE_UI_THEMES.map(t => t.name));
-function curSlateTheme() {
-  const n = localStorage.getItem('slateTheme');
-  return (n && _SLATE_THEME_NAMES.has(n)) ? n : 'midnight';
-}
-function setSlateTheme(name) {
-  if (!_SLATE_THEME_NAMES.has(name)) return;
-  localStorage.setItem('slateTheme', name);
-  if (name === 'midnight') delete document.documentElement.dataset.slateTheme;
-  else document.documentElement.dataset.slateTheme = name;
-  // Charts read their palette from the CSS vars this just swapped — restyle them to match.
-  try { window._onSlateThemeChange && window._onSlateThemeChange(); } catch (_) {}
-}
-
 // ── Chart renderer ──────────────────────────────────────────────────────────────
 // How interactive charts rasterise. This is a READER setting, not a document one — see `_rendererFor`
 // in core.js: a browser whose canvas path is broken draws every chart as a blank rectangle, and the
@@ -439,6 +412,18 @@ function slateSectionNav(opt) {
 }
 window.slateSectionNav = slateSectionNav;
 
+// ── Which page the dialog is on ───────────────────────────────────────────────────
+// The notebook page and the hub's front page both carry this dialog (settings.html). Only the notebook
+// has a notebook: its `api()` scopes a request to it, it has an agent to restart when the agent's model
+// changes, and it has a "This notebook" scope. The front page reaches the same global settings through
+// the hub's unscoped routes.
+const _onHub = typeof api !== 'function';
+function _sapi(method, path, body) {
+  if (!_onHub) return api(method, path, body);
+  return fetch(path, { method, headers: { 'Content-Type': 'application/json' },
+                       body: body ? JSON.stringify(body) : undefined }).then(r => r.json());
+}
+
 // ── Scope: your global preferences vs THIS notebook's overrides ─────────────────
 // One dialog, two scopes. These were separate surfaces — a modal and a side panel — which hid the
 // relationship that matters most: several settings exist in BOTH, as a global default in one and a
@@ -459,7 +444,7 @@ function _setNavFor(scope) {
   return _setNavs[scope];
 }
 function setSettingsScope(scope) {
-  _setScope = scope === 'notebook' ? 'notebook' : 'global';
+  _setScope = (scope === 'notebook' && !_onHub) ? 'notebook' : 'global';
   const gb = document.getElementById('setbody'), cb = document.getElementById('configlist');
   if (gb) gb.style.display = _setScope === 'global' ? '' : 'none';
   if (cb) cb.style.display = _setScope === 'notebook' ? '' : 'none';
@@ -491,7 +476,7 @@ async function loadAgentRoles() {
   const box = document.getElementById('setroles');
   if (!box) return;
   try {
-    const r = await api('GET', '/api/agent-roles');
+    const r = await _sapi('GET', '/api/agent-roles');
     _agentRolesApply(r);
     const roles = (r && r.roles) || [];
     const opts = await _roleModelOptions();
@@ -548,7 +533,7 @@ async function _roleModelOptions() {
                 { v: 'opus', label: 'Opus' },
                 { v: 'haiku', label: 'Haiku' }];
   try {
-    const r = await api('GET', '/api/acp-models');
+    const r = await _sapi('GET', '/api/acp-models');
     for (const m of ((r && r.models) || [])) base.push({ v: m, label: _acpModelLabel(m) });
   } catch (e) {}
   _roleModelCache = base;
@@ -565,21 +550,73 @@ function _agentRolesApply(r) {
 }
 async function setAgentRole(patch) {
   try {
-    const r = await api('POST', '/api/agent-roles', patch);
+    const r = await _sapi('POST', '/api/agent-roles', patch);
     if (!r || r.ok === false) throw new Error('rejected');
     _agentRolesApply(r);
   } catch (e) {
     loadAgentRoles();                       // snap back to the truth rather than the click
-    try { _agentNote('⚙ could not save that setting'); } catch (_) {}
+    try { _onHub ? alertDark('Could not save that setting') : _agentNote('could not save that setting'); } catch (_) {}
   }
 }
 window.loadAgentRoles = loadAgentRoles;
 
+// ── Notebooks: where they run and whether they start ─────────────────────────────
+// The default run location is the hub's (slate.json, `/api/run-on-default`), so every way of opening
+// a notebook follows it. The hosts offered are the ones the front page's Remotes dialog knows: your
+// ~/.ssh/config aliases and the remotes remembered in this browser, less the ones hidden there.
+function _knownHostNames(sshHosts) {
+  const read = k => { try { return JSON.parse(localStorage.getItem(k) || '[]'); } catch (_) { return []; } };
+  const hidden = new Set(read('slateHiddenRemotes'));
+  const all = [...sshHosts];
+  for (const spec of read('slateRemotes')) { const h = String(spec).split(',')[0]; if (h && !all.includes(h)) all.push(h); }
+  return all.filter(h => !hidden.has(h));
+}
+function bindNotebookOpenSettings() {
+  const sel = document.getElementById('setrunon');
+  if (sel) {
+    fetch('/api/ssh-hosts').then(r => r.json()).then(d => {
+      const cur = (d && d.global) || '';
+      const hosts = _knownHostNames((d && d.hosts) || []);
+      if (cur && !hosts.includes(cur)) hosts.unshift(cur);   // the default stays pickable even if hidden
+      const esc = window.slateEscHtml || (x => x);
+      sel.innerHTML = '<option value="">Local (this machine)</option>' +
+        hosts.map(h => `<option value="${esc(h)}">${esc(h)}</option>`).join('');
+      sel.value = cur;
+    }).catch(() => {});
+    sel.onchange = () => {
+      fetch('/api/run-on-default', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                     body: JSON.stringify({ host: sel.value }) })
+        .then(r => r.json()).then(d => { sel.value = (d && d.global) || ''; })
+        .catch(() => { bindNotebookOpenSettings(); });
+    };
+  }
+  const launch = document.getElementById('setlaunch');
+  if (launch) {
+    launch.checked = localStorage.getItem('slateLaunchOnOpen') !== '0';
+    launch.onchange = () => localStorage.setItem('slateLaunchOnOpen', launch.checked ? '1' : '0');
+  }
+}
+
 // ── Settings modal ────────────────────────────────────────────────────────────
 function openSettings(scope, section) {
+  // On the front page the notebook's `updateMs` doesn't exist, so the slider reads and writes the
+  // stored value, which a notebook picks up when it opens.
   const deb = document.getElementById('setdeb'), v = document.getElementById('setdebv');
-  deb.value = updateMs; v.textContent = updateMs;
-  deb.oninput = () => { updateMs = parseInt(deb.value, 10) || 0; v.textContent = updateMs; localStorage.setItem('slateUpdateMs', updateMs); };
+  const debNow = () => _onHub ? (parseInt(localStorage.getItem('slateUpdateMs'), 10) || 0) : updateMs;
+  deb.value = debNow(); v.textContent = debNow();
+  deb.oninput = () => {
+    const n = parseInt(deb.value, 10) || 0;
+    if (!_onHub) updateMs = n;
+    v.textContent = n; localStorage.setItem('slateUpdateMs', n);
+  };
+  // The front page has no notebook, so no scope switch, and no editor for the rows that configure
+  // one. Removed rather than hidden: the section list is built from the rows present.
+  if (_onHub) {
+    const scopes = document.querySelector('.setscope');
+    if (scopes) scopes.style.display = 'none';
+    for (const r of document.querySelectorAll('#setbody [data-page="notebook"]')) r.remove();
+  }
+  bindNotebookOpenSettings();
   const spec = document.getElementById('setspeconly');
   if (spec) spec.onchange = () => setAgentRole({ debug_specialist_only: spec.checked });
   const chkr = document.getElementById('setcheckeron');
@@ -587,9 +624,9 @@ function openSettings(scope, section) {
   loadAgentRoles();
   const fmtSel = document.getElementById('setformatter');
   if (fmtSel) {
-    api('GET', '/api/formatter').then(r => { if (r && r.default) fmtSel.value = r.default; }).catch(() => {});
+    _sapi('GET', _onHub ? '/api/formatter-default' : '/api/formatter').then(r => { if (r && r.default) fmtSel.value = r.default; }).catch(() => {});
     fmtSel.onchange = async () => {
-      const r = await api('POST', '/api/formatter-default', { name: fmtSel.value }).catch(() => null);
+      const r = await _sapi('POST', '/api/formatter-default', { name: fmtSel.value }).catch(() => null);
       if (!r || r.ok === false) { window.toast && window.toast('Could not save the formatter', 3000); return; }
       fmtSel.value = r.default;
     };
@@ -651,7 +688,7 @@ function openSettings(scope, section) {
   const wraped = document.getElementById('setwraped');
   if (wraped) {
     wraped.checked = localStorage.getItem('slateWrapEditor') === '1';
-    wraped.onchange = () => { window.setEditorWrap && window.setEditorWrap(wraped.checked); };
+    wraped.onchange = () => { window.setEditorWrap ? window.setEditorWrap(wraped.checked) : localStorage.setItem('slateWrapEditor', wraped.checked ? '1' : '0'); };
   }
   // Editor chrome — line numbers, indent guides, code folding. Off by default so a cell keeps the
   // uncluttered look; each applies live to every open editor via its compartment (editor.js).
@@ -670,7 +707,7 @@ function openSettings(scope, section) {
     const on = document.getElementById('setmatchhi');
     if (on) {
       on.checked = localStorage.getItem('slateMatchHighlight') !== '0';
-      on.onchange = () => window.setMatchHighlight && window.setMatchHighlight(on.checked);
+      on.onchange = () => window.setMatchHighlight ? window.setMatchHighlight(on.checked) : localStorage.setItem('slateMatchHighlight', on.checked ? '1' : '0');
     }
     // Swatches rather than a <select>: the choice IS a colour, so showing the colours is the whole
     // point — and an <option>'s background is unstylable in Safari, so a coloured dropdown would
@@ -722,20 +759,24 @@ function openSettings(scope, section) {
   const mdl = document.getElementById('setmodel'), mhint = document.getElementById('setmodelhint');
   // Model and permission both bind only at spawn — changing either reaps the running
   // agent (chat-kill keeps the transcript) so the next turn respawns on the new setting.
-  const reapAgent = async () => { mhint.style.display = ''; try { await api('POST', '/api/chat-kill', {}); } catch (_) {} setWorking(false); };
+  // The front page has no agent running, so a change there is only saved.
+  const reapAgent = async () => {
+    if (_onHub) return;
+    mhint.style.display = ''; try { await api('POST', '/api/chat-kill', {}); } catch (_) {} setWorking(false);
+  };
   // Confirm if a turn is in flight (the reap interrupts it), persist, reap, and drop a
   // visible note in the chat. Reverts the <select> if the user backs out mid-turn.
   const _selText = sel => sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : sel.value;
   // Persist a setting `value` (labelled for the chat note), confirming/aborting if a turn is
   // in flight, then reap so the next message respawns on it. `revert` restores the prior UI.
   const commitSetting = async (key, value, label, verb, noun, revert) => {
-    if (agentWorking && !await confirmDark('A turn is in progress — ' + verb + ' and stop it?', 'Switch & stop', 'danger')) {
+    if (!_onHub && agentWorking && !await confirmDark('A turn is in progress — ' + verb + ' and stop it?', 'Switch & stop', 'danger')) {
       revert && revert();
       return;
     }
     localStorage.setItem(key, value);
     await reapAgent();
-    _agentNote('⚙ ' + noun + ' → ' + label + ' · applies to your next message');
+    if (!_onHub) _agentNote(noun + ' → ' + label + ' · applies to your next message');
   };
   const switchSetting = (sel, key, verb, noun) =>
     commitSetting(key, sel.value, _selText(sel), verb, noun, () => { sel.value = localStorage.getItem(key) || ''; });
@@ -769,7 +810,7 @@ function openSettings(scope, section) {
   // Rebuilt each open so the list stays fresh and never duplicates.
   const addLocalModels = (route, prefix, label) => {
     [...mdl.querySelectorAll('option[value^="' + prefix + ':"]')].forEach(o => o.remove());
-    return api('GET', route).then(r => {
+    return _sapi('GET', route).then(r => {
       (r && r.models || []).forEach(name => {
         const o = document.createElement('option');
         o.value = prefix + ':' + name; o.textContent = label + ' · ' + name + ' (local)'; mdl.appendChild(o);
@@ -785,7 +826,7 @@ function openSettings(scope, section) {
   // than built from a prefix.
   const addAcpModels = () => {
     _setAcpModelOptions(mdl, []);
-    return api('GET', '/api/acp-models').then(r => {
+    return _sapi('GET', '/api/acp-models').then(r => {
       _setAcpModelOptions(mdl, r && r.models || []);
       reflectModel();
     }).catch(() => {});
@@ -794,17 +835,16 @@ function openSettings(scope, section) {
   const perm = document.getElementById('setperm');
   perm.value = agentPerm();
   perm.onchange = () => switchSetting(perm, 'slateAgentPerm', 'change permissions', 'permissions');
-  // Global execution settings (default run location, transfer chunk size, carry budget) live on
-  // the front page's Remotes dialog (index.html) — not in per-notebook settings. The notebook's
-  // OWN run location is the toolbar "Running on" picker (runloc.js).
+  // Transfer settings (chunk size, carry budget) live on the front page's Remotes dialog. A
+  // notebook's OWN run location is its toolbar "Running on" picker (runloc.js).
   // Built LAST: every row above is in place, so the section list and the filter index see the final
   // panel. `scope` lets a caller open straight onto the notebook's overrides (the top menu and the
   // palette both do); anything else means the global scope.
   _setNavFor('global').forced(['setmodelcustomrow', 'setmodelhint']);
   // `section` opens straight onto one group, for a panel that has a settings button of its own (the
-  // Agent panel's ⚙). Set before the scope switch, which is what rebuilds the list; a name no
+  // Agent panel's settings button). Set before the scope switch, which is what rebuilds the list; a name no
   // section matches falls back to the first, so a renamed heading degrades to opening normally.
-  if (section) _setNavFor(scope === 'notebook' ? 'notebook' : 'global').tab = section;
+  if (section) _setNavFor(scope === 'notebook' && !_onHub ? 'notebook' : 'global').tab = section;
   document.getElementById('setbg').classList.add('show');
   // Search-first: `setSettingsScope` clears the filter and puts the caret in it, so opening and
   // typing finds a setting without a click. Has to follow `show` — focus doesn't take on a

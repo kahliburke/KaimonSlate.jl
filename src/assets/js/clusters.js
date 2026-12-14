@@ -169,7 +169,7 @@ function HostSays() {
   const kinds = (si.kinds || []).filter(k => k !== 'none');
   const note = !kinds.length ? html`<span class="pddim">no scheduler on ${h}</span>`
     : kinds.includes(kKind.value) ? html`<span class="pddim">✓ ${kKind.value} found on ${h}${kinds.length > 1 ? ' (also ' + kinds.filter(k => k !== kKind.value).join(', ') + ')' : ''}</span>`
-    : html`<span class="pddim" style="color:#d9a441">⚠ ${h} reports ${kinds.join(' and ')}, not ${kKind.value}</span>`;
+    : html`<span class="pddim" style="color:var(--warn)"><svg class="ic"><use href="#i-alert"/></svg> ${h} reports ${kinds.join(' and ')}, not ${kKind.value}</span>`;
   return html`<div class="rpprow"><label></label>${note}</div>`;
 }
 
@@ -223,7 +223,7 @@ function MachineReadiness(name) {
   const now = running ? (p.steps || []).find(x => x.status === 'running') : null;
   const head = running ? html`<span class="pddim"><span class="hydspin"></span> preparing${now ? ' · ' + now.step : ''}</span>`
     : !site.prepared_at ? html`<span class="pddim">not prepared</span>`
-    : site.stale ? html`<span class="rppsyswarn">⚠ ${site.stale}</span>`
+    : site.stale ? html`<span class="rppsyswarn"><svg class="ic"><use href="#i-alert"/></svg> ${site.stale}</span>`
     : html`<span class="rppsysok">✓ prepared · ${ago(site.prepared_at)}</span>`;
   const julia = (site.facts && site.facts.julia) || '';
   return html`<div class="rpprow"><label>Readiness</label><div class="rppsysbox rppprep">

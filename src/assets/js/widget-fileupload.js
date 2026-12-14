@@ -29,7 +29,7 @@
     const err = state.error
       ? `<span class="fuerr" title="${esc(state.error)}">${esc(state.error)}</span>` : '';
     const cur = state.file
-      ? `<span class="fufile" title="${esc(state.file.path || '')}">📄 ${esc(state.file.name)}
+      ? `<span class="fufile" title="${esc(state.file.path || '')}">${_ic('file')} ${esc(state.file.name)}
            <span class="fusize">${human(state.file.size || 0)}</span></span>`
       : '';
     el.innerHTML =

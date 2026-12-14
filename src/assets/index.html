@@ -1,7 +1,13 @@
 <!DOCTYPE html><html><head><meta charset="UTF-8"/><title>Kaimon Slate</title>
 <script>window.__SLATE_LEDGER__=null;/* server inlines the last-known ledger here → Sites paint in frame 1 */
 window.__SLATE_VERSION__=null;/* server inlines the running KaimonSlate version (pkgversion) here */</script>
+<!-- The saved Slate theme, applied before anything paints. `?slatetheme=<name>` overrides it for this
+     page only, as on the notebook page. -->
+<script>try{var _t=new URLSearchParams(location.search).get('slatetheme')||localStorage.getItem('slateTheme');if(_t&&_t!=='midnight')document.documentElement.dataset.slateTheme=_t;}catch(e){}</script>
+<link rel="stylesheet" href="/assets/theme.css">
+<script src="/assets/js/theme.js"></script>
 <script src="/assets/js/platform.js"></script>
+<script src="/assets/js/icons.js"></script>   <!-- the icon sprite + window._ic(name) -->
 <!-- Preact via import map (ESM), served locally from /assets/vendor/* (pinned in assets/vendor.json,
      shared with the notebook page). Bootstraps home-page islands like the remote-activity monitor. -->
 <script type="importmap">
@@ -15,41 +21,47 @@ window.__SLATE_VERSION__=null;/* server inlines the running KaimonSlate version 
 }}
 </script>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' fill='none'><rect x='2.5' y='2.5' width='43' height='43' rx='12' fill='%23141828' stroke='%232a2e40' stroke-width='1.5'/><path d='M16 15 L33 20 M33 20 L22 34 M16 15 L22 34' stroke='%23566089' stroke-width='2' stroke-linecap='round'/><circle cx='16' cy='15' r='4' fill='%237cc0ff'/><circle cx='33' cy='20' r='4' fill='%23c586c0'/><circle cx='22' cy='34' r='4' fill='%2356d364'/></svg>"/>
-<style>html{background:#0d1120;color-scheme:dark;}
-body{background:#0d1120;color:#d4d8e8;font-family:system-ui,sans-serif;margin:0;padding:40px;min-height:100vh;box-sizing:border-box;}
-h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
-.nb{display:flex;align-items:center;gap:12px;padding:11px 14px;margin:8px 0;background:#141828;
-    border:1px solid #2a2e40;border-left:3px solid #569cd6;border-radius:8px;}
-.nb:hover{border-color:#569cd6;} .nb.has-err{border-left-color:#e57575;}
+<style>html{background:var(--bg);}
+/* Icons (js/icons.js): sized here, coloured by the text around them (stroke = currentColor). */
+.ic{width:15px;height:15px;flex:0 0 auto;display:inline-block;vertical-align:-2px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}
+/* Worker health dots (activity / remotes panels): drawn, not emoji, so they sit on the text line. */
+.wpdot{display:inline-block;width:8px;height:8px;border-radius:50%;flex:0 0 auto;vertical-align:middle;margin-right:2px;background:var(--green);}
+.wpdot.warn{background:var(--warn);} .wpdot.busy{background:var(--warn);} .wpdot.off{background:var(--dim);}
+.rthrow.isdef .rthname .ic{color:var(--gold);fill:currentColor;}
+body{background:var(--bg);color:var(--text);font-family:system-ui,sans-serif;margin:0;padding:40px;min-height:100vh;box-sizing:border-box;}
+h1{color:var(--strong);font-size:1.3rem;} .empty{color:var(--dim);}
+.nb{display:flex;align-items:center;gap:12px;padding:11px 14px;margin:8px 0;background:var(--bg2);
+    border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:8px;}
+.nb:hover{border-color:var(--accent);} .nb.has-err{border-left-color:var(--red);}
 .nbmain{display:flex;flex-direction:column;gap:3px;flex:1;min-width:0;text-decoration:none;color:inherit;}
 .nbhead{display:flex;align-items:center;justify-content:space-between;gap:8px;}
-.nb .t{color:#fff;font-weight:600;} .nb .p{color:#6a7090;font-family:Menlo,monospace;font-size:.8rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.wport{font-size:.72rem;color:#56d364;font-family:Menlo,monospace;white-space:nowrap;flex:0 0 auto;}
-.wloc{font-size:.72rem;color:#e3b341;white-space:nowrap;flex:0 0 auto;border:1px solid #3a3320;border-radius:20px;padding:1px 8px;background:rgba(227,179,65,.08);}
-.wloc.local{color:#6a7090;border-color:#21253a;background:none;}
+.nb .t{color:var(--strong);font-weight:600;} .nb .p{color:var(--dim);font-family:Menlo,monospace;font-size:.8rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.wport{font-size:.72rem;color:var(--green);font-family:Menlo,monospace;white-space:nowrap;flex:0 0 auto;}
+.wloc{font-size:.72rem;color:var(--gold);white-space:nowrap;flex:0 0 auto;border:1px solid var(--warn-bg);border-radius:20px;padding:1px 8px;background:color-mix(in srgb, var(--gold) 8%, transparent);}
+.wloc.local{color:var(--dim);border-color:var(--border2);background:none;}
 .meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:3px;}
-.bdg{font-size:.7rem;padding:2px 7px;border-radius:999px;background:#1a1f30;border:1px solid #262b40;color:#9aa3c0;line-height:1.3;}
-.bdg.stale{color:#e3b341;border-color:#5a4a1e;background:rgba(227,179,65,.08);}
-.bdg.err{color:#e57575;border-color:#5a2530;background:rgba(229,117,117,.1);}
-.bdg.run{color:#56d364;border-color:#1e5a2e;background:rgba(86,211,100,.1);}
-.bdg.ctrl{color:#4ec9b0;border-color:#1e5048;background:rgba(78,201,176,.08);}
-.foot{color:#5a6080;font-size:.7rem;margin-top:5px;font-family:Menlo,monospace;}
-.sect{color:#8a90b0;font-size:.78rem;font-weight:600;margin:2px 0 8px;text-transform:uppercase;letter-spacing:.05em;}
+.bdg{font-size:.7rem;padding:2px 7px;border-radius:999px;background:var(--bg3);border:1px solid var(--border2);color:var(--text2);line-height:1.3;}
+.bdg.stale{color:var(--gold);border-color:var(--warn-line);background:color-mix(in srgb, var(--gold) 8%, transparent);}
+.bdg.err{color:var(--red);border-color:var(--red-line);background:color-mix(in srgb, var(--red) 10%, transparent);}
+.bdg.run{color:var(--green);border-color:var(--green-line);background:color-mix(in srgb, var(--green) 10%, transparent);}
+.bdg.ctrl{color:var(--teal);border-color:var(--green-line);background:color-mix(in srgb, var(--teal) 8%, transparent);}
+.foot{color:var(--dim);font-size:.7rem;margin-top:5px;font-family:Menlo,monospace;}
+.sect{color:var(--text2);font-size:.78rem;font-weight:600;margin:2px 0 8px;text-transform:uppercase;letter-spacing:.05em;}
 .recent{min-width:0;}
-.ritem{display:flex;align-items:center;gap:10px;padding:7px 12px;margin:5px 0;background:#10131f;border:1px solid #21253a;border-radius:7px;cursor:pointer;}
-.ritem:hover{border-color:#569cd6;}
+.ritem{display:flex;align-items:center;gap:10px;padding:7px 12px;margin:5px 0;background:var(--bg);border:1px solid var(--border2);border-radius:7px;cursor:pointer;}
+.ritem:hover{border-color:var(--accent);}
 .ritem .rt{flex:1;min-width:0;display:flex;flex-direction:column;}
-.ritem .rb{color:#cdd3e6;font-size:.85rem;}
-.ritem .rp{color:#6a7090;font-family:Menlo,monospace;font-size:.72rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.ritem .rx{background:none;border:none;color:#6a7090;cursor:pointer;font-size:.95rem;padding:2px 6px;border-radius:5px;line-height:1;}
-.ritem .rx:hover{color:#e57575;background:rgba(229,117,117,.1);}
-.ritem.isopen{border-left:2px solid #56d364;} .rdot{color:#56d364;font-size:.6rem;vertical-align:middle;margin-left:5px;}
-.rsearch{width:100%;box-sizing:border-box;margin:0 0 8px;padding:6px 11px;background:#10131f;border:1px solid #21253a;border-radius:7px;color:#cdd3e6;font-size:.8rem;}
-.rsearch:focus{outline:none;border-color:#569cd6;}
-.rsearch::placeholder{color:#5a6080;}
-.rmore{color:#6a7090;font-size:.72rem;padding:6px 12px 2px;}
-.nb .kill{background:#141828;color:#e57575;border:1px solid #3a2030;border-radius:6px;padding:5px 10px;cursor:pointer;font-size:.78rem;white-space:nowrap;}
-.nb .kill:hover{border-color:#e57575;background:rgba(229,117,117,.1);}
+.ritem .rb{color:var(--text);font-size:.85rem;}
+.ritem .rp{color:var(--dim);font-family:Menlo,monospace;font-size:.72rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.ritem .rx{background:none;border:none;color:var(--dim);cursor:pointer;font-size:.95rem;padding:2px 6px;border-radius:5px;line-height:1;}
+.ritem .rx:hover{color:var(--red);background:color-mix(in srgb, var(--red) 10%, transparent);}
+.ritem.isopen{border-left:2px solid var(--green);} .rdot{color:var(--green);font-size:.6rem;vertical-align:middle;margin-left:5px;}
+.rsearch{width:100%;box-sizing:border-box;margin:0 0 8px;padding:6px 11px;background:var(--bg);border:1px solid var(--border2);border-radius:7px;color:var(--text);font-size:.8rem;}
+.rsearch:focus{outline:none;border-color:var(--accent);}
+.rsearch::placeholder{color:var(--dim);}
+.rmore{color:var(--dim);font-size:.72rem;padding:6px 12px 2px;}
+.nb .kill{background:var(--bg2);color:var(--red);border:1px solid var(--red-bg);border-radius:6px;padding:5px 10px;cursor:pointer;font-size:.78rem;white-space:nowrap;}
+.nb .kill:hover{border-color:var(--red);background:color-mix(in srgb, var(--red) 10%, transparent);}
 /* Three tracks: notebooks | sessions | activity monitor. The monitor has its OWN column so its
    delayed pop-in (it renders after the first /api/pools poll) fills its own track and can never
    reflow the sessions ("running") list. Collapses to 2 cols (activity drops under) then 1. */
@@ -60,91 +72,91 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
 .colL,.colR,.colA{min-width:0;}
 .open{display:flex;flex-direction:column;gap:8px;margin-bottom:24px;align-items:stretch;max-width:860px;}
 .openctl{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
-.ctllabel{color:#8a90a8;font-size:.8rem;flex:0 0 auto;}
+.ctllabel{color:var(--text2);font-size:.8rem;flex:0 0 auto;}
 .empty{margin-top:2px;}
 .pathwrap{position:relative;width:100%;}
-.pathwrap input{width:100%;background:#141828;color:#d4d8e8;border:1px solid #2a2e40;border-radius:8px;padding:8px 12px;font-family:Menlo,monospace;font-size:.85rem;}
-.pathwrap input:focus{outline:none;border-color:#569cd6;}
+.pathwrap input{width:100%;background:var(--bg2);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:8px 12px;font-family:Menlo,monospace;font-size:.85rem;}
+.pathwrap input:focus{outline:none;border-color:var(--accent);}
 .comp{position:absolute;top:calc(100% + 3px);left:0;right:0;z-index:5;list-style:none;margin:0;padding:4px;
-  background:#141828;border:1px solid #2a2e40;border-radius:8px;max-height:min(56vh,440px);overflow:auto;display:none;box-shadow:0 8px 24px rgba(0,0,0,.4);}
+  background:var(--bg2);border:1px solid var(--border);border-radius:8px;max-height:min(56vh,440px);overflow:auto;display:none;box-shadow:0 8px 24px rgba(0,0,0,.4);}
 .comp li{padding:4px 10px;border-radius:5px;cursor:pointer;font-family:Menlo,monospace;font-size:.82rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.comp li.on{background:#569cd6;color:#0d1120;} .comp li:hover{background:#1a1e2e;}
-.comp li.more{color:#6a7090;cursor:default;font-style:italic;font-size:.76rem;}
+.comp li.on{background:var(--accent);color:var(--bg);} .comp li:hover{background:var(--bg3);}
+.comp li.more{color:var(--dim);cursor:default;font-style:italic;font-size:.76rem;}
 .comp li.more:hover{background:none;}
-.open button{background:#141828;color:#d4d8e8;border:1px solid #2a2e40;border-radius:8px;padding:8px 16px;cursor:pointer;}
-.open button:hover{border-color:#569cd6;color:#569cd6;}
-.runonsel{flex:0 0 auto;background:#141828;color:#d4d8e8;border:1px solid #2a2e40;border-radius:8px;padding:8px 10px;cursor:pointer;max-width:200px;}
-.runonsel:hover{border-color:#569cd6;}
+.open button{background:var(--bg2);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:8px 16px;cursor:pointer;}
+.open button:hover{border-color:var(--accent);color:var(--accent);}
+.runonsel{flex:0 0 auto;background:var(--bg2);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:8px 10px;cursor:pointer;max-width:200px;}
+.runonsel:hover{border-color:var(--accent);}
 .imrow select.runonsel{max-width:100%;width:100%;}
 .modal-bg{position:fixed;inset:0;background:rgba(5,8,16,.66);display:none;align-items:center;justify-content:center;z-index:50;}
 .modal-bg.show{display:flex;}
 #modalbg{z-index:100;}   /* shared confirm/alert sits above the publishing dashboard (.modal-bg z-index:50) and the telemetry view */
-.modal{background:#141828;border:1px solid #2a2e40;border-radius:10px;padding:18px 20px;max-width:520px;width:90%;box-shadow:0 16px 48px rgba(0,0,0,.55);}
-.modal .msg{color:#d4d8e8;font-size:.92rem;line-height:1.5;margin-bottom:16px;white-space:pre-wrap;word-break:break-word;}
+.modal{background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:18px 20px;max-width:520px;width:90%;box-shadow:0 16px 48px rgba(0,0,0,.55);}
+.modal .msg{color:var(--text);font-size:.92rem;line-height:1.5;margin-bottom:16px;white-space:pre-wrap;word-break:break-word;}
 .modal .row{display:flex;justify-content:flex-end;gap:10px;}
-.modal button{background:#1a1e2e;color:#d4d8e8;border:1px solid #2a2e40;border-radius:7px;padding:7px 16px;cursor:pointer;font-size:.85rem;}
-.modal button:hover{border-color:#569cd6;color:#569cd6;}
-.modal button.primary{background:#569cd6;color:#0d1120;border-color:#569cd6;font-weight:600;}
-.modal button.primary:hover{background:#6cb0e6;color:#0d1120;}
-.modal button.danger{color:#e57575;border-color:#3a2030;} .modal button.danger:hover{background:rgba(229,117,117,.12);border-color:#e57575;color:#e57575;}
+.modal button{background:var(--bg3);color:var(--text);border:1px solid var(--border);border-radius:7px;padding:7px 16px;cursor:pointer;font-size:.85rem;}
+.modal button:hover{border-color:var(--accent);color:var(--accent);}
+.modal button.primary{background:var(--accent);color:var(--bg);border-color:var(--accent);font-weight:600;}
+.modal button.primary:hover{background:var(--info);color:var(--bg);}
+.modal button.danger{color:var(--red);border-color:var(--red-bg);} .modal button.danger:hover{background:color-mix(in srgb, var(--red) 12%, transparent);border-color:var(--red);color:var(--red);}
 .loading{position:fixed;inset:0;background:rgba(5,8,16,.72);display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;z-index:60;}
 .loading.show{display:flex;}
-.spinner{width:38px;height:38px;border:3px solid #2a2e40;border-top-color:#569cd6;border-radius:50%;animation:spin .8s linear infinite;}
+.spinner{width:38px;height:38px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite;}
 @keyframes spin{to{transform:rotate(360deg);}}
-.siteload{color:#6a7090;font-size:.85rem;padding:10px 0;display:flex;align-items:center;gap:8px;}
-.spin-sm{display:inline-block;width:14px;height:14px;border:2px solid #2a2e40;border-top-color:#569cd6;border-radius:50%;animation:spin .8s linear infinite;}
-.loading .lmsg{color:#d4d8e8;font-size:.9rem;}
+.siteload{color:var(--dim);font-size:.85rem;padding:10px 0;display:flex;align-items:center;gap:8px;}
+.spin-sm{display:inline-block;width:14px;height:14px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite;}
+.loading .lmsg{color:var(--text);font-size:.9rem;}
 /* Transient toast for action confirmations (Stage, etc.) — survives a dashboard re-render (it's on body). */
 .toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(12px);opacity:0;z-index:100;
-  background:#141828;border:1px solid #2a2e40;color:#d4d8e8;padding:9px 16px;border-radius:9px;font-size:.86rem;
+  background:var(--bg2);border:1px solid var(--border);color:var(--text);padding:9px 16px;border-radius:9px;font-size:.86rem;
   box-shadow:0 8px 28px rgba(0,0,0,.45);pointer-events:none;max-width:80vw;transition:opacity .18s,transform .18s;}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
-.toast.ok{border-color:#2f5a3c;} .toast.err{border-color:#5a2a35;}
+.toast.ok{border-color:var(--green-line);} .toast.err{border-color:var(--red-line);}
 .importmodal{max-width:640px;}
 .imrow{display:flex;flex-direction:column;gap:4px;margin-bottom:12px;}
 /* New-notebook modal. The path field is the same completer as the opener, so it reuses
    .pathwrap/.comp; the dropdown must escape the modal box, hence no overflow clipping here. */
 .newnbmodal{max-width:640px;position:relative;}
 .newnbmodal .imrow{margin-bottom:8px;}
-.nnhint{color:#6a7090;font-size:.78rem;min-height:1.1em;margin:2px 0 14px;word-break:break-all;}
-.nnhint.err{color:#e57575;}
-.nnhint code{color:#9fd0f5;font-family:Menlo,monospace;}
+.nnhint{color:var(--dim);font-size:.78rem;min-height:1.1em;margin:2px 0 14px;word-break:break-all;}
+.nnhint.err{color:var(--red);}
+.nnhint code{color:var(--info);font-family:Menlo,monospace;}
 /* Remotes manager modal: a fixed header (tabs + ✕) over a body that scrolls on its own. `.modal`
    bounds width but not HEIGHT, and a list of hosts or a target form easily outgrows a window; with
    the whole box scrolling, the tabs and the ✕ scrolled away with the content. */
 .remotesmodal{max-width:660px;position:relative;max-height:88vh;display:flex;flex-direction:column;
   padding:0;overflow:hidden;}
-.rthead{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:12px 14px 0 20px;border-bottom:1px solid #21253a;}
+.rthead{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:12px 14px 0 20px;border-bottom:1px solid var(--border2);}
 .rtbody{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:16px 20px 18px;
-  scrollbar-width:thin;scrollbar-color:#2a2e40 transparent;}
+  scrollbar-width:thin;scrollbar-color:var(--border) transparent;}
 .rtbody::-webkit-scrollbar{width:10px;}
 .rtbody::-webkit-scrollbar-track{background:transparent;}
-.rtbody::-webkit-scrollbar-thumb{background:#2a2e40;border-radius:7px;border:2px solid transparent;background-clip:padding-box;}
-.rtbody::-webkit-scrollbar-thumb:hover{background:#569cd6;}
+.rtbody::-webkit-scrollbar-thumb{background:var(--border);border-radius:7px;border:2px solid transparent;background-clip:padding-box;}
+.rtbody::-webkit-scrollbar-thumb:hover{background:var(--accent);}
 /* The focus view REPLACES the tab content rather than extending it, so it can have the room back. */
 .remotesmodal.focusmode{max-width:860px;}
 /* Machines: a list on the left, the selected machine on the right. */
 .remotesmodal.widemode{max-width:980px;}
 .mchsplit{display:grid;grid-template-columns:200px minmax(0,1fr);gap:18px;align-items:start;}
 .mchlist{display:flex;flex-direction:column;gap:4px;position:sticky;top:0;}
-.mchrow{display:flex;flex-direction:column;gap:2px;padding:7px 10px;border:1px solid #21253a;border-radius:8px;background:#0d1120;cursor:pointer;transition:border-color .12s,background .12s;}
-.mchrow:hover{border-color:#33395a;background:#101423;}
-.mchrow.sel{border-color:#569cd6;background:rgba(86,156,214,.08);}
-.mchname{color:#e6e9f5;font-weight:600;font-size:.86rem;}
-.mchmeta{color:#6a7090;font-size:.72rem;font-family:Menlo,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.mchrow{display:flex;flex-direction:column;gap:2px;padding:7px 10px;border:1px solid var(--border2);border-radius:8px;background:var(--bg);cursor:pointer;transition:border-color .12s,background .12s;}
+.mchrow:hover{border-color:var(--accent-line2);background:var(--bg);}
+.mchrow.sel{border-color:var(--accent);background:color-mix(in srgb, var(--accent) 8%, transparent);}
+.mchname{color:var(--hi);font-weight:600;font-size:.86rem;}
+.mchmeta{color:var(--dim);font-size:.72rem;font-family:Menlo,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .mchrow.new{border-style:dashed;}
-.mchrow.new .mchname{color:#9aa3c0;font-weight:500;}
+.mchrow.new .mchname{color:var(--text2);font-weight:500;}
 .mchdetail{min-width:0;}
 .mchhead{display:flex;align-items:center;gap:10px;margin:2px 0 13px;}
 .mchhead .rppformhead{margin:0;flex:1 1 auto;min-width:0;}
 .mchdetail .rppcfg{border-bottom:none;}
 .mchempty{padding:30px 0;text-align:center;}
-.modal .mchhead .rppregdel{opacity:1;border-color:#2a2e40;}
+.modal .mchhead .rppregdel{opacity:1;border-color:var(--border);}
 @media(max-width:760px){.mchsplit{grid-template-columns:1fr;}.mchlist{position:static;}}
 /* Standard top-right modal close (✕) — consistent across modals; Esc also closes. `.modal .modalx`
    specificity (0,2,1) beats the `.modal button` base rule so it stays a bare glyph, no button chrome. */
-.modal .modalx{position:absolute;top:8px;right:10px;background:none;border:none;box-shadow:none;color:#6a7090;font-size:1.15rem;line-height:1;cursor:pointer;padding:4px 8px;z-index:3;}
-.modal .modalx:hover{color:#569cd6;background:none;}
+.modal .modalx{position:absolute;top:8px;right:10px;background:none;border:none;box-shadow:none;color:var(--dim);font-size:1.15rem;line-height:1;cursor:pointer;padding:4px 8px;z-index:3;}
+.modal .modalx:hover{color:var(--accent);background:none;}
 /* In the remotes header the ✕ sits in the row with the tabs rather than floating over the content. */
 .remotesmodal .modalx{position:static;margin:0 0 0 auto;align-self:center;}
 /* Tabs. Hosts, clusters and transfer settings share a modal but not a train of thought — one
@@ -153,43 +165,43 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
    so it runs under the close button too. */
 :root .rthead .slate-tabs{border-bottom:none;}
 .remotesmodal .imrow{flex-direction:row;align-items:center;gap:10px;}
-.remotesmodal .imrow>label{flex:0 0 70px;color:#8a90a8;font-size:.82rem;}
-.remotesmodal #rthost{flex:1 1 auto;min-width:0;background:#0d1120;color:#d4d8e8;border:1px solid #2a2e40;border-radius:7px;padding:7px 10px;font-family:Menlo,monospace;font-size:.82rem;}
+.remotesmodal .imrow>label{flex:0 0 70px;color:var(--text2);font-size:.82rem;}
+.remotesmodal #rthost{flex:1 1 auto;min-width:0;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:7px;padding:7px 10px;font-family:Menlo,monospace;font-size:.82rem;}
 .rttr{display:flex;gap:16px;align-items:center;}
-.rttr label{display:inline-flex;gap:5px;align-items:center;color:#d4d8e8;font-size:.84rem;cursor:pointer;}
+.rttr label{display:inline-flex;gap:5px;align-items:center;color:var(--text);font-size:.84rem;cursor:pointer;}
 .rtactions{display:flex;gap:8px;align-items:center;margin:10px 0;}
 .rtsteps{font-size:.82rem;}
-.rtnote{color:#6a7090;display:flex;align-items:center;gap:8px;padding:4px 0;}
-.rtnote.err{color:#e57575;}
-.rtstep{padding:3px 2px;border-bottom:1px solid rgba(42,46,64,.5);color:#d4d8e8;}
-.rtstep.run{color:#6a7090;}
+.rtnote{color:var(--dim);display:flex;align-items:center;gap:8px;padding:4px 0;}
+.rtnote.err{color:var(--red);}
+.rtstep{padding:3px 2px;border-bottom:1px solid color-mix(in srgb, var(--border) 50%, transparent);color:var(--text);}
+.rtstep.run{color:var(--dim);}
 .rtmark{display:inline-block;width:1.2em;font-weight:700;}
-.rtstep.ok .rtmark{color:#56d364;} .rtstep.fail .rtmark{color:#e57575;} .rtstep.skip .rtmark{color:#6a7090;}
-.rtms{color:#6a7090;font-size:.74rem;margin-left:4px;}
-.rtdetail{color:#6a7090;font-size:.76rem;margin:1px 0 2px 1.2em;white-space:pre-wrap;}
+.rtstep.ok .rtmark{color:var(--green);} .rtstep.fail .rtmark{color:var(--red);} .rtstep.skip .rtmark{color:var(--dim);}
+.rtms{color:var(--dim);font-size:.74rem;margin-left:4px;}
+.rtdetail{color:var(--dim);font-size:.76rem;margin:1px 0 2px 1.2em;white-space:pre-wrap;}
 .rtverdict{font-weight:600;padding:5px 8px;border-radius:6px;margin:6px 0;}
-.rtverdict.ok{color:#56d364;background:rgba(86,211,100,.1);} .rtverdict.fail{color:#e57575;background:rgba(229,117,117,.1);}
+.rtverdict.ok{color:var(--green);background:color-mix(in srgb, var(--green) 10%, transparent);} .rtverdict.fail{color:var(--red);background:color-mix(in srgb, var(--red) 10%, transparent);}
 .rthosts{margin-top:12px;}
-.rthhead{color:#6a7090;font-size:.72rem;text-transform:uppercase;letter-spacing:.05em;margin-bottom:2px;}
-.rthrow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid rgba(42,46,64,.5);color:#d4d8e8;font-size:.88rem;}
-.rthrow em{color:#6a7090;font-style:normal;font-size:.74rem;}
+.rthhead{color:var(--dim);font-size:.72rem;text-transform:uppercase;letter-spacing:.05em;margin-bottom:2px;}
+.rthrow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid color-mix(in srgb, var(--border) 50%, transparent);color:var(--text);font-size:.88rem;}
+.rthrow em{color:var(--dim);font-style:normal;font-size:.74rem;}
 .rthname{cursor:pointer;flex:1 1 auto;padding:2px 4px;border-radius:6px;transition:background .1s;}
-.rthname:hover{background:rgba(88,110,240,.16);}
+.rthname:hover{background:color-mix(in srgb, var(--accent) 16%, transparent);}
 .rthbtns{display:flex;gap:6px;flex:0 0 auto;}
 /* Where a row came from — which is also what the ✕ does to it. */
-.rthsrc{flex:0 0 auto;color:#565c78;font-size:.7rem;font-family:Menlo,monospace;cursor:help;}
-.rthsrc.mem{color:#8a7a4a;font-family:inherit;}
+.rthsrc{flex:0 0 auto;color:var(--dim);font-size:.7rem;font-family:Menlo,monospace;cursor:help;}
+.rthsrc.mem{color:var(--warn-line);font-family:inherit;}
 .rthrow.ishidden{opacity:.5;}
 .rthfoot{margin-top:8px;}
-.modal .rthlink{background:none;border:none;box-shadow:none;padding:0 2px;color:#7cc0ff;font-size:.75rem;cursor:pointer;text-decoration:underline;}
-.modal .rthlink:hover{background:none;color:#a9d4ff;}
-.modal .rthforget{padding:3px 10px;font-size:.76rem;border-radius:6px;color:#e57575;border-color:#3a2030;}
-.rthrow.isdef{background:rgba(227,179,65,.06);border-radius:6px;padding-left:6px;padding-right:6px;}
-.rthrow.isdef em{color:#e3b341;}
-.rtportin{width:74px;background:#0d1120;color:#d4d8e8;border:1px solid #2a2e40;border-radius:6px;padding:5px 8px;font-size:.8rem;}
+.modal .rthlink{background:none;border:none;box-shadow:none;padding:0 2px;color:var(--info);font-size:.75rem;cursor:pointer;text-decoration:underline;}
+.modal .rthlink:hover{background:none;color:var(--info);}
+.modal .rthforget{padding:3px 10px;font-size:.76rem;border-radius:6px;color:var(--red);border-color:var(--red-bg);}
+.rthrow.isdef{background:color-mix(in srgb, var(--gold) 6%, transparent);border-radius:6px;padding-left:6px;padding-right:6px;}
+.rthrow.isdef em{color:var(--gold);}
+.rtportin{width:74px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:5px 8px;font-size:.8rem;}
 /* Warm-pool + live-worker management: a focused per-host view inside the Remotes modal */
-.rthexp{flex:0 0 auto;background:none;border:1px solid #2a2e40;color:#8a90a8;cursor:pointer;font-size:.72rem;padding:2px 8px;border-radius:6px;transition:background .1s,color .1s,border-color .1s;}
-.rthexp:hover{background:rgba(88,110,240,.16);color:#cdd3e6;border-color:#3a4b7a;}
+.rthexp{flex:0 0 auto;background:none;border:1px solid var(--border);color:var(--text2);cursor:pointer;font-size:.72rem;padding:2px 8px;border-radius:6px;transition:background .1s,color .1s,border-color .1s;}
+.rthexp:hover{background:color-mix(in srgb, var(--accent) 16%, transparent);color:var(--text);border-color:var(--accent-line);}
 .remotesmodal.focusmode .rtbody>*:not(.rtfocus),.remotesmodal.focusmode .rthead .slate-tabs{display:none;}
 /* With the tabs hidden the header holds only the ✕, so it floats in the corner and the breadcrumb
    takes the top line instead of sitting under an empty band. */
@@ -200,13 +212,13 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
 /* Breadcrumb header, mirroring the Publishing dashboard: "Remotes › host — subtitle" with the host
    name as the bold left-anchored title and "Remotes" a plain clickable crumb (no boxed button). */
 .rtfhead{display:flex;align-items:center;gap:9px;margin-bottom:14px;}
-.rtfhead strong{color:#fff;font-size:1.05rem;}
-.rtfhead .rtfcrumb{color:#9aa3c0;cursor:pointer;}
-.rtfhead .rtfcrumb:hover{color:#569cd6;text-decoration:underline;}
-.rtfhead .rtfsub{color:#6a7090;font-size:.78rem;}
-.rppcfg{margin-bottom:6px;padding-bottom:12px;border-bottom:1px solid #21253a;}
+.rtfhead strong{color:var(--strong);font-size:1.05rem;}
+.rtfhead .rtfcrumb{color:var(--text2);cursor:pointer;}
+.rtfhead .rtfcrumb:hover{color:var(--accent);text-decoration:underline;}
+.rtfhead .rtfsub{color:var(--dim);font-size:.78rem;}
+.rppcfg{margin-bottom:6px;padding-bottom:12px;border-bottom:1px solid var(--border2);}
 .rpprow{display:flex;align-items:center;gap:10px;margin-bottom:9px;}
-.rpprow>label:not(.rppchk){flex:0 0 88px;color:#8a90a8;font-size:.8rem;}
+.rpprow>label:not(.rppchk){flex:0 0 88px;color:var(--text2);font-size:.8rem;}
 .rppact{display:flex;gap:8px;padding-left:98px;}
 /* A labelled field. The inputs used to carry their meaning in a placeholder, which is exactly the
    text that disappears once a value is typed — so a saved region showed four bare numbers and you
@@ -214,140 +226,162 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
    text, shown small so a wide form explains itself and a narrow one still fits. */
 .rppfields{display:flex;flex-wrap:wrap;gap:10px;flex:1 1 auto;min-width:0;}
 .rppfield{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1 1 92px;}
-.rppfieldname{color:#8a90a8;font-size:.7rem;letter-spacing:.02em;}
+.rppfieldname{color:var(--text2);font-size:.7rem;letter-spacing:.02em;}
 .rppfield>input{width:100%;box-sizing:border-box;}
 /* WRAPS rather than truncating: a clipped hint is worse than a ragged row, and the longest of
    them is the one carrying the caveat you most need. */
-.rppfieldhint{color:#5c6280;font-size:.68rem;line-height:1.3;}
+.rppfieldhint{color:var(--dim);font-size:.68rem;line-height:1.3;}
 /* A host or region name inside a sentence should not break across lines mid-word. */
 .rppnowrap{white-space:nowrap;}
 /* Rarely-set settings, folded. The count on the disclosure is the point: a fold that hides a
    setting silently is worse than a longer form. */
-.rppmorebtn{background:none;border:0;color:#9aa3c0;font-size:.8rem;cursor:pointer;padding:2px 0;}
-.rppmorebtn:hover{color:#569cd6;}
-.rppmoren{margin-left:7px;color:#e8a13f;font-size:.7rem;border:1px solid #3a3320;background:#221c0f;border-radius:8px;padding:1px 6px;}
+.rppmorebtn{background:none;border:0;color:var(--text2);font-size:.8rem;cursor:pointer;padding:2px 0;}
+.rppmorebtn:hover{color:var(--accent);}
+.rppmoren{margin-left:7px;color:var(--warn);font-size:.7rem;border:1px solid var(--warn-bg);background:var(--warn-bg);border-radius:8px;padding:1px 6px;}
 .rppopts{display:flex;flex-direction:column;gap:6px;flex:1 1 auto;min-width:0;}
 .rppoptrow{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
-.rppoptk,.rppoptv{background:#10131f;color:#cdd3e6;border:1px solid #2a2e40;border-radius:6px;padding:5px 8px;font-family:Menlo,monospace;font-size:.76rem;min-width:0;}
+.rppoptk,.rppoptv{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:5px 8px;font-family:Menlo,monospace;font-size:.76rem;min-width:0;}
 .rppoptk{flex:1 1 150px;} .rppoptv{flex:1 1 110px;}
-.rppoptdel{background:none;border:0;color:#6a7090;cursor:pointer;font-size:.8rem;}
-.rppoptdel:hover{color:#e0596a;}
-.rppoptadd{align-self:flex-start;background:#10131f;color:#9aa3c0;border:1px dashed #2a2e40;border-radius:6px;padding:4px 10px;font-size:.76rem;cursor:pointer;}
-.rppoptadd:hover{border-color:#569cd6;color:#569cd6;}
+.rppoptdel{background:none;border:0;color:var(--dim);cursor:pointer;font-size:.8rem;}
+.rppoptdel:hover{color:var(--red);}
+.rppoptadd{align-self:flex-start;background:var(--bg);color:var(--text2);border:1px dashed var(--border);border-radius:6px;padding:4px 10px;font-size:.76rem;cursor:pointer;}
+.rppoptadd:hover{border-color:var(--accent);color:var(--accent);}
 /* A warning, never an error: the name is sent either way. */
-.rppoptwarn{color:#e8a13f;font-size:.7rem;flex:1 1 100%;}
+.rppoptwarn{color:var(--warn);font-size:.7rem;flex:1 1 100%;}
 .rppoptrow{position:relative;}
-.rppoptrow.unknown .rppoptk{border-color:#5a4a22;}
+.rppoptrow.unknown .rppoptk{border-color:var(--warn-line);}
 /* Our own menu, not a datalist: a datalist opens the whole list on focus and the browser draws it,
    so it can be neither filtered nor capped. This shows nothing until you type. */
 .rppoptmenu{position:absolute;top:100%;left:0;right:0;z-index:40;margin-top:3px;max-height:180px;
-  overflow-y:auto;background:#0f1220;border:1px solid #2a2e40;border-radius:7px;
+  overflow-y:auto;background:var(--bg);border:1px solid var(--border);border-radius:7px;
   box-shadow:0 8px 20px rgba(0,0,0,.45);}
 .rppoptmi{display:flex;gap:9px;align-items:baseline;padding:5px 9px;cursor:pointer;}
-.rppoptmi:hover{background:#1a1f33;}
-.rppoptminame{font-family:Menlo,monospace;font-size:.76rem;color:#cdd3e6;white-space:nowrap;}
-.rppoptmihint{color:#6a7090;font-size:.7rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.rppoptmi:hover{background:var(--bg3);}
+.rppoptminame{font-family:Menlo,monospace;font-size:.76rem;color:var(--text);white-space:nowrap;}
+.rppoptmihint{color:var(--dim);font-size:.7rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .rppprologue{font-family:Menlo,monospace;font-size:.76rem;resize:vertical;width:100%;box-sizing:border-box;}
-.rppn{width:56px;background:#10131f;color:#d4d8e8;border:1px solid #2a2e40;border-radius:6px;padding:6px 8px;font-size:.82rem;text-align:center;}
-.rppname{flex:1 1 auto;min-width:0;background:#10131f;color:#d4d8e8;border:1px solid #2a2e40;border-radius:6px;padding:6px 9px;font-size:.82rem;}
-.rppname[readonly]{color:#9aa3c0;background:#0c0f19;border-style:dashed;}
-.rpppre,.rpproot{flex:1 1 auto;min-width:0;background:#10131f;color:#cdd3e6;border:1px solid #2a2e40;border-radius:6px;padding:6px 9px;font-family:Menlo,monospace;font-size:.78rem;}
-.rpptr{background:#10131f;color:#d4d8e8;border:1px solid #2a2e40;border-radius:6px;padding:6px 8px;font-size:.8rem;}
-.rppport{width:120px;flex:0 0 auto;background:#10131f;color:#d4d8e8;border:1px solid #2a2e40;border-radius:6px;padding:6px 9px;font-family:Menlo,monospace;font-size:.78rem;}
-.rppname:focus,.rppn:focus,.rpppre:focus,.rpproot:focus,.rppport:focus,.rpptr:focus{outline:none;border-color:#569cd6;}
-.rpprow input::placeholder{color:#565c78;}
+.rppn{width:56px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 8px;font-size:.82rem;text-align:center;}
+.rppname{flex:1 1 auto;min-width:0;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 9px;font-size:.82rem;}
+.rppname[readonly]{color:var(--text2);background:var(--bg);border-style:dashed;}
+.rpppre,.rpproot{flex:1 1 auto;min-width:0;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 9px;font-family:Menlo,monospace;font-size:.78rem;}
+.rpptr{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 8px;font-size:.8rem;}
+.rppport{width:120px;flex:0 0 auto;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 9px;font-family:Menlo,monospace;font-size:.78rem;}
+.rppname:focus,.rppn:focus,.rpppre:focus,.rpproot:focus,.rppport:focus,.rpptr:focus{outline:none;border-color:var(--accent);}
+.rpprow input::placeholder{color:var(--dim);}
 /* region list (pills) — the host's configured regions, click to edit */
 .rppreglist{display:flex;flex-direction:column;gap:5px;margin:4px 0 15px;}
-.rppregrow{display:flex;align-items:center;gap:10px;padding:8px 11px;border:1px solid #21253a;border-radius:8px;background:#0d1120;cursor:pointer;transition:border-color .12s,background .12s;}
-.rppregrow:hover{border-color:#33395a;background:#101423;}
-.rppregrow.sel{border-color:#569cd6;background:rgba(86,156,214,.08);}
-.rppregname{color:#e6e9f5;font-weight:600;font-size:.86rem;flex:0 0 auto;}
-.rppregkind{flex:0 0 auto;font-size:.7rem;color:#8a90a8;border:1px solid #2a2e40;border-radius:4px;padding:0 5px;}
-.rppregmeta{color:#6a7090;font-size:.75rem;flex:1 1 auto;font-family:Menlo,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.rppregst.err{color:#e0a03a;font-size:.73rem;flex:0 0 auto;}
-.modal .rppregdel{flex:0 0 auto;padding:2px 8px;font-size:.74rem;line-height:1.3;border-radius:6px;color:#8a90a8;border-color:transparent;background:transparent;opacity:.6;}
+.rppregrow{display:flex;align-items:center;gap:10px;padding:8px 11px;border:1px solid var(--border2);border-radius:8px;background:var(--bg);cursor:pointer;transition:border-color .12s,background .12s;}
+.rppregrow:hover{border-color:var(--accent-line2);background:var(--bg);}
+.rppregrow.sel{border-color:var(--accent);background:color-mix(in srgb, var(--accent) 8%, transparent);}
+.rppregname{color:var(--hi);font-weight:600;font-size:.86rem;flex:0 0 auto;}
+.rppregkind{flex:0 0 auto;font-size:.7rem;color:var(--text2);border:1px solid var(--border);border-radius:4px;padding:0 5px;}
+.rppregmeta{color:var(--dim);font-size:.75rem;flex:1 1 auto;font-family:Menlo,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.rppregst.err{color:var(--warn);font-size:.73rem;flex:0 0 auto;}
+.modal .rppregdel{flex:0 0 auto;padding:2px 8px;font-size:.74rem;line-height:1.3;border-radius:6px;color:var(--text2);border-color:transparent;background:transparent;opacity:.6;}
 .modal .rppregrow:hover .rppregdel{opacity:1;}
-.modal .rppregdel:hover{color:#e57575;border-color:#3a2030;background:rgba(229,117,117,.08);}
+.modal .rppregdel:hover{color:var(--red);border-color:var(--red-bg);background:color-mix(in srgb, var(--red) 8%, transparent);}
 /* region editor form */
-.rppformhead{color:#c8cde0;font-size:.9rem;font-weight:600;margin:2px 0 13px;}
+.rppformhead{color:var(--text);font-size:.9rem;font-weight:600;margin:2px 0 13px;}
 /* Disclosure for the fields a site sets once. A form you scroll is one where the field that matters
    stops being the one you look at — but a collapsed section must still say what it is holding. */
 .rppmorerow{margin-bottom:6px;}
-.modal .rppmore{background:none;border:none;box-shadow:none;color:#7a82a4;font-size:.78rem;padding:2px 0;cursor:pointer;}
-.modal .rppmore:hover{color:#a9d4ff;background:none;}
-.rppchk{display:flex;align-items:baseline;gap:8px;color:#b8bed4;font-size:.8rem;cursor:pointer;flex:1 1 auto;min-width:0;line-height:1.45;}
-.rppchk>input{flex:0 0 auto;width:15px;height:15px;cursor:pointer;accent-color:#569cd6;position:relative;top:2px;}
+.modal .rppmore{background:none;border:none;box-shadow:none;color:var(--dim);font-size:.78rem;padding:2px 0;cursor:pointer;}
+.modal .rppmore:hover{color:var(--info);background:none;}
+.rppchk{display:flex;align-items:baseline;gap:8px;color:var(--text);font-size:.8rem;cursor:pointer;flex:1 1 auto;min-width:0;line-height:1.45;}
+.rppchk>input{flex:0 0 auto;width:15px;height:15px;cursor:pointer;accent-color:var(--accent);position:relative;top:2px;}
 .rppchk>span{flex:1 1 auto;min-width:0;}
 .rppchk .pddim{display:block;font-size:.73rem;margin-top:1px;}
-.modal .rppsavereg{padding:6px 18px;font-size:.84rem;border-radius:6px;color:#a9d4ff;border-color:#2f5680;background:rgba(86,156,214,.12);}
-.modal .rppsavereg:hover{border-color:#569cd6;background:rgba(86,156,214,.2);}
+.modal .rppsavereg{padding:6px 18px;font-size:.84rem;border-radius:6px;color:var(--info);border-color:var(--accent-line);background:color-mix(in srgb, var(--accent) 12%, transparent);}
+.modal .rppsavereg:hover{border-color:var(--accent);background:color-mix(in srgb, var(--accent) 20%, transparent);}
 /* blank "+ New region" pill — dashed to read as an add-affordance, not a real region */
 .rppregnew{border-style:dashed;background:transparent;}
-.rppregnew .rppregname{color:#9aa3c0;font-weight:500;}
-.rppregnew.sel{border-style:solid;border-color:#569cd6;background:rgba(86,156,214,.06);}
-.rppregnew.sel .rppregname{color:#a9d4ff;}
+.rppregnew .rppregname{color:var(--text2);font-weight:500;}
+.rppregnew.sel{border-style:solid;border-color:var(--accent);background:color-mix(in srgb, var(--accent) 6%, transparent);}
+.rppregnew.sel .rppregname{color:var(--info);}
 /* sysimage status + build panel (in the region editor) */
 .rppsysrow{margin-top:-3px;}
 .rppsysbox{flex:1 1 auto;min-width:0;font-size:.78rem;min-height:30px;display:flex;align-items:center;gap:8px;}
 .rppsysstat{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
-.rppsysok{color:#7fc8a0;}
-.rppsysok code,.rppsysbox code{font-family:Menlo,monospace;color:#cdd3e6;background:#10131f;border:1px solid #21253a;border-radius:4px;padding:1px 5px;font-size:.74rem;}
+.rppsysok{color:var(--green);}
+.rppsysok code,.rppsysbox code{font-family:Menlo,monospace;color:var(--text);background:var(--bg);border:1px solid var(--border2);border-radius:4px;padding:1px 5px;font-size:.74rem;}
 .rppsysbox.rppprep{flex-direction:column;align-items:stretch;gap:3px;padding:3px 0;}
 .rppprephead{display:flex;align-items:center;gap:8px;}
-.rppsysbuilding{color:#e0a03a;display:inline-flex;align-items:center;gap:7px;}
-.rppsyswarn{color:#e0a03a;font-size:.76rem;}
-.modal .rppsysbtn{padding:4px 12px;font-size:.78rem;border-radius:6px;color:#a9d4ff;border-color:#2f5680;background:rgba(86,156,214,.1);}
-.modal .rppsysbtn:hover{border-color:#569cd6;background:rgba(86,156,214,.18);}
+.rppsysbuilding{color:var(--warn);display:inline-flex;align-items:center;gap:7px;}
+.rppsyswarn{color:var(--warn);font-size:.76rem;}
+.modal .rppsysbtn{padding:4px 12px;font-size:.78rem;border-radius:6px;color:var(--info);border-color:var(--accent-line);background:color-mix(in srgb, var(--accent) 10%, transparent);}
+.modal .rppsysbtn:hover{border-color:var(--accent);background:color-mix(in srgb, var(--accent) 18%, transparent);}
 /* worker roster rows are clickable → detail popup */
 .rppworker{cursor:pointer;border-radius:7px;}
-.rppworker:hover{background:rgba(86,156,214,.06);}
+.rppworker:hover{background:color-mix(in srgb, var(--accent) 6%, transparent);}
 /* worker detail popup (manifest + live stats + CPU/mem history) */
 .modal .rppreap[disabled],.modal .rppsysbtn[disabled]{opacity:.55;cursor:default;}
 /* activity monitor: only the region NAME opens its config (hover-highlighted); worker rows hover-border for clickability */
 .actgroupname{cursor:pointer;border-radius:5px;padding:1px 5px;margin:0 -3px;transition:background .12s,color .12s;}
-.actgroupname:hover{background:rgba(86,156,214,.14);color:#a9d4ff;}
+.actgroupname:hover{background:color-mix(in srgb, var(--accent) 14%, transparent);color:var(--info);}
 .actrow{border:1px solid transparent;border-radius:6px;transition:border-color .12s,background .12s;}
-.actrow:hover{border-color:#33395a;background:rgba(86,156,214,.05);}
-.modal .rppwarm{padding:4px 13px;font-size:.8rem;border-radius:6px;color:#7cc0ff;border-color:#22405e;}
-.modal .rppdrain{padding:4px 11px;font-size:.8rem;border-radius:6px;color:#c08a5a;border-color:#3a3020;}
-.rppmsg{color:#7cc0ff;font-size:.78rem;min-height:1em;margin:8px 0 2px;}
-.rppmsg.err{color:#e57575;}
+.actrow:hover{border-color:var(--accent-line2);background:color-mix(in srgb, var(--accent) 5%, transparent);}
+.modal .rppwarm{padding:4px 13px;font-size:.8rem;border-radius:6px;color:var(--info);border-color:var(--accent-line);}
+.modal .rppdrain{padding:4px 11px;font-size:.8rem;border-radius:6px;color:var(--warn);border-color:var(--warn-bg);}
+.rppmsg{color:var(--info);font-size:.78rem;min-height:1em;margin:8px 0 2px;}
+.rppmsg.err{color:var(--red);}
 .rppmsg:empty{display:none;}
 .rtfworkers{max-height:42vh;overflow:auto;margin-top:4px;}
-.rppworker{display:flex;align-items:center;gap:8px;padding:7px 2px;border-bottom:1px solid rgba(42,46,64,.5);}
+.rppworker{display:flex;align-items:center;gap:8px;padding:7px 2px;border-bottom:1px solid color-mix(in srgb, var(--border) 50%, transparent);}
 .rppw1{flex:1 1 auto;min-width:0;}
-.rppwport{color:#d4d8e8;font-weight:600;font-family:Menlo,monospace;font-size:.86rem;}
+.rppwport{color:var(--text);font-weight:600;font-family:Menlo,monospace;font-size:.86rem;}
 .rppbadge{display:inline-block;font-size:.68rem;padding:1px 6px;border-radius:8px;margin-left:5px;vertical-align:middle;}
-.rppbadge.idle{color:#8a90a8;background:rgba(138,144,168,.14);}
-.rppbadge.attached{color:#56d364;background:rgba(86,211,100,.12);}
-.rppbadge.pool{color:#7cc0ff;background:rgba(124,192,255,.12);}
-.rppwnb{color:#9aa3c0;font-size:.78rem;margin-left:6px;}
-.rppwtel{color:#6a7090;font-size:.73rem;margin-top:2px;font-family:Menlo,monospace;}
-.modal .rppreap{flex:0 0 auto;padding:3px 9px;font-size:.74rem;border-radius:6px;color:#e57575;border-color:#3a2030;}
+.rppbadge.idle{color:var(--text2);background:color-mix(in srgb, var(--text2) 14%, transparent);}
+.rppbadge.attached{color:var(--green);background:color-mix(in srgb, var(--green) 12%, transparent);}
+.rppbadge.pool{color:var(--info);background:color-mix(in srgb, var(--info) 12%, transparent);}
+.rppwnb{color:var(--text2);font-size:.78rem;margin-left:6px;}
+.rppwtel{color:var(--dim);font-size:.73rem;margin-top:2px;font-family:Menlo,monospace;}
+.modal .rppreap{flex:0 0 auto;padding:3px 9px;font-size:.74rem;border-radius:6px;color:var(--red);border-color:var(--red-bg);}
 /* Repair sits before remove and is styled as the ordinary action — reap is the one that should look
    like it costs something. */
 .rppwacts{flex:0 0 auto;display:flex;gap:6px;align-items:center;}
-.modal .rppwrestart{flex:0 0 auto;padding:3px 9px;font-size:.74rem;border-radius:6px;color:#9aa3c0;}
-.modal .rppwrestart:hover{color:#cdd3e6;}
-.rpppark{color:#8a90a8;font-size:.76rem;padding:6px 0 1px;margin-top:8px;border-top:1px solid #21253a;}
-.rppempty{color:#6a7090;font-size:.8rem;padding:10px 2px;}
-.imrow label{color:#8a90b0;font-size:.72rem;text-transform:uppercase;letter-spacing:.05em;}
-.impath{font-family:Menlo,monospace;font-size:.8rem;color:#cdd3e6;word-break:break-all;}
-.imrow input{background:#10131f;color:#d4d8e8;border:1px solid #2a2e40;border-radius:7px;padding:7px 10px;font-family:Menlo,monospace;font-size:.82rem;}
-.imrow input:focus{outline:none;border-color:#569cd6;}
-.imlog{background:#0d1120;border:1px solid #21253a;border-radius:7px;margin:0 0 12px;padding:8px 10px;max-height:280px;overflow:auto;font-family:Menlo,monospace;font-size:.74rem;line-height:1.4;color:#9aa3c0;white-space:pre-wrap;word-break:break-word;}
-.imstatus{color:#7cc0ff;font-size:.82rem;margin-bottom:12px;min-height:1.1em;}
-.imstatus.err{color:#e57575;white-space:pre-wrap;}
+.modal .rppwrestart{flex:0 0 auto;padding:3px 9px;font-size:.74rem;border-radius:6px;color:var(--text2);}
+.modal .rppwrestart:hover{color:var(--text);}
+.rpppark{color:var(--text2);font-size:.76rem;padding:6px 0 1px;margin-top:8px;border-top:1px solid var(--border2);}
+.rppempty{color:var(--dim);font-size:.8rem;padding:10px 2px;}
+.imrow label{color:var(--text2);font-size:.72rem;text-transform:uppercase;letter-spacing:.05em;}
+.impath{font-family:Menlo,monospace;font-size:.8rem;color:var(--text);word-break:break-all;}
+.imrow input{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:7px;padding:7px 10px;font-family:Menlo,monospace;font-size:.82rem;}
+.imrow input:focus{outline:none;border-color:var(--accent);}
+.imlog{background:var(--bg);border:1px solid var(--border2);border-radius:7px;margin:0 0 12px;padding:8px 10px;max-height:280px;overflow:auto;font-family:Menlo,monospace;font-size:.74rem;line-height:1.4;color:var(--text2);white-space:pre-wrap;word-break:break-word;}
+.imstatus{color:var(--info);font-size:.82rem;margin-bottom:12px;min-height:1.1em;}
+.imstatus.err{color:var(--red);white-space:pre-wrap;}
 .hero{display:flex;align-items:center;gap:16px;margin:0 0 22px;}
 /* Running version beside the title — quiet enough to ignore, present enough to quote in a bug report. */
-.ver{font-size:.72rem;font-weight:500;color:#6a7090;letter-spacing:.02em;vertical-align:middle;
-  border:1px solid #2a2e40;border-radius:6px;padding:2px 7px;margin-left:9px;font-family:Menlo,monospace;
-  text-decoration:none;}
-.ver:hover{color:#7cc0ff;border-color:#3c4468;}
-.hero .logo{width:50px;height:50px;flex:0 0 auto;filter:drop-shadow(0 2px 10px rgba(86,156,214,.25));}
+.ver{font-size:.72rem;font-weight:500;color:var(--dim);letter-spacing:.02em;vertical-align:middle;
+  border:1px solid var(--border);border-radius:6px;padding:2px 7px;margin-left:9px;font-family:Menlo,monospace;
+  text-decoration:none;background:transparent;cursor:pointer;}
+.ver:hover{color:var(--info);border-color:var(--accent-line2);}
+.hero .logo{width:50px;height:50px;flex:0 0 auto;filter:drop-shadow(0 2px 10px color-mix(in srgb, var(--accent) 25%, transparent));}
 .hero h1{font-size:1.6rem;margin:0;line-height:1.1;font-weight:700;letter-spacing:-.01em;
-  background:linear-gradient(90deg,#7cc0ff 10%,#c586c0 55%,#56d364 100%);-webkit-background-clip:text;background-clip:text;color:transparent;}
-.hero .tag{color:#7a82a4;font-size:.84rem;margin-top:3px;}
+  background:linear-gradient(90deg,var(--info) 10%,var(--purple) 55%,var(--green) 100%);-webkit-background-clip:text;background-clip:text;color:transparent;}
+/* File browser (Open with no openable path): the hub's disk, starting in the typed folder. */
+.fbmodal{max-width:640px;}
+.fbhead{display:flex;gap:8px;align-items:center;margin-bottom:8px;}
+.fbhead button{padding:6px 8px;display:inline-flex;}
+.fbmodal input{width:100%;box-sizing:border-box;background:var(--bg3);color:var(--text);border:1px solid var(--border);
+  border-radius:6px;padding:6px 10px;font-size:.84rem;}
+.fbhead input{font-family:Menlo,monospace;font-size:.8rem;}
+.fbmodal input:focus{outline:none;border-color:var(--accent);}
+.fblist{list-style:none;margin:8px 0 14px;padding:4px;height:min(50vh,420px);overflow-y:auto;border:1px solid var(--border);border-radius:8px;background:var(--bg);}
+.fblist li{display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:6px;font-size:.84rem;cursor:pointer;color:var(--text);}
+.fblist li:hover{background:var(--bg3);}
+.fblist li.dir .ic{color:var(--accent);} .fblist li.file .ic{color:var(--green);}
+.fblist li.other{color:var(--dim);cursor:default;} .fblist li.other:hover{background:none;}
+/* About this hub (the version button): one key/value grid per group. */
+.hubinfo{max-width:620px;}
+.hubinfo .hisec{color:var(--dim);font-size:.7rem;font-weight:600;text-transform:uppercase;letter-spacing:.08em;
+  margin:14px 0 4px;padding-bottom:3px;border-bottom:1px solid var(--border);}
+.hubinfo .hisec:first-child{margin-top:0;}
+.hubinfo dl{display:grid;grid-template-columns:150px 1fr;gap:4px 14px;margin:0;font-size:.82rem;}
+.hubinfo dt{color:var(--text2);} .hubinfo dd{margin:0;color:var(--text);overflow-wrap:anywhere;}
+.hubinfo dd code{font-family:Menlo,monospace;font-size:.78rem;}
+.hubinfo dd.warn{color:var(--warn);}
+.hubinfo .hibody{max-height:62vh;overflow-y:auto;margin-bottom:14px;}
 .nb,.ritem{transition:border-color .14s,transform .14s,box-shadow .14s;}
 .nb:hover,.ritem:hover{transform:translateX(2px);box-shadow:0 4px 18px rgba(0,0,0,.28);}
 /* Featured "Sites" strip (published local sites), full-width under the header. Collapses when empty. */
@@ -357,154 +391,164 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
    the meters live in `.actmon-body` (the bordered card). Hidden only when there are no pools/hosts. */
 .actmon{margin:0 0 16px;}
 .actmon:empty{display:none;}
-.actmon-body{background:#141828;border:1px solid #2a2e40;border-radius:11px;padding:11px 13px;}
-.actagg{color:#6a7090;font-size:.74rem;font-family:Menlo,monospace;margin-bottom:8px;}
-.actlive{color:#56d364;font-size:.66rem;}
-.actloading{display:flex;align-items:center;gap:8px;color:#6a7090;font-size:.78rem;padding:3px 2px;}
-.actspin{width:13px;height:13px;border:2px solid #2a2e40;border-top-color:#7cc0ff;border-radius:50%;
+.actmon-body{background:var(--bg2);border:1px solid var(--border);border-radius:11px;padding:11px 13px;}
+.actagg{color:var(--dim);font-size:.74rem;font-family:Menlo,monospace;margin-bottom:8px;}
+.actlive{color:var(--green);font-size:.66rem;}
+.actloading{display:flex;align-items:center;gap:8px;color:var(--dim);font-size:.78rem;padding:3px 2px;}
+.actspin{width:13px;height:13px;border:2px solid var(--border);border-top-color:var(--info);border-radius:50%;
   display:inline-block;animation:actspin .8s linear infinite;}
 @keyframes actspin{to{transform:rotate(360deg)}}
-.actempty{color:#6a7090;font-size:.78rem;padding:3px 2px;}
-.acterr{color:#e5636e;font-size:.76rem;line-height:1.35;padding:5px 8px;margin-bottom:8px;border-radius:7px;
-  background:rgba(229,99,110,.1);border:1px solid rgba(229,99,110,.28);}
-.acterr b{color:#f0a3aa;font-weight:600;} .acterr .acterrage{color:#8a6a70;font-family:Menlo,monospace;}
+.actempty{color:var(--dim);font-size:.78rem;padding:3px 2px;}
+.acterr{color:var(--red);font-size:.76rem;line-height:1.35;padding:5px 8px;margin-bottom:8px;border-radius:7px;
+  background:color-mix(in srgb, var(--red) 10%, transparent);border:1px solid color-mix(in srgb, var(--red) 28%, transparent);}
+.acterr b{color:var(--red-soft);font-weight:600;} .acterr .acterrage{color:var(--red-line);font-family:Menlo,monospace;}
 /* Fixed grid: the label block (host + badge) has a FIXED width, so every meter starts at the exact
    same x and the meters read as one clean aligned stack down the panel. The status column soaks up
    the rest. Columns: label | cpu-meter | cpu% | rss | status(fills rest). */
 .actrow{display:grid;grid-template-columns:fit-content(160px) 64px 34px 52px minmax(0,1fr);
-  align-items:center;column-gap:10px;padding:5px 1px;border-top:1px solid rgba(42,46,64,.5);}
+  align-items:center;column-gap:10px;padding:5px 1px;border-top:1px solid color-mix(in srgb, var(--border) 50%, transparent);}
 .actrow.first{border-top:none;}
 .actlabel{display:flex;align-items:center;gap:6px;min-width:0;}          /* port + badge, one cell (host is in the group header) */
-.actwho{color:#d4d8e8;font-family:Menlo,monospace;font-size:.76rem;white-space:nowrap;
+.actwho{color:var(--text);font-family:Menlo,monospace;font-size:.76rem;white-space:nowrap;
   overflow:hidden;text-overflow:ellipsis;}
 .actbadge{flex:0 0 auto;font-size:.64rem;padding:1px 6px;border-radius:8px;white-space:nowrap;}
-.actbadge.idle{color:#8a90a8;background:rgba(138,144,168,.14);}
-.actbadge.attached{color:#56d364;background:rgba(86,211,100,.12);}
-.actbadge.dead{color:#e57575;background:rgba(229,117,117,.12);}
+.actbadge.idle{color:var(--text2);background:color-mix(in srgb, var(--text2) 14%, transparent);}
+.actbadge.attached{color:var(--green);background:color-mix(in srgb, var(--green) 12%, transparent);}
+.actbadge.dead{color:var(--red);background:color-mix(in srgb, var(--red) 12%, transparent);}
 /* Region group header — the activity monitor is grouped by region (name · host · warm target). */
 .actgrouphd{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;padding:9px 2px 3px;
-  font-size:.78rem;font-weight:600;color:#d4d8e8;border-top:1px solid rgba(42,46,64,.9);}
-.actgrouphd.err{color:#e8a1a1;}
-.actgrouphost{font-weight:400;font-size:.72rem;color:#8a90a8;font-family:Menlo,monospace;}
-.actgroupwarm{font-weight:400;font-size:.64rem;color:#8a90a8;background:rgba(138,144,168,.14);padding:1px 6px;border-radius:8px;}
-.actgrouperr{font-weight:400;font-size:.68rem;color:#e57575;}
+  font-size:.78rem;font-weight:600;color:var(--text);border-top:1px solid color-mix(in srgb, var(--border) 90%, transparent);}
+.actgrouphd.err{color:var(--red-soft);}
+.actgrouphost{font-weight:400;font-size:.72rem;color:var(--text2);font-family:Menlo,monospace;}
+.actgroupwarm{font-weight:400;font-size:.64rem;color:var(--text2);background:color-mix(in srgb, var(--text2) 14%, transparent);padding:1px 6px;border-radius:8px;}
+.actgrouperr{font-weight:400;font-size:.68rem;color:var(--red);}
 .actgrouphd + .actrow{border-top:none;}
 /* The meter is a fixed-width track; the fill's WIDTH is cpu% and its COLOUR encodes load
    (green idle → amber busy → red hot), set inline by JS — a pegged/runaway worker reads red at a
    glance. The track is always visible (lighter fill + inset ring) so an idle meter still reads as a
    defined bar, and a nonzero load always paints at least a small coloured nub. */
-.actbar{width:100%;height:9px;background:#232842;border-radius:5px;overflow:hidden;
+.actbar{width:100%;height:9px;background:var(--border2);border-radius:5px;overflow:hidden;
   box-shadow:inset 0 0 0 1px rgba(255,255,255,.06);}
 /* MUST be display:block — an inline <span> ignores width/height, collapsing the fill to nothing
    (the % text still shows, but the coloured bar vanishes). */
 .actbarf{display:block;height:100%;border-radius:5px;transition:width .3s,background-color .3s;}
-.actcpun{color:#9aa3c0;font-size:.72rem;font-family:Menlo,monospace;text-align:right;}
-.actrss{color:#9aa3c0;font-family:Menlo,monospace;font-size:.74rem;text-align:right;}
-.actrun{color:#7cc0ff;font-size:.74rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.actrun.idle{color:#5a6070;}
-.actstopped{display:flex;align-items:center;gap:10px;padding:3px 2px;font-size:.74rem;color:#6a7090;}
+.actcpun{color:var(--text2);font-size:.72rem;font-family:Menlo,monospace;text-align:right;}
+.actrss{color:var(--text2);font-family:Menlo,monospace;font-size:.74rem;text-align:right;}
+.actrun{color:var(--info);font-size:.74rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.actrun.idle{color:var(--dim);}
+.actstopped{display:flex;align-items:center;gap:10px;padding:3px 2px;font-size:.74rem;color:var(--dim);}
 .actstopped .ports{font-family:Menlo,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;}
-.actstopped button{margin-left:auto;padding:1px 9px;font-size:.72rem;border-radius:5px;color:#a0a6c0;background:transparent;border:1px solid #33395a;cursor:pointer;}
-.actstopped button:hover{border-color:#569cd6;color:#d4d8e8;}
-.actempty{color:#6a7090;font-size:.76rem;padding:3px 1px;}
+.actstopped button{margin-left:auto;padding:1px 9px;font-size:.72rem;border-radius:5px;color:var(--text2);background:transparent;border:1px solid var(--accent-line2);cursor:pointer;}
+.actstopped button:hover{border-color:var(--accent);color:var(--text);}
+.actempty{color:var(--dim);font-size:.76rem;padding:3px 1px;}
 .sitecards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;align-items:start;}
 .sitecard{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;column-gap:11px;align-items:center;
-  background:#141828;border:1px solid #2a2e40;border-radius:11px;padding:12px 15px;text-decoration:none;
+  background:var(--bg2);border:1px solid var(--border);border-radius:11px;padding:12px 15px;text-decoration:none;
   transition:border-color .14s,transform .14s,box-shadow .14s;}
 /* Expanded: the card + its destinations read as ONE continuous panel (card squares its bottom corners,
    the destinations attach flush below with matching border) — looks like the card grew, but it's an
    absolute overlay so nothing reflows. (`.expanded`, NOT `.open` — that's the notebook-opener box.) */
-.sitecard.expanded{border-color:#569cd6;border-bottom-left-radius:0;border-bottom-right-radius:0;}
-.sitecard:hover{border-color:#569cd6;}   /* no translateY rise — it made a stacking context that trapped the overlay */
+.sitecard.expanded{border-color:var(--accent);border-bottom-left-radius:0;border-bottom-right-radius:0;}
+.sitecard:hover{border-color:var(--accent);}   /* no translateY rise — it made a stacking context that trapped the overlay */
 .sitecard .si{grid-row:1/3;font-size:1.3rem;opacity:.9;}
-.sitecard .sn{color:#e6ebf7;font-weight:600;font-size:.96rem;min-width:0;overflow-wrap:anywhere;}
-.sitecard .su{color:#6a7090;font-size:.73rem;font-family:Menlo,monospace;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.sitecard .sn{color:var(--hi);font-weight:600;font-size:.96rem;min-width:0;overflow-wrap:anywhere;}
+.sitecard .su{color:var(--dim);font-size:.73rem;font-family:Menlo,monospace;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .sitecard-site{cursor:pointer;}
-.sitecard .scchev{color:#6a7090;margin-left:6px;display:inline-block;font-size:.85em;line-height:1;vertical-align:middle;transition:transform .14s;}
+.sitecard .scchev{color:var(--dim);margin-left:6px;display:inline-block;font-size:.85em;line-height:1;vertical-align:middle;transition:transform .14s;}
 .sitecard.expanded .scchev{transform:rotate(90deg);}
 .sitecard .scdests{position:absolute;top:100%;left:-1px;right:-1px;z-index:20;display:none;flex-wrap:wrap;gap:8px;box-sizing:border-box;
-  padding:11px 15px 13px;background:#141828;border:1px solid #569cd6;border-top:1px solid #2a2e40;border-radius:0 0 11px 11px;box-shadow:0 16px 30px rgba(0,0,0,.4);}
+  padding:11px 15px 13px;background:var(--bg2);border:1px solid var(--accent);border-top:1px solid var(--border);border-radius:0 0 11px 11px;box-shadow:0 16px 30px rgba(0,0,0,.4);}
 .sitecard.expanded .scdests{display:flex;}
-.pubdest{display:inline-flex;align-items:center;gap:5px;background:#10131f;border:1px solid #2a2e40;border-radius:7px;padding:5px 10px;color:#9aa3c0;font-size:.78rem;text-decoration:none;}
-.pubdest:hover{border-color:#569cd6;color:#569cd6;transform:none;}
+.pubdest{display:inline-flex;align-items:center;gap:5px;background:var(--bg);border:1px solid var(--border);border-radius:7px;padding:5px 10px;color:var(--text2);font-size:.78rem;text-decoration:none;}
+.pubdest:hover{border-color:var(--accent);color:var(--accent);transform:none;}
 /* Publishing dashboard — full-screen global ledger surface (documents, targets, secrets, sites) */
 .heroactions{margin-left:auto;display:flex;align-items:center;gap:10px;}   /* settings-like actions, top-right */
-.herobtn{align-self:center;background:#141828;color:#d4d8e8;border:1px solid #2a2e40;border-radius:8px;padding:8px 14px;cursor:pointer;font-size:.85rem;white-space:nowrap;}
-.herobtn:hover{border-color:#569cd6;color:#569cd6;}
+.herobtn{align-self:center;background:var(--bg2);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:8px;cursor:pointer;font-size:.85rem;white-space:nowrap;}
+.herobtn .ic{width:17px;height:17px;}
+.herobtn:hover{border-color:var(--accent);color:var(--accent);}
 /* Persistent docs link, pinned lower-right — quiet until hovered. */
 .docslink{position:fixed;right:18px;bottom:16px;z-index:40;display:inline-flex;align-items:center;gap:6px;
-  background:#141828;border:1px solid #2a2e40;border-radius:8px;padding:6px 11px;color:#7a82a4;
+  background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:6px 11px;color:var(--dim);
   text-decoration:none;font-size:.82rem;transition:color .15s,border-color .15s;}
-.docslink:hover{color:#569cd6;border-color:#569cd6;}
+.docslink:hover{color:var(--accent);border-color:var(--accent);}
 .docslink svg{display:block;}
 .pubdash{max-width:none;width:min(1040px,94vw);max-height:88vh;display:flex;flex-direction:column;}
 .pdhead{display:flex;align-items:center;gap:10px;margin-bottom:2px;}
-.pdhead strong{font-size:1.05rem;color:#fff;} .pdhead .pdsub{color:#6a7090;font-size:.78rem;}
-.pdhead .pdx{margin-left:auto;background:none;border:none;color:#6a7090;font-size:1rem;cursor:pointer;padding:2px 8px;} .pdhead .pdx:hover{color:#569cd6;}
+.pdhead strong{font-size:1.05rem;color:var(--strong);} .pdhead .pdsub{color:var(--dim);font-size:.78rem;}
+.pdhead .pdx{margin-left:auto;background:none;border:none;color:var(--dim);font-size:1rem;cursor:pointer;padding:2px 8px;} .pdhead .pdx:hover{color:var(--accent);}
 .pdbody{display:flex;gap:26px;overflow:auto;flex:1;padding:8px 0;} .pdcol{flex:1;min-width:0;}
-.pdsec{color:#8a90b0;font-size:.72rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;margin:16px 0 6px;} .pdsec:first-child{margin-top:0;}
-.pdrow{display:flex;align-items:center;gap:8px;margin:5px 0;font-size:.84rem;color:#d4d8e8;flex-wrap:wrap;}
-.pdrow .pl{font-weight:600;color:#e6ebf7;} .pddim{color:#6a7090;font-size:.77rem;}
-.pdchip{font-size:.68rem;padding:1px 7px;border-radius:10px;border:1px solid #2a2e40;color:#9aa3c0;} .pdchip.ok{color:#56d364;border-color:#1e5a2e;} .pdchip.warn{color:#e0a33a;border-color:#5a441e;}
-.pdsync-log{margin-top:10px;background:#0b0e18;border:1px solid #2a2e40;border-radius:6px;padding:8px 10px;font-family:ui-monospace,monospace;font-size:.74rem;color:#b8c0d8;white-space:pre-wrap;max-height:220px;overflow:auto;}
-.pdlink{color:#569cd6;font-size:.78rem;text-decoration:none;} .pdlink:hover{text-decoration:underline;}
-.pdbtn{background:#1a1e2e;color:#d4d8e8;border:1px solid #2a2e40;border-radius:6px;padding:3px 10px;cursor:pointer;font-size:.76rem;} .pdbtn:hover{border-color:#569cd6;color:#569cd6;}
-.pdbtn.primary{background:#569cd6;color:#0d1120;border-color:#569cd6;font-weight:600;} .pdmini{margin-left:auto;}
+.pdsec{color:var(--text2);font-size:.72rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;margin:16px 0 6px;} .pdsec:first-child{margin-top:0;}
+.pdrow{display:flex;align-items:center;gap:8px;margin:5px 0;font-size:.84rem;color:var(--text);flex-wrap:wrap;}
+.pdrow .pl{font-weight:600;color:var(--hi);} .pddim{color:var(--dim);font-size:.77rem;}
+.pdchip{font-size:.68rem;padding:1px 7px;border-radius:10px;border:1px solid var(--border);color:var(--text2);} .pdchip.ok{color:var(--green);border-color:var(--green-line);} .pdchip.warn{color:var(--warn);border-color:var(--warn-line);}
+.pdsync-log{margin-top:10px;background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:8px 10px;font-family:ui-monospace,monospace;font-size:.74rem;color:var(--text);white-space:pre-wrap;max-height:220px;overflow:auto;}
+.pdlink{color:var(--accent);font-size:.78rem;text-decoration:none;} .pdlink:hover{text-decoration:underline;}
+.pdbtn{background:var(--bg3);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:3px 10px;cursor:pointer;font-size:.76rem;} .pdbtn:hover{border-color:var(--accent);color:var(--accent);}
+.pdbtn.primary{background:var(--accent);color:var(--bg);border-color:var(--accent);font-weight:600;} .pdmini{margin-left:auto;}
 /* Destructive actions: labeled + red — never a bare grey ✕ (reads as "close"). */
-.pdbtn.danger{color:#e57575;border-color:#4a2a35;}
-.pdbtn.danger:hover{background:rgba(229,117,117,.12);border-color:#e57575;color:#e57575;}
+.pdbtn.danger{color:var(--red);border-color:var(--red-line);}
+.pdbtn.danger:hover{background:color-mix(in srgb, var(--red) 12%, transparent);border-color:var(--red);color:var(--red);}
 /* Pressed feedback: async buttons disable + spin until the work settles. */
 .pdbtn:disabled{opacity:.5;cursor:default;pointer-events:none;}
 /* Dulled, NOT disabled: the action is probably unnecessary, but we can't prove it (a dev checkout, or
    anything that changes the output without touching the source), so it stays available. */
 .pdbtn.pddull{opacity:.55;} .pdbtn.pddull:hover{opacity:1;}
 /* Detail view: breadcrumb back-nav + a readable content width inside the wide modal. */
-.pdcrumb{cursor:pointer;color:#9aa3c0;} .pdcrumb:hover{color:#569cd6;text-decoration:underline;}
+.pdcrumb{cursor:pointer;color:var(--text2);} .pdcrumb:hover{color:var(--accent);text-decoration:underline;}
 .pdnarrow{max-width:680px;}
 .pubdash.pdslim{width:min(720px,94vw);}
 /* Sync modal — a deploy is an occasion: its own container, per-target rows, a result banner. */
 .pdsyncmodal{width:min(600px,94vw);max-height:86vh;display:flex;flex-direction:column;}
 .pdsyncbanner{border-radius:9px;padding:11px 14px;margin:4px 0 12px;font-size:.86rem;display:none;}
 .pdsyncbanner.on{display:block;}
-.pdsyncbanner.run{background:rgba(86,156,214,.1);border:1px solid #2f4a63;color:#a9c7e4;}
-.pdsyncbanner.ok{background:rgba(90,190,120,.12);border:1px solid #2f5a3c;color:#8fd6a3;}
-.pdsyncbanner.err{background:rgba(229,117,117,.1);border:1px solid #4a2a35;color:#e79aa0;}
+.pdsyncbanner.run{background:color-mix(in srgb, var(--accent) 10%, transparent);border:1px solid var(--accent-line);color:var(--info);}
+.pdsyncbanner.ok{background:color-mix(in srgb, var(--green) 12%, transparent);border:1px solid var(--green-line);color:var(--green);}
+.pdsyncbanner.err{background:color-mix(in srgb, var(--red) 10%, transparent);border:1px solid var(--red-line);color:var(--red-soft);}
 .pdsyncrows{overflow:auto;display:flex;flex-direction:column;gap:8px;}
-.pdsyncrow{border:1px solid #232739;border-radius:9px;padding:10px 12px;background:#10131f;}
+.pdsyncrow{border:1px solid var(--border2);border-radius:9px;padding:10px 12px;background:var(--bg);}
 .pdsyncrow .r1{display:flex;align-items:center;gap:9px;}
-.pdsyncsec{font-size:.74rem;letter-spacing:.02em;color:#8a90a8;text-transform:uppercase;margin:2px 0 4px;font-weight:600;}
+.pdsyncsec{font-size:.74rem;letter-spacing:.02em;color:var(--text2);text-transform:uppercase;margin:2px 0 4px;font-weight:600;}
 .pdsyncrow .st{width:16px;text-align:center;}
-.pdsyncrow .st.ok{color:#6ecb8b;} .pdsyncrow .st.err{color:#e57575;}
-.pdsyncrow.err{border-color:#4a2a35;}
-.pdsyncdetail{margin:8px 0 0 25px;font-family:ui-monospace,Menlo,monospace;font-size:.74rem;color:#9aa3c0;white-space:pre-wrap;border-left:2px solid #2a2e40;padding-left:10px;}
-.pdspin{display:inline-block;width:10px;height:10px;margin-right:6px;border:2px solid rgba(212,216,232,.35);border-top-color:currentColor;border-radius:50%;animation:pdspin .7s linear infinite;vertical-align:-1px;}
+.pdsyncrow .st.ok{color:var(--green);} .pdsyncrow .st.err{color:var(--red);}
+.pdsyncrow.err{border-color:var(--red-line);}
+.pdsyncdetail{margin:8px 0 0 25px;font-family:ui-monospace,Menlo,monospace;font-size:.74rem;color:var(--text2);white-space:pre-wrap;border-left:2px solid var(--border);padding-left:10px;}
+.pdspin{display:inline-block;width:10px;height:10px;margin-right:6px;border:2px solid color-mix(in srgb, var(--text) 35%, transparent);border-top-color:currentColor;border-radius:50%;animation:pdspin .7s linear infinite;vertical-align:-1px;}
 @keyframes pdspin{to{transform:rotate(360deg)}}
 .pdform{display:flex;flex-direction:column;gap:6px;margin:8px 0;}
-.pdinp{background:#10131f;color:#d4d8e8;border:1px solid #2a2e40;border-radius:6px;padding:5px 9px;font-size:.82rem;} .pdinp:focus{outline:none;border-color:#569cd6;}
-.pdtag{display:inline-flex;align-items:center;gap:6px;font-size:.82rem;color:#d4d8e8;}
-.pdtarget{border:1px solid #2a2e40;border-radius:9px;padding:9px 12px;margin:8px 0;background:#10131f;}
-.pdtdocs{margin-left:4px;margin-top:5px;border-left:2px solid #21253a;padding-left:11px;}
+.pdinp{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:5px 9px;font-size:.82rem;} .pdinp:focus{outline:none;border-color:var(--accent);}
+.pdtag{display:inline-flex;align-items:center;gap:6px;font-size:.82rem;color:var(--text);}
+.pdtarget{border:1px solid var(--border);border-radius:9px;padding:9px 12px;margin:8px 0;background:var(--bg);}
+.pdtdocs{margin-left:4px;margin-top:5px;border-left:2px solid var(--border2);padding-left:11px;}
 .pdrow.pdsub2{font-size:.8rem;margin:3px 0;}
 .pdtiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;}
-.pdtile{border:1px solid #2a2e40;border-radius:9px;padding:11px 13px;background:#10131f;cursor:pointer;transition:border-color .12s,transform .12s;}
-.pdtile:hover{border-color:#569cd6;transform:translateY(-1px);}
+.pdtile{border:1px solid var(--border);border-radius:9px;padding:11px 13px;background:var(--bg);cursor:pointer;transition:border-color .12s,transform .12s;}
+.pdtile:hover{border-color:var(--accent);transform:translateY(-1px);}
 /* Per-site Documents: a collapsible row (header + provenance/actions detail). */
-.pddocitem{border:1px solid #21253a;border-radius:7px;margin:5px 0;background:#10131f;}
+.pddocitem{border:1px solid var(--border2);border-radius:7px;margin:5px 0;background:var(--bg);}
 .pddocitem>.pdrow{padding:8px 10px;margin:0;}
-.pddocitem>.pdrow:hover{background:rgba(86,156,214,.05);border-radius:7px;}
-.pddocchev{display:inline-block;transition:transform .12s;color:#6a7090;margin-right:4px;}
-.pddocdetail{padding:2px 12px 10px 26px;border-top:1px solid #21253a;margin-top:2px;}
-.pdarr-sec{border:1px solid #2a2e40;border-radius:8px;padding:8px 10px;margin:8px 0;background:#10131f;}
-.pdarr-sec.secdragging{opacity:.5;border-color:#58a6ff;}
+.pddocitem>.pdrow:hover{background:color-mix(in srgb, var(--accent) 5%, transparent);border-radius:7px;}
+.pddocchev{display:inline-block;transition:transform .12s;color:var(--dim);margin-right:4px;}
+.pddocdetail{padding:2px 12px 10px 26px;border-top:1px solid var(--border2);margin-top:2px;}
+.pdarr-sec{border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin:8px 0;background:var(--bg);}
+.pdarr-sec.secdragging{opacity:.5;border-color:var(--accent);}
 .pdarr-hd{margin-bottom:5px;display:flex;align-items:center;gap:6px;}
-.pdarr-secgrip{color:#6a7090;cursor:grab;user-select:none;}
+.pdarr-secgrip{color:var(--dim);cursor:grab;user-select:none;}
 .pdarr-secgrip:active{cursor:grabbing;}
-.pdarr-name{background:#141828;border:1px solid #2a2e40;color:#e6ebf7;border-radius:5px;padding:3px 9px;font-size:.85rem;font-weight:600;}
+.pdarr-name{background:var(--bg2);border:1px solid var(--border);color:var(--hi);border-radius:5px;padding:3px 9px;font-size:.85rem;font-weight:600;}
 .pdarr-list{min-height:26px;display:flex;flex-direction:column;gap:5px;padding:2px;border-radius:6px;}
-.pdarr-list.over{outline:1px dashed #569cd6;outline-offset:2px;}
-.pdarr-row{display:flex;align-items:center;gap:9px;padding:7px 10px;background:#141828;border:1px solid #2a2e40;border-radius:6px;cursor:grab;font-size:.85rem;color:#d4d8e8;}
-.pdarr-row:hover{border-color:#569cd6;} .pdarr-row.dragging{opacity:.45;}
-.pdarr-grip{color:#6a7090;} .pdarr-empty{padding:6px 10px;font-size:.78rem;color:#6a7090;}</style></head>
+.pdarr-list.over{outline:1px dashed var(--accent);outline-offset:2px;}
+.pdarr-row{display:flex;align-items:center;gap:9px;padding:7px 10px;background:var(--bg2);border:1px solid var(--border);border-radius:6px;cursor:grab;font-size:.85rem;color:var(--text);}
+.pdarr-row:hover{border-color:var(--accent);} .pdarr-row.dragging{opacity:.45;}
+.pdarr-grip{color:var(--dim);} .pdarr-empty{padding:6px 10px;font-size:.78rem;color:var(--dim);}
+/* Icon + label alignment for the (former emoji) icons on hub buttons, chips and rows. */
+.herobtn,#imimport{display:inline-flex;align-items:center;gap:6px;}
+.wloc{display:inline-flex;align-items:center;gap:4px;} .wloc .ic{width:12px;height:12px;}
+.sitecard .si{display:flex;align-items:center;} .sitecard .si .ic{width:20px;height:20px;}
+.pubdest .ic{width:13px;height:13px;}
+.pdbtn .ic{width:13px;height:13px;margin-right:5px;}
+.pdsyncsec .ic{width:13px;height:13px;}
+.pddim .ic{width:12px;height:12px;}
+.pdsyncrow .st .ic{width:13px;height:13px;color:var(--warn);}</style></head>
 <body>
 <div class="hero">
   <svg class="logo" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
@@ -514,13 +558,14 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
     <circle cx="33" cy="20" r="4" fill="#c586c0"/>
     <circle cx="22" cy="34" r="4" fill="#56d364"/>
   </svg>
-  <div><h1>Kaimon Slate <a class="ver" id="slatever" target="_blank" rel="noopener"></a></h1><div class="tag">reactive Julia notebooks · live · agent-assisted</div></div>
+  <div><h1>Kaimon Slate <button class="ver" id="slatever" type="button" title="About this hub"></button></h1></div>
   <div class="heroactions">
     <!-- FIRST: this row is right-anchored (margin-left:auto), so it grows leftward — an item here
          takes new space instead of pushing the buttons beside it. -->
     <span id="sessions-btn-mount"></span>
-    <button id="remotesbtn" class="herobtn" title="Set up &amp; test remote hosts for running notebooks">🖧 Remotes</button>
-    <button id="pubdashbtn" class="herobtn" title="Manage publishing — targets, secrets, history">☁ Publishing</button>
+    <button id="remotesbtn" class="herobtn" title="Remotes" aria-label="Remotes"><svg class="ic"><use href="#i-server"/></svg></button>
+    <button id="pubdashbtn" class="herobtn" title="Publishing" aria-label="Publishing"><svg class="ic"><use href="#i-cloud-upload"/></svg></button>
+    <button id="settingsbtn" class="herobtn" onclick="openSettings('global')" title="Settings" aria-label="Settings"><svg class="ic"><use href="#i-settings"/></svg></button>
   </div>
 </div>
 <div id="published" class="sitesband"></div>
@@ -529,19 +574,13 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
 <div class="open">
   <div class="pathwrap">
     <input id="pathin" autocomplete="off" spellcheck="false"
-           placeholder="~/path/to/notebook.jl — Tab to complete, Enter to open"/>
+           placeholder="~/path/to/notebook.jl — Tab to complete, ⌘O to upload to remote Slate"/>
     <ul id="comp" class="comp"></ul>
   </div>
   <div class="openctl">
-    <span class="ctllabel">Run on</span>
-    <span id="openrunon-mount" style="display:contents"></span>
-    <label class="ctllabel" title="Checked: boot the worker and run on open (live). Unchecked: open INACTIVE — a static preview of the stored results, no worker or precompile until you click the pill to launch.">
-      <input type="checkbox" id="openlaunch" checked onchange="_saveLaunchPref()"/> Launch worker on open
-    </label>
-    <button id="openbtn">Open</button>
+    <button id="openbtn" title="Open the path, or pick a file from this computer">Open</button>
     <button id="newnbbtn" title="Create an empty notebook at a path you choose">＋ New notebook</button>
-    <button id="uploadbtn" title="Upload from this computer — a .jl notebook or bundle, or a runnable .html export">⬆ Upload</button>
-    <input type="file" id="uploadin" accept=".jl,.html,.htm" style="display:none"/>
+    <input type="file" id="pickin" accept=".jl,.html,.htm" style="display:none"/>
   </div>
 </div>
 <div class="cols">
@@ -569,10 +608,11 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
 </div></div>
 <!-- Remotes modal — rendered by the remotes.js Preact island (host setup + SSE preflight + known-hosts
      list + xfer settings + the region focus view). -->
+<!-- slate:settings -->
 <div class="modal-bg" id="remotesbg"></div>
 <div class="modal-bg" id="newnbbg"><div class="modal newnbmodal">
   <button class="modalx" id="nnx" title="Close">✕</button>
-  <div class="msg" style="margin-bottom:12px"><strong>New notebook</strong> <span style="color:#7a82a4;font-weight:400">— choose where it lives</span></div>
+  <div class="msg" style="margin-bottom:12px"><strong>New notebook</strong> <span style="color:var(--dim);font-weight:400">— choose where it lives</span></div>
   <div class="imrow"><label>Path</label>
     <div class="pathwrap">
       <input id="nnpath" autocomplete="off" spellcheck="false"
@@ -583,14 +623,28 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
   <div class="nnhint" id="nnhint"></div>
   <div class="row"><button id="nncancel">Cancel</button><button id="nncreate" class="primary">Create &amp; open</button></div>
 </div></div>
+<div class="modal-bg" id="fbbg"><div class="modal fbmodal">
+  <div class="fbhead"><button type="button" id="fbup" title="Up a folder" aria-label="Up a folder"><svg class="ic"><use href="#i-arrow-up"/></svg></button>
+    <input id="fbpath" spellcheck="false" autocomplete="off"/></div>
+  <input id="fbfilter" placeholder="Filter" spellcheck="false" autocomplete="off"/>
+  <ul class="fblist" id="fblist"></ul>
+  <div class="row"><button type="button" id="fblocal" style="margin-right:auto" title="Upload a file from the computer this browser runs on (⌘O)">From this computer…</button>
+    <button type="button" id="fbcancel">Cancel</button></div>
+</div></div>
+<div class="modal-bg" id="hubinfobg"><div class="modal hubinfo">
+  <div class="msg"><strong id="hititle">Kaimon Slate</strong></div>
+  <div class="hibody" id="hibody"></div>
+  <div class="row"><a id="hinotes" target="_blank" rel="noopener" style="margin-right:auto;align-self:center;font-size:.8rem;color:var(--info)">Release notes</a>
+    <button type="button" id="hicopy">Copy</button><button type="button" class="primary" id="hiclose">Close</button></div>
+</div></div>
 <div class="modal-bg" id="importbg"><div class="modal importmodal">
-  <div class="msg"><strong>Self-contained notebook</strong> <span style="color:#7a82a4;font-weight:400">— run it now (temporary), or import into a project you own</span></div>
+  <div class="msg"><strong>Self-contained notebook</strong> <span style="color:var(--dim);font-weight:400">— run it now (temporary), or import into a project you own</span></div>
   <div class="imrow"><label>Source</label><span id="imsrc" class="impath"></span></div>
   <div class="imrow"><label>Import to (new project directory)</label><input id="imtarget" spellcheck="false" autocomplete="off"/></div>
   <div class="imrow"><label>Run on</label><span id="imrunon-mount" style="display:contents"></span></div>
   <pre id="imlog" class="imlog" style="display:none"></pre>
   <div class="imstatus" id="imstatus"></div>
-  <div class="row"><button id="imcancel">Cancel</button><button id="imimport">📦 Import</button><button id="imrun" class="primary">▶ Run (temporary)</button></div>
+  <div class="row"><button id="imcancel">Cancel</button><button id="imimport"><svg class="ic"><use href="#i-package"/></svg>Import</button><button id="imrun" class="primary">▶ Run (temporary)</button></div>
 </div></div>
 <script>
 (function(){
@@ -621,18 +675,15 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
     clearTimeout(t._h);t._h=setTimeout(function(){t.classList.remove('show');},2800);}
   window.toast=toast;
   // ── Run-location selects (home) ─────────
-  // The run-on host store + the two run-on pickers are Preact now (hoststore.js / remotes.js): the
-  // <select>s are rendered into #openrunon-mount / #imrunon-mount but keep the ids openrunon / imrunon
-  // (+ openrunonhost / imrunonhost for the custom-host field), so the submit reader below is unchanged.
-  function _runonHostId(selId){ return selId==='imrunon' ? 'imrunonhost' : 'openrunonhost'; }
+  // The import dialog's run-on picker is Preact (hoststore.js / remotes.js), rendered into
+  // #imrunon-mount with the ids imrunon / imrunonhost (the custom-host field) that this reads.
+  function _runonHostId(selId){ return selId + 'host'; }
   function _runonOf(id){ var s=document.getElementById(id); if(!s) return '';
     if(s.value==='__custom__'){ var hi=document.getElementById(_runonHostId(id)); return hi?hi.value.trim():''; }
     return s.value||''; }
-  // The sticky "Launch worker on open" preference. Checked = open live (boot the worker + run);
-  // unchecked = open INACTIVE (a static preview, launch on demand from the pill). Applies to every
-  // open path — the Open button, Recents, and the standalone-import "Run" — since all route here.
-  function _saveLaunchPref(){try{localStorage.setItem('slateLaunchOnOpen',document.getElementById('openlaunch').checked?'1':'0');}catch(e){}}
-  (function(){try{var v=localStorage.getItem('slateLaunchOnOpen'),el=document.getElementById('openlaunch');if(el&&v!==null)el.checked=(v==='1');}catch(e){}})();
+  // Settings → Launch worker on open. On: open live (boot the worker + run); off: open INACTIVE (a
+  // static preview, launched on demand from the pill). Applies to every open path, since all route here.
+  function _launchOnOpen(){try{return localStorage.getItem('slateLaunchOnOpen')!=='0';}catch(e){return true;}}
   // A notebook written in an older file format is refused (409) with what updating it changes: it
   // opens only once the update is agreed to, which keeps a copy of the original beside it.
   function askFormatUpdate(u){
@@ -641,8 +692,8 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
       '\n\nA copy of the original is saved beside it as '+u.backup+'.';
     return modal(msg,[{label:'Don\u2019t open',value:false},{label:'Update and open',value:true,cls:'primary'}]);}
   function openPath(p, runon, update){p=(p||'').trim();if(!p)return;
-    if(runon===undefined) runon=_runonOf('openrunon');
-    var launchEl=document.getElementById('openlaunch'), launch=launchEl?launchEl.checked:true;
+    if(runon===undefined) runon='';   // '' = the default run location (Settings → Run notebooks on)
+    var launch=_launchOnOpen();
     try{localStorage.setItem('slateLastDir', window.PLATFORM.dirOf(p));}catch(e){}   // remember the directory
     showLoading((launch?('Opening “'+p+'” — starting the worker'+(runon&&runon!=='local'?' on '+runon:'')):('Opening “'+p+'” inactive — static preview'))+'…');
     fetch('/api/open',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:p,runon:runon,autorun:true,inactive:!launch,update:!!update})})
@@ -783,24 +834,83 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
             active:function(){var i=sel>=0?sel:(items.length?0:-1);return i>=0?items[i]:null;},
             clear:function(){items=[];sel=-1;moreTrunc=false;render();}};
   }
-  // Enter / Open: act on the active suggestion (highlighted, else the first),
-  // else on the typed text. Directories are descended (never opened); a new
-  // path is confirmed and offered a .jl extension before creating.
-  async function submit(){
+  // Open: the typed path when it is a file Slate can open, else the file browser, starting in the
+  // typed folder. A Slate notebook, a standalone bundle, a runnable HTML export and a plain Julia
+  // script are each recognised by the server (`_dispatchOpen`), wherever the file came from. Enter in
+  // the field does the same, except that it steps INTO a directory, which is how the completion list
+  // is walked; the Open button on a directory browses it instead.
+  function pickFile(){document.getElementById('pickin').click();}
+  async function submit(viaButton){
     var pick=openComp.active();
     if(pick){inp.value=pick;
       if(isdir(pick)){openComp.refresh();return;}   // commit dir + show subpaths, don't open
       openMaybeStandalone(pick);return;}            // file suggestion → open (or offer import)
-    var p=inp.value.trim(); if(!p)return;
-    var info=await fetch('/api/path-info?q='+encodeURIComponent(p)).then(function(r){return r.json();});
-    if(info.isdir){if(!isdir(p))inp.value=p+window.PLATFORM.sep;openComp.refresh();return;} // never open a directory
-    if(info.isfile){_dispatchOpen(p, info);return;}                                 // route by kind (bundle/notebook/plain/html)
-    if(!await confirmDark('Create new notebook “'+p+'”?','Create'))return;          // confirm new file
-    if(p.slice(-3).toLowerCase()!=='.jl'){ if(await confirmDark('“'+p+'” has no .jl extension. Add it?','Add .jl'))p=p+'.jl'; }
-    openPath(p);
+    var p=inp.value.trim();
+    if(!p){openBrowser('');return;}
+    var info=await fetch('/api/path-info?q='+encodeURIComponent(p)).then(function(r){return r.json();}).catch(function(){return null;});
+    if(info&&info.isdir&&!viaButton){if(!isdir(p))inp.value=p+window.PLATFORM.sep;openComp.refresh();return;}
+    var kind=info&&info.isfile&&info.kind;
+    if(kind==='notebook'||kind==='bundle'||kind==='plain'||kind==='html-bundle'||kind==='html-static'){_dispatchOpen(p,info);return;}
+    if(info&&info.isfile) toast('“'+baseName(p)+'” isn’t a Slate notebook');
+    else if(info&&!info.isdir) toast('No file at “'+p+'”');
+    openBrowser(info&&info.isdir?(isdir(p)?p:p+window.PLATFORM.sep):window.PLATFORM.dirOf(p));
   }
-  var openComp=makeCompleter(inp, comp, submit);
-  document.getElementById('openbtn').onclick=function(){submit();};
+  // ── File browser ─────────
+  // Over the HUB's disk, which is where a notebook opens from: the browser's own picker can neither
+  // start in a given folder nor say where the chosen file is, only hand over its bytes. That picker
+  // stays as "From this computer…", for a file that isn't on the hub's machine. Listing is the open
+  // box's completion (`/api/path-complete`): folders first, then .jl, dotfiles hidden.
+  var fbBg=document.getElementById('fbbg'), fbList=document.getElementById('fblist'),
+      fbPath=document.getElementById('fbpath'), fbFilter=document.getElementById('fbfilter'), fbDir='', fbItems=[];
+  var _FB_OPENABLE=/\.(jl|html?)$/i;
+  function fbShow(){
+    var q=fbFilter.value.trim().toLowerCase();
+    var rows=fbItems.filter(function(x){return !q||baseName(x).toLowerCase().indexOf(q)>=0;});
+    fbList.innerHTML=rows.length?rows.map(function(x){var d=isdir(x),ok=d||_FB_OPENABLE.test(x);
+      return '<li class="'+(d?'dir':ok?'file':'other')+'" data-p="'+esc(x)+'">'+
+        _ic(d?'folder':(ok?'file-code':'file'))+'<span>'+esc(baseName(x))+'</span></li>';}).join('')
+      :'<li class="other"><span>'+(q?'Nothing matches':'Empty folder')+'</span></li>';}
+  function fbGo(dir){
+    fbDir=dir; fbPath.value=dir; fbFilter.value='';
+    fetch('/api/path-complete?q='+encodeURIComponent(dir)).then(function(r){return r.json();})
+      .then(function(d){fbItems=(d&&d.completions)||[];fbShow();})
+      .catch(function(){fbItems=[];fbShow();});}
+  function fbUp(){var d=fbDir.replace(/[\/\\]+$/,''); var up=window.PLATFORM.dirOf(d); if(up&&up!==fbDir) fbGo(up);}
+  function fbClose(){fbBg.classList.remove('show');}
+  async function openBrowser(start){
+    var dir=start;
+    if(!dir){try{dir=localStorage.getItem('slateLastDir')||'';}catch(e){}}
+    if(!dir) dir='~'+window.PLATFORM.sep;
+    // A typed folder that doesn't exist starts at its nearest existing parent.
+    for(var i=0;i<8;i++){
+      var info=await fetch('/api/path-info?q='+encodeURIComponent(dir)).then(function(r){return r.json();}).catch(function(){return null;});
+      if(!info||info.isdir) break;
+      var up=window.PLATFORM.dirOf(dir.replace(/[\/\\]+$/,'')); if(!up||up===dir) break; dir=up;
+    }
+    fbBg.classList.add('show'); fbGo(dir); setTimeout(function(){fbFilter.focus();},0);
+  }
+  fbList.addEventListener('click',function(e){var li=e.target.closest('li[data-p]'); if(!li)return;
+    var p=li.dataset.p;
+    if(isdir(p)){fbGo(p);return;}
+    if(li.classList.contains('other'))return;
+    fbClose(); inp.value=p; openMaybeStandalone(p);});
+  fbPath.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();
+    var v=fbPath.value.trim(); fbGo(v&&!isdir(v)?v+window.PLATFORM.sep:v);}});
+  fbFilter.addEventListener('input',fbShow);
+  fbFilter.addEventListener('keydown',function(e){if(e.key!=='Enter')return; e.preventDefault();
+    var first=fbList.querySelector('li.dir,li.file'); if(first) first.click();});
+  document.getElementById('fbup').onclick=fbUp;
+  document.getElementById('fblocal').onclick=function(){fbClose();pickFile();};
+  document.getElementById('fbcancel').onclick=fbClose;
+  // ⌘O (Ctrl+O off a Mac): upload a file from this computer, the way onto a hub on another machine.
+  // Taken over from the browser's own Open File, which on this page would only show the file's text.
+  document.addEventListener('keydown',function(e){
+    if(!(e.metaKey||e.ctrlKey)||e.altKey||e.shiftKey||(e.key||'').toLowerCase()!=='o')return;
+    e.preventDefault(); fbClose(); pickFile();});
+  fbBg.addEventListener('mousedown',function(e){if(e.target===fbBg)fbClose();});
+  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&fbBg.classList.contains('show'))fbClose();});
+  var openComp=makeCompleter(inp, comp, function(){return submit(false);});
+  document.getElementById('openbtn').onclick=function(){submit(true);};
   // ── New notebook ─────────
   // Typing a fresh path into the opener has always created a notebook, but nothing said so. This
   // is the same act made discoverable: a dialog that starts you in the last directory you opened
@@ -866,11 +976,9 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
   document.getElementById('nnx').onclick=closeNewNb;
   newNbBg.addEventListener('mousedown',function(e){if(e.target===newNbBg)closeNewNb();});
   document.addEventListener('keydown',function(e){if(e.key==='Escape'&&newNbBg.classList.contains('show')&&!modalBg.classList.contains('show'))closeNewNb();});
-  // Upload a local file from the browser (this machine) — a .jl notebook/bundle or a runnable .html
-  // export → the server saves it and we classify + open it via the normal flow (a self-contained
-  // bundle routes through the import helper; a runnable HTML has its bundle extracted first).
-  document.getElementById('uploadbtn').onclick=function(){document.getElementById('uploadin').click();};
-  document.getElementById('uploadin').onchange=function(e){
+  // A file picked from this computer — a .jl notebook or bundle, or a runnable .html export: the
+  // server saves a copy and it opens through the same classification as a typed path.
+  document.getElementById('pickin').onchange=function(e){
     var f=e.target.files&&e.target.files[0]; e.target.value=''; if(!f)return;   // reset so the same file re-fires
     var rd=new FileReader();
     rd.onload=function(){
@@ -959,7 +1067,7 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
       box.innerHTML = nbs.length ? '<h2 class="sect">Running</h2>'+nbs.map(function(n){
         return '<div class="nb'+(n.errors?' has-err':'')+'"><a class="nbmain" href="/n/'+encodeURIComponent(n.id)+'">'+
           '<span class="nbhead"><span class="t">'+esc(n.title)+'</span>'+
-          (n.runLocation?'<span class="wloc" title="worker runs on '+esc(n.runLocation)+'">🖧 '+esc(n.runLocation)+'</span>':'<span class="wloc local" title="worker runs on this machine">💻 local</span>')+
+          (n.runLocation?'<span class="wloc" title="worker runs on '+esc(n.runLocation)+'">'+_ic('server')+esc(n.runLocation)+'</span>':'<span class="wloc local" title="worker runs on this machine">'+_ic('monitor')+'local</span>')+
           (n.port?'<span class="wport" title="gate worker port">● :'+n.port+'</span>':'')+'</span>'+
           '<span class="p">'+esc(n.path)+'</span>'+
           '<span class="meta">'+nbBadges(n)+'</span>'+nbFoot(n)+'</a>'+
@@ -974,7 +1082,7 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
   }
   // SITES — one card per site (the ledger is authoritative). Shows doc/destination counts; click a card
   // to reveal a local Preview link (/sites/<name>/, when built) plus its live web destinations (GitHub
-  // Pages, Cloudflare, Netlify, …), each opening its URL. Configure/publish from the ☁ Publishing manager.
+  // Pages, Cloudflare, Netlify, …), each opening its URL. Configure/publish from the Publishing manager.
   function _pubSiteUrl(t){
     if(t.kind==='github-pages'&&t.config.repo){var p=t.config.repo.split('/');return p.length===2?('https://'+p[0]+'.github.io/'+p[1]+'/'):'';}
     if(t.kind==='cloudflare-pages')return t.config.url||(t.config.project?('https://'+t.config.project+'.pages.dev/'):'');
@@ -988,7 +1096,7 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
   function _pubIcon(k){
     if(k==='cloudflare-pages')return '<svg viewBox="0 0 24 24" width="14" height="14" style="vertical-align:-3px"><path fill="#f38020" d="M10.715 14.32H5.442l-.64-1.203L13.673 0l1.397.579-1.752 9.112h5.24l.648 1.192L10.719 24l-1.412-.54ZM4.091 5.448a.5787.5787 0 1 1 0-1.1574.5787.5787 0 0 1 0 1.1574zm1.543 0a.5787.5787 0 1 1 0-1.1574.5787.5787 0 0 1 0 1.1574zm1.544 0a.5787.5787 0 1 1 0-1.1574.5787.5787 0 0 1 0 1.1574zm8.657-2.7h5.424l.772.771v16.975l-.772.772h-7.392l.374-.579h6.779l.432-.432V3.758l-.432-.432h-4.676l-.552 2.85h-.59l.529-2.877.108-.552ZM2.74 21.265l-.772-.772V3.518l.772-.771h7.677l-.386.579H2.98l-.432.432v16.496l.432.432h5.586l-.092.579zm1.157-1.93h3.28l-.116.58h-3.55l-.192-.193v-3.473l.578 1.158zm13.117 0 .579.58H14.7l.385-.58z"/></svg>';
     if(k==='netlify')return '<svg viewBox="0 0 24 24" width="13" height="13" style="vertical-align:-2px"><path fill="#00c7b7" d="M6.49 19.04h-.23L5.13 17.9v-.23l1.73-1.71h1.2l.15.15v1.2L6.5 19.04ZM5.13 6.31V6.1l1.13-1.13h.23L8.2 6.68v1.2l-.15.15h-1.2L5.13 6.31Zm9.96 9.09h-1.65l-.14-.13v-3.83c0-.68-.27-1.2-1.1-1.23-.42 0-.9 0-1.43.02l-.07.08v4.96l-.14.14H8.9l-.13-.14V8.73l.13-.14h3.7a2.6 2.6 0 0 1 2.61 2.6v4.08l-.13.14Zm-8.37-2.44H.14L0 12.82v-1.64l.14-.14h6.58l.14.14v1.64l-.14.14Zm17.14 0h-6.58l-.14-.14v-1.64l.14-.14h6.58l.14.14v1.64l-.14.14ZM11.05 6.55V1.64l.14-.14h1.65l.14.14v4.9l-.14.14h-1.65l-.14-.13Zm0 15.81v-4.9l.14-.14h1.65l.14.13v4.91l-.14.14h-1.65l-.14-.14Z"/></svg>';
-    return k==='github-pages'?'🌐':(k==='rsync-serve'||k==='rsync')?'🖥':(k==='s3'||k==='r2')?'🪣':'🗄';}
+    return _ic(k==='github-pages'?'globe':(k==='rsync-serve'||k==='rsync')?'server':(k==='s3'||k==='r2')?'database':'archive');}
   function _destLabel(k){return k==='github-pages'?'GitHub Pages':k==='cloudflare-pages'?'Cloudflare':k==='netlify'?'Netlify':k==='rsync-serve'?'Self-hosted':k==='rsync'?'rsync':k==='r2'?'R2':k==='s3'?'S3':k;}
   // Render the Sites section from a ledger view (sites+targets) and a set of names with a local build.
   // Synchronous, so it can paint the server-inlined ledger in the first frame. Destination chips + the
@@ -1011,10 +1119,10 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
       // name OR slug (that map is keyed by the build-dir SLUG, so a spaced name like "Stat Mech" missed it).
       var isLocal = s.hasLocal || !!hasLocal[s.name] || !!hasLocal[_slug(s.name)];
       var purl = s.previewUrl || ('/sites/'+encodeURIComponent(_slug(s.name))+'/');
-      var preview=isLocal?('<a class="pubdest" href="'+esc(purl)+'" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="the staged local build (what Sync deploys)">👁 Staged site ↗</a>'):'';
+      var preview=isLocal?('<a class="pubdest" href="'+esc(purl)+'" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="the staged local build (what Sync deploys)">'+_ic('eye')+'Staged site ↗</a>'):'';
       var body=preview+dests, nd=(s.docs||[]).length, ndest=(s.targets||[]).length;
       return '<div class="sitecard sitecard-site'+(openNames[s.name]?' expanded':'')+'" data-site="'+esc(s.name)+'" onclick="this.classList.toggle(\'expanded\')">'+
-        '<span class="si">🌐</span><span class="sn">'+esc(s.name)+'<span class="scchev">›</span></span>'+
+        '<span class="si">'+_ic('globe')+'</span><span class="sn">'+esc(s.name)+'<span class="scchev">›</span></span>'+
         '<span class="su">'+nd+' doc'+(nd===1?'':'s')+' · '+ndest+' destination'+(ndest===1?'':'s')+(isLocal?'':' · not built')+'</span>'+
         '<div class="scdests">'+(body||'<span class="su">not built yet — publish a notebook into it</span>')+'</div></div>';
     }).join('');
@@ -1174,7 +1282,7 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
     var siteTiles=sites.map(function(s){var nd=(s.docs||[]).length;
       var dirty=s.dirty?'<span class="pdchip warn" style="margin-left:8px" title="the local build changed since the last deploy">● unsynced</span>':'';
       return '<div class="pdtile" onclick="pdEditSite(\''+esc(s.name)+'\')">'+
-        '<div class="pdrow"><span class="pl">🌐 '+esc(s.name)+'</span>'+dirty+
+        '<div class="pdrow"><span class="pl">'+_ic('globe')+' '+esc(s.name)+'</span>'+dirty+
           '<span style="margin-left:auto;display:flex;gap:6px" onclick="event.stopPropagation()">'+
           (s.hasLocal?('<button class="pdbtn pdmini'+(_pdStageable(s)?'':' pddull')+'" onclick="pdStageSite(\''+esc(s.name)+'\',this)" title="'+esc(_pdStageHint(s))+'">⤒ Stage</button>'):'')+
           '<button class="pdbtn pdmini primary" onclick="pdSyncSite(\''+esc(s.name)+'\',this)" title="Copy the staged build to all destinations">▶ Sync</button></span></div>'+
@@ -1186,7 +1294,7 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
       var meta=host?(n+' doc'+(n===1?'':'s')+' · '+slist.length+' site'+(slist.length===1?'':'s')):(n+' archived');
       var live=pdLiveLink(t,'liveover');
       return '<div class="pdtile" onclick="pdOpen(\''+esc(t.name)+'\')">'+
-        '<div class="pdrow"><span class="pl">'+esc(t.name)+'</span><span class="pdchip">'+esc(t.kind)+'</span><span style="margin-left:auto;color:#6a7090">›</span></div>'+
+        '<div class="pdrow"><span class="pl">'+esc(t.name)+'</span><span class="pdchip">'+esc(t.kind)+'</span><span style="margin-left:auto;color:var(--dim)">›</span></div>'+
         '<div class="pddim pdcfg" style="max-width:100%">'+esc(pdTargetSummary(t))+'</div>'+
         '<div class="pdrow" style="margin-top:4px"><span class="pddim">'+meta+'</span>'+(live?'<span style="margin-left:auto" onclick="event.stopPropagation()">'+live+'</span>':'')+'</div></div>';
     }).join('');
@@ -1194,9 +1302,9 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
       '<div class="pdsec" style="margin-top:0">Sites</div>'+
       '<div class="pdtiles">'+(siteTiles||'<div class="pddim">No sites yet.</div>')+'</div>'+
       '<div class="pdrow" style="margin-top:10px"><button class="pdbtn primary" onclick="pdShowSite(\'\')">+ New site</button></div>'+
-      '<div class="pdsec" style="margin-top:30px;padding-top:16px;border-top:1px solid #232739">Publish targets</div>'+
-      '<div class="pdtiles">'+(tiles||'<div class="pddim">No targets yet. Add one, or publish a notebook (☰ → ☁ Publish…).</div>')+'</div>'+
-      '<div class="pdrow" style="margin-top:16px;gap:8px"><button class="pdbtn primary" onclick="pdShowAdd()">+ Add target</button><button class="pdbtn" onclick="pdShowSecrets()">⚙ Secrets</button></div>'+
+      '<div class="pdsec" style="margin-top:30px;padding-top:16px;border-top:1px solid var(--border2)">Publish targets</div>'+
+      '<div class="pdtiles">'+(tiles||'<div class="pddim">No targets yet. Add one, or publish a notebook ('+_ic('menu')+' → Publish…).</div>')+'</div>'+
+      '<div class="pdrow" style="margin-top:16px;gap:8px"><button class="pdbtn primary" onclick="pdShowAdd()">+ Add target</button><button class="pdbtn" onclick="pdShowSecrets()">'+_ic('key')+'Secrets</button></div>'+
       '<div id="pdextra" style="margin-top:8px"></div>';
   }
   function pdOpen(n){_pdSel=n;_pdSite=null;_pdPane=null;_pdDocs=null;pdRender();} window.pdOpen=pdOpen;
@@ -1244,12 +1352,12 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
       (d.built?'':'<span class="pdchip warn">not built</span> ')+
       (d.source?'':'<span class="pdchip warn" title="no source notebook recorded">unlinked</span> ');
     var src=(d.source&&d.sourceExists)?('<a class="pdlink" style="'+mono+'" onclick="pdOpenPath(\''+esc(d.source)+'\')" title="'+esc(d.source)+'">open source ↗</a>')
-           :(d.source?'<span style="color:#e0a33a;'+mono+'">source file missing</span>':'<span style="color:#e0a33a;'+mono+'">no source recorded</span>');
+           :(d.source?'<span style="color:var(--warn);'+mono+'">source file missing</span>':'<span style="color:var(--warn);'+mono+'">no source recorded</span>');
     var meta=[]; if(d.builtAt)meta.push('built '+relTime(d.builtAt)); if(d.cells)meta.push(d.cells+' cells');
     return '<div class="pdarr-row" draggable="true" data-slug="'+esc(d.slug||d.title)+'">'+
       '<span class="pdarr-grip">⠿</span>'+
-      '<span style="flex:1;min-width:0"><span style="color:#e6ebf7">'+esc(d.title||d.slug)+'</span> '+chips+
-        '<span class="pddim" style="'+mono+';color:#8a90b0">'+meta.join(' · ')+(meta.length?' · ':'')+src+'</span></span>'+
+      '<span style="flex:1;min-width:0"><span style="color:var(--hi)">'+esc(d.title||d.slug)+'</span> '+chips+
+        '<span class="pddim" style="'+mono+';color:var(--text2)">'+meta.join(' · ')+(meta.length?' · ':'')+src+'</span></span>'+
       '<button class="pdbtn pdmini" onmousedown="event.stopPropagation()" onclick="pdOpenDocBuild(\''+esc(_pdDocs)+'\',\''+esc(d.slug||'')+'\')" title="how this page is built — Run live, source, theme, width">settings</button>'+
       '<button class="pdbtn pdmini danger" onmousedown="event.stopPropagation()" onclick="pdRemoveSiteDoc(this,\''+esc(_pdDocs)+'\',\''+esc(d.slug||d.title)+'\')" title="remove from this site\'s build">remove</button></div>';
   }
@@ -1259,7 +1367,7 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
     document.getElementById('pdtitle').innerHTML='<span class="pdcrumb" onclick="pdBack()" title="back to Publishing">Publishing</span> › <span class="pdcrumb" onclick="pdDocsBackToSite()" title="back to the site">'+esc(s.name)+'</span> › Documents';
     var docs=(s.docs||[]).slice().sort(function(a,b){return (a.order||0)-(b.order||0);});
     var fp=s.hasHome
-      ? ('<div class="pddim" style="margin:2px 0 12px">Front page: <b style="color:#cdd3e6">'+esc(s.homeTitle||'home')+'</b> <span class="pdchip">home</span>'+
+      ? ('<div class="pddim" style="margin:2px 0 12px">Front page: <b style="color:var(--text)">'+esc(s.homeTitle||'home')+'</b> <span class="pdchip">home</span>'+
           (s.homePath?(' — <a class="pdlink" onclick="pdOpenPath(\''+esc(s.homePath)+'\')" title="'+esc(s.homePath)+'">'+esc((s.homePath.split(/[\\/]/).pop())||'notebook')+' ↗</a>')
                      :' <span style="opacity:.65">(source not recorded — republish it once to link it)</span>')+
           ' <button class="pdbtn pdmini" onclick="pdOpenDocBuild(\''+esc(s.name)+'\',\'\')" title="how the front page is built — source, theme, width">settings</button>'+
@@ -1407,8 +1515,8 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
       var nd=docs.length, fpGlance=s.hasHome?('Front page: '+esc(s.homeTitle||'home')):'No front page yet';
       docMgmt='<div class="pdsec">Documents</div>'+
         '<div class="pdtile" style="cursor:pointer" onclick="pdSiteDocs(\''+esc(s.name)+'\')" title="Open the document manager">'+
-          '<div class="pdrow"><span class="pl">📄 '+nd+' document'+(nd===1?'':'s')+'</span>'+
-            '<span style="margin-left:auto;color:#6a7090">manage ›</span></div>'+
+          '<div class="pdrow"><span class="pl">'+_ic('file')+' '+nd+' document'+(nd===1?'':'s')+'</span>'+
+            '<span style="margin-left:auto;color:var(--dim)">manage ›</span></div>'+
           '<div class="pddim" style="margin-top:4px">'+fpGlance+' · list, reorder, sections, add &amp; remove</div></div>';
     }
     // name = the site's IDENTIFIER (part of the URL, fixed once created); title = what readers SEE.
@@ -1428,11 +1536,11 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
              (s.hasLocal&&s.previewUrl?'<button class="pdbtn" onclick="window.open(\''+esc(s.previewUrl)+'\',\'_blank\',\'noopener\')" title="open the staged local copy in a new tab">View ↗</button>':'')+
              '<button class="pdbtn" onclick="pdSyncSite(\''+esc(s.name)+'\',this)" title="Copy the staged build to all destinations">▶ Sync</button>'+
            '</div>'+
-           '<div class="pddim" style="font-size:.72rem;margin-top:5px;line-height:1.5"><b style="color:#9aa3c0">Save</b> stores settings · <b style="color:#9aa3c0">Stage</b> builds the local deploy copy (no deploy) · <b style="color:#9aa3c0">Sync</b> copies that to the destinations.</div>'+
+           '<div class="pddim" style="font-size:.72rem;margin-top:5px;line-height:1.5"><b style="color:var(--text2)">Save</b> stores settings · <b style="color:var(--text2)">Stage</b> builds the local deploy copy (no deploy) · <b style="color:var(--text2)">Sync</b> copies that to the destinations.</div>'+
            (s.dirty?'<div class="pdchip warn" style="display:inline-block;margin-top:8px">● Staged changes aren’t deployed yet — Sync to push them.</div>':''))
         : '<div class="pdrow" style="margin-top:14px;gap:8px"><button class="pdbtn primary" onclick="pdSaveSite(this,\'\')">Create</button></div>')+
       '<div id="pdsitelog" class="pdsync-log" style="display:none"></div>'+
-      (s?'<div class="pdrow" style="margin-top:22px;padding-top:10px;border-top:1px solid #232739">'+
+      (s?'<div class="pdrow" style="margin-top:22px;padding-top:10px;border-top:1px solid var(--border2)">'+
          '<button class="pdbtn pdmini danger" style="margin-left:0" onclick="pdDelSite(this,\''+esc(s.name)+'\')">Delete site…</button></div>':'')+
       '</div></div>';
   }
@@ -1505,7 +1613,7 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
     document.getElementById('pdsyncx').style.visibility=on?'hidden':'visible';
     // On finish, no row should be left spinning — clear any still-"waiting…" rows to a dash.
     if(!on)[].slice.call(document.querySelectorAll('#pdsyncrows .st .pdspin')).forEach(function(sp){
-      var st=sp.closest('.st'); if(st){st.innerHTML='—';st.style.color='#6a7090';}
+      var st=sp.closest('.st'); if(st){st.innerHTML='—';st.style.color='var(--dim)';}
       var row=sp.closest('.pdsyncrow'); if(row){var lbl=row.querySelector('[id^=syncst-]'); if(lbl&&/waiting|deploying/.test(lbl.textContent))lbl.textContent='not started';}
     });}
   // Render the authoritative per-target result cards from the `done` summary.
@@ -1524,7 +1632,7 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
       msg='A network problem reaching the host — check your connection and retry.';
     else if(/not found|no such|404/i.test(s))
       msg='The destination wasn’t found — the site/project id or repo in this target’s config may be stale.';
-    return msg?('<div class="pdsyncdetail" style="color:#e0b48a;border-left-color:#5a4630">'+esc(msg)+'</div>'):'';
+    return msg?('<div class="pdsyncdetail" style="color:var(--warn);border-left-color:var(--warn-line)">'+esc(msg)+'</div>'):'';
   }
   function _syncResults(site,d){
     var res=d.results||[]; var bad=res.filter(function(r){return !r.ok;}).length;
@@ -1536,7 +1644,7 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
              : r.ok ? (pdIsLoopback(r.url)
                  ? ('<a class="pdlink" href="'+esc(r.url)+'" target="_blank" rel="noopener" title="tunnel-only — needs the SSH tunnel up">localhost ↗ (tunnel)</a>')
                  : ('<a class="pdlink" href="'+esc(r.url)+'" target="_blank" rel="noopener">open ↗</a>'))
-             : ('<a class="pdlink" style="color:#6a7090" href="'+esc(r.url)+'" target="_blank" rel="noopener" title="the previously-published site — NOT this failed deploy">last live ↗</a>');
+             : ('<a class="pdlink" style="color:var(--dim)" href="'+esc(r.url)+'" target="_blank" rel="noopener" title="the previously-published site — NOT this failed deploy">last live ↗</a>');
       var hint=(!r.ok)?_syncHint(r):'';
       var detail=(!r.ok&&r.log)?('<div class="pdsyncdetail">'+esc(r.log)+'</div>'):'';
       return '<div class="pdsyncrow'+(r.ok?'':' err')+'"><div class="r1">'+
@@ -1547,7 +1655,7 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
     }).join('');
     document.getElementById('pdsyncrows').innerHTML=rows;
     if(bad===0)_syncBanner('ok','✓ <b>Deployed “'+esc(site)+'” to '+res.length+' destination'+(res.length===1?'':'s')+'.</b> Every target is checked in and live.');
-    else _syncBanner('err','⚠ <b>Finished with '+bad+' issue'+(bad===1?'':'s')+'</b> — '+(res.length-bad)+' of '+res.length+' deployed. See the failed target'+(bad===1?'':'s')+' below.');
+    else _syncBanner('err',_ic('alert')+' <b>Finished with '+bad+' issue'+(bad===1?'':'s')+'</b> — '+(res.length-bad)+' of '+res.length+' deployed. See the failed target'+(bad===1?'':'s')+' below.');
     _syncRunning(false);
   }
   // ── Add a notebook to a site without opening it first ──────────────────────────────────────────
@@ -1609,7 +1717,7 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
     var s=pdSiteByName(name); if(!s)return;
     if(!(s.targets||[]).length){alertDark('“'+name+'” has no destinations yet — edit it and pick some.');return;}
     if(!(s.docs||[]).length && !s.hasHome){
-      alertDark('“'+name+'” has no content yet — nothing to deploy.\n\nOpen a notebook and publish it into this site first (☰ → ☁ Publish… → choose “'+name+'”). Then Sync pushes that build to every destination.');
+      alertDark('“'+name+'” has no content yet — nothing to deploy.\n\nOpen a notebook and publish it into this site first (☰ → Publish… → choose “'+name+'”). Then Sync pushes that build to every destination.');
       return;
     }
     _syncPlanName=name;
@@ -1636,15 +1744,15 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
   window.pdOpenNotebookTab=pdOpenNotebookTab;
   // Per-doc provenance line for the Sync review: source .jl + where/when it was staged.
   function _planProv(m){
-    var mono='font-family:ui-monospace,Menlo,monospace;font-size:.72rem;color:#b8c0d8';
+    var mono='font-family:ui-monospace,Menlo,monospace;font-size:.72rem;color:var(--text)';
     var src = m.source
       ? ('source <span style="'+mono+'">'+esc(m.source)+'</span>'+
-         (m.sourceExists?(m.stale?(' — <a class="pdlink" onclick="pdOpenNotebookTab(\''+esc(m.source)+'\')" title="open in a new tab to re-export">open ↗</a>'):''):' <span style="color:#e0a33a">(file missing)</span>'))
-      : '<span style="color:#e0a33a">source not recorded</span> — Slate can’t verify this one is current';
+         (m.sourceExists?(m.stale?(' — <a class="pdlink" onclick="pdOpenNotebookTab(\''+esc(m.source)+'\')" title="open in a new tab to re-export">open ↗</a>'):''):' <span style="color:var(--warn)">(file missing)</span>'))
+      : '<span style="color:var(--warn)">source not recorded</span> — Slate can’t verify this one is current';
     var bt = m.built
       ? ('staged '+(m.builtAt?relTime(m.builtAt):'')+' · <span style="'+mono+'">'+esc(m.buildPath)+'</span>')
-      : '<span style="color:#e0a33a">not staged</span>';
-    return '<div class="pdsyncdetail" style="color:#8a90a8;border-left-color:#2a2e40;margin-top:4px">'+src+'<br>'+bt+'</div>';
+      : '<span style="color:var(--warn)">not staged</span>';
+    return '<div class="pdsyncdetail" style="color:var(--text2);border-left-color:var(--border);margin-top:4px">'+src+'<br>'+bt+'</div>';
   }
   function pdRenderPlan(p){
     if(p&&p.error){_syncBanner('err','✗ '+esc(p.error));_syncRunning(false);return;}
@@ -1656,22 +1764,22 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
       '<span class="pl">'+esc(m.title)+(m.home?' <span class="pdchip">front page</span>':'')+'</span>'+
       '<span class="pddim" style="margin-left:6px">'+esc(m.reason)+'</span></div>'+_planProv(m)+'</div>';};
     // Mental model up top: Sync COPIES the staged build — it doesn't rebuild. Stage first to refresh.
-    var html='<div class="pddim" style="padding:0 10px 9px;line-height:1.55">Sync <b style="color:#cdd3e6">copies the staged build</b> to the destinations — it doesn’t rebuild. To ship newer source, <b style="color:#cdd3e6">Stage</b> the site first (open the notebook, then Stage).</div>';
+    var html='<div class="pddim" style="padding:0 10px 9px;line-height:1.55">Sync <b style="color:var(--text)">copies the staged build</b> to the destinations — it doesn’t rebuild. To ship newer source, <b style="color:var(--text)">Stage</b> the site first (open the notebook, then Stage).</div>';
     html+='<div class="pdsyncsec">✓ Up to date — will be copied ('+ship.length+')</div>'+
       (ship.map(function(m){return row(m,'✓');}).join('')||'<div class="pddim" style="padding:2px 10px">none</div>');
-    if(stale.length) html+='<div class="pdsyncsec" style="margin-top:8px;color:#e0a33a">⚠ Staged copy is out of date ('+stale.length+') — its source changed; open &amp; re-Stage to ship the latest</div>'+
-      stale.map(function(m){return row(m,'⚠');}).join('');
-    if(unb.length) html+='<div class="pdsyncsec" style="margin-top:8px;color:#e0a33a">⚠ Not staged — will be skipped ('+unb.length+')</div>'+
-      unb.map(function(m){return row(m,'⚠');}).join('');
+    if(stale.length) html+='<div class="pdsyncsec" style="margin-top:8px;color:var(--warn)">'+_ic('alert')+' Staged copy is out of date ('+stale.length+') — its source changed; open &amp; re-Stage to ship the latest</div>'+
+      stale.map(function(m){return row(m,_ic('alert'));}).join('');
+    if(unb.length) html+='<div class="pdsyncsec" style="margin-top:8px;color:var(--warn)">'+_ic('alert')+' Not staged — will be skipped ('+unb.length+')</div>'+
+      unb.map(function(m){return row(m,_ic('alert'));}).join('');
     // Destinations, with kind + live URL, and where the staged copy lives on disk.
     var dests=targets.map(function(n){var t=pdTargetByName(n)||{kind:'',config:{}};var u=(typeof _pubSiteUrl==='function')?_pubSiteUrl(t):'';
       return '<div class="pdrow pdsub2" style="padding:2px 10px"><span class="pl">'+esc(n)+'</span>'+(t.kind?'<span class="pdchip">'+esc(t.kind)+'</span>':'')+
         (u?'<a class="pdlink" style="margin-left:auto" href="'+esc(u)+'" target="_blank" rel="noopener">'+esc(u)+' ↗</a>':'<span class="pddim" style="margin-left:auto">no public URL</span>')+'</div>';
     }).join('')||'<div class="pddim" style="padding:2px 10px">no destinations — add one to deploy</div>';
-    html+='<div class="pdsyncsec" style="margin-top:8px">☁ Copy the staged site to</div>'+dests;
-    if(p&&p.buildDir) html+='<div class="pddim" style="padding:6px 10px 0;font-size:.72rem">Staged copy: <span style="font-family:ui-monospace,Menlo,monospace;color:#8a90a8">'+esc(p.buildDir)+'</span></div>';
+    html+='<div class="pdsyncsec" style="margin-top:8px">'+_ic('cloud-upload')+' Copy the staged site to</div>'+dests;
+    if(p&&p.buildDir) html+='<div class="pddim" style="padding:6px 10px 0;font-size:.72rem">Staged copy: <span style="font-family:ui-monospace,Menlo,monospace;color:var(--text2)">'+esc(p.buildDir)+'</span></div>';
     document.getElementById('pdsyncrows').innerHTML=html;
-    _syncBanner('', stale.length?('⚠ '+stale.length+' staged doc'+(stale.length===1?'':'s')+' out of date — Sync copies as-is, or Stage first to refresh.'):'Review the plan, then ▶ Sync now — nothing deploys until you do.');
+    _syncBanner('', stale.length?(_ic('alert')+' '+stale.length+' staged doc'+(stale.length===1?'':'s')+' out of date — Sync copies as-is, or Stage first to refresh.'):'Review the plan, then ▶ Sync now — nothing deploys until you do.');
     _syncRunning(false);
     var done=document.getElementById('pdsyncdone'); done.disabled=false; done.textContent='Cancel';
     var go=document.getElementById('pdsyncgo'); go.style.display=''; go.disabled=(targets.length===0);
@@ -1713,7 +1821,7 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
       '<div class="pdsec">Config</div><div id="pdconfig"></div>'+
       '<div class="pdsec">Policies</div><div id="pdpolicies"></div>'+
       '<div class="pdrow" style="margin-top:14px"><button class="pdbtn primary" onclick="pdSaveDetail(this)">Save changes</button></div>'+
-      '<div class="pdrow" style="margin-top:24px;padding-top:12px;border-top:1px solid #232739">'+
+      '<div class="pdrow" style="margin-top:24px;padding-top:12px;border-top:1px solid var(--border2)">'+
       '<button class="pdbtn pdmini danger" style="margin-left:0" onclick="pdDelTarget(this,\''+esc(t.name)+'\')">Delete target…</button></div>'+
       '</div>';
     pdRenderContent(t);pdRenderConfig(t);pdRenderPolicies(t);
@@ -1735,7 +1843,7 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
     // docs/order from the site itself (Sites → edit), not per-target.
     var slist=pdSitesForTarget(t.name), live=pdTargetLive(t);
     var list=slist.length?slist.map(function(s){var nd=(s.docs||[]).length;
-      return '<div class="pdrow pdsub2"><span>🌐 '+esc(s.name)+'</span>'+
+      return '<div class="pdrow pdsub2"><span>'+_ic('globe')+' '+esc(s.name)+'</span>'+
         '<span class="pddim" style="margin-left:6px">'+nd+' doc'+(nd===1?'':'s')+'</span>'+
         '<a class="pdlink" style="margin-left:auto;font-size:.78rem" onclick="pdBack();pdEditSite(\''+esc(s.name)+'\')" title="open this site\'s editor (back on the Publishing page)">edit site ›</a></div>';
     }).join(''):'<div class="pddim">No sites deploy here yet — add this target to a site (Sites → edit → Deploy to).</div>';
@@ -2013,7 +2121,7 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
   var _arrBg=document.getElementById('pdarrangebg');
   _arrBg.addEventListener('mousedown',function(e){if(e.target===_arrBg)closeArrange();});
   document.getElementById('pubdashbtn').onclick=openPubDash;
-  // Opened from a notebook's "🗂 Publishing manager…" (new tab → /#publishing): auto-open the manager.
+  // Opened from a notebook's "Publishing manager…" menu item (new tab → /#publishing): auto-open the manager.
   if(location.hash==='#publishing'){ try{history.replaceState(null,'',location.pathname);}catch(e){} openPubDash(); }
   pubdashBg.addEventListener('mousedown',function(e){if(e.target===pubdashBg)closePubDash();});
   document.addEventListener('keydown',function(e){if(e.key!=='Escape')return;
@@ -2054,23 +2162,19 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
   // TagBot names every tag `v<version>`, and a link that 404s on an unreleased dev build is a better
   // answer than no link at all (it says the build isn't a release).
   try{var _v=window.__SLATE_VERSION__, _ve=document.getElementById('slatever');
-      if(_ve&&_v){_ve.textContent='v'+_v;
-                  _ve.href='https://github.com/kahliburke/KaimonSlate.jl/releases/tag/v'+_v;
-                  _ve.title='KaimonSlate v'+_v+' — release notes on GitHub';}
+      if(_ve&&_v){_ve.textContent='v'+_v;_ve.onclick=function(){window.openHubInfo&&window.openHubInfo();};
+                  document.getElementById('hinotes').href='https://github.com/kahliburke/KaimonSlate.jl/releases/tag/v'+_v;}
       else if(_ve){_ve.style.display='none';}}catch(e){}
 })();
 </script>
 <a class="docslink" href="https://kahliburke.github.io/KaimonSlate.jl/" target="_blank" rel="noopener"
    title="Open the Kaimon Slate documentation">
-  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7"
-       stroke-linecap="round" stroke-linejoin="round">
-    <path d="M4 4.6A1.6 1.6 0 0 1 5.6 3H11v16.5H5.6A1.6 1.6 0 0 0 4 21z"/>
-    <path d="M20 4.6A1.6 1.6 0 0 0 18.4 3H13v16.5h5.4A1.6 1.6 0 0 1 20 21z"/>
-  </svg>
+  <svg class="ic"><use href="#i-book-open"/></svg>
   <span>Docs</span>
 </a>
 <!-- Home-page Preact island: the remote-activity monitor + worker-detail popup (replaces the former
      inline innerHTML render). Bridges to the vanilla Remotes modal via window.slateOpen* helpers. -->
+<script src="/assets/js/settings.js"></script>   <!-- the Settings dialog (settings.html), Global scope -->
 <script src="/assets/js/model.js"></script>   <!-- one worker/allocation model; classic, so the modules below can rely on it -->
 <script src="/assets/js/schedopts.js"></script>   <!-- the scheduler-option catalogue, shared with the job cell editor -->
 <script type="module" src="/assets/js/activity.js"></script>
@@ -2084,4 +2188,43 @@ h1{color:#fff;font-size:1.3rem;} .empty{color:#6a7090;}
 <script src="/assets/js/ansi.js"></script>  <!-- window.slateAnsiHtml: a prepare's activity log in its own colours -->
 <script type="module" src="/assets/js/remotes.js"></script>
 <script type="module" src="/assets/js/sessions.js"></script>
+<script>
+// ── About this hub (the version button) ─────────
+// Fetched on open, so it describes the hub as it is now: uptime, open notebooks, whether its source
+// changed since it started. Copy puts the same lines on the clipboard as plain text, for a bug report.
+(function(){
+  var bg=document.getElementById('hubinfobg'), body=document.getElementById('hibody'), last='';
+  function e(x){return window.slateEscHtml?window.slateEscHtml(String(x==null?'':x)):String(x);}
+  function up(s){s=Math.round(s||0);var d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);
+    return d?d+'d '+h+'h':h?h+'h '+m+'m':m?m+'m':s+'s';}
+  function groups(d){var sl=d.slate||{},md=d.mode||{},hb=d.hub||{},sy=d.system||{};
+    var src=sl.checkout?('checkout · '+(sl.branch||'?')+' @ '+(sl.commit||'?')+(sl.modified?' · '+sl.modified+' modified':'')):'package install';
+    return [
+      ['Slate',[['Version',sl.version],['Loaded from',sl.path,'code'],['Source',src],
+        sl.sourceChanged?['Changed since start','restart to apply','warn']:null,
+        ['Revise',sl.revise?'on':'off'],['SlateExtensionsBase',sl.extensionsBase]]],
+      ['Started by',[['Mode',md.extension?('Kaimon extension'+(md.namespace?' ('+md.namespace+')':'')):'standalone'],
+        ['Agent',md.agent?'connected':'not connected'],md.kaimon?['Kaimon',md.kaimon]:null,md.kaimonGate?['KaimonGate',md.kaimonGate]:null]],
+      ['Hub',[['Address',hb.url,'code'],['Listening on',hb.bind+':'+hb.port,'code'],['PID',hb.pid],['Uptime',up(hb.uptimeSec)],
+        ['Notebooks open',hb.notebooks],['Config',hb.config,'code'],['Data',hb.data,'code'],['Cache',hb.cache,'code']]],
+      ['System',[['Julia',sy.julia],['Threads',sy.threads],['OS',sy.os],['CPUs',sy.cpus],
+        ['Memory',sy.freeGB+' GB free of '+sy.memoryGB+' GB'],['Host',sy.host]]]
+    ].map(function(g){return [g[0],g[1].filter(Boolean)];});}
+  function paint(d){var gs=groups(d);
+    document.getElementById('hititle').textContent='Kaimon Slate '+((d.slate&&d.slate.version)?'v'+d.slate.version:'');
+    body.innerHTML=gs.map(function(g){return '<div class="hisec">'+e(g[0])+'</div><dl>'+g[1].map(function(r){
+      var v=r[2]==='code'?'<code>'+e(r[1])+'</code>':e(r[1]);
+      return '<dt>'+e(r[0])+'</dt><dd'+(r[2]==='warn'?' class="warn"':'')+'>'+v+'</dd>';}).join('')+'</dl>';}).join('');
+    last=gs.map(function(g){return g[0]+'\n'+g[1].map(function(r){return '  '+r[0]+': '+r[1];}).join('\n');}).join('\n');}
+  window.openHubInfo=function(){body.innerHTML='<div class="pddim">Loading…</div>';bg.classList.add('show');
+    fetch('/api/hub-info').then(function(r){return r.json();}).then(paint)
+      .catch(function(){body.innerHTML='<div class="pddim">Could not reach the hub.</div>';});};
+  function close(){bg.classList.remove('show');}
+  document.getElementById('hiclose').onclick=close;
+  document.getElementById('hicopy').onclick=function(){if(!last)return;
+    navigator.clipboard.writeText(last).then(function(){window.toast&&toast('Copied');},function(){});};
+  bg.addEventListener('mousedown',function(ev){if(ev.target===bg)close();});
+  document.addEventListener('keydown',function(ev){if(ev.key==='Escape'&&bg.classList.contains('show'))close();});
+})();
+</script>
 </body></html>

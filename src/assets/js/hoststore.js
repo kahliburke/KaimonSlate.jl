@@ -60,8 +60,8 @@ export function setDefaultHost(host) {
 // ── RunOnPicker ────────────────────────────────────────────────────────────────────────
 // Renders the SAME <select id=${id}> + <input id=${id}host> DOM the still-vanilla openPath/startImport
 // read on submit via _runonOf(id) — so those submit paths stay untouched while option rendering moves
-// here. `id` is 'openrunon' or 'imrunon'. Options mirror the old _fillRunon: '' = default/local, an
-// explicit 'local' when a global default exists, each host as '🖧 host', and '__custom__' = free-text.
+// here. `id` is 'imrunon' (the import dialog). Options mirror the old _fillRunon: '' = default/local, an
+// explicit 'local' when a global default exists, each host by name, and '__custom__' = free-text.
 export function RunOnPicker({ id }) {
   const hostId = id + 'host';
   // Selected value is controlled state so it survives store-driven re-renders (options reload) — the old
@@ -71,8 +71,8 @@ export function RunOnPicker({ id }) {
   const opts = [];
   opts.push(html`<option value="">${sshGlobal.value ? 'Default — ' + sshGlobal.value + ' (global)' : 'Local (this machine)'}</option>`);
   if (sshGlobal.value) opts.push(html`<option value="local">Local (this machine)</option>`);
-  visibleHosts.value.forEach(h => { if (h !== sshGlobal.value) opts.push(html`<option value=${h}>🖧 ${h}</option>`); });
-  opts.push(html`<option value="__custom__">✎ Custom host…</option>`);
+  visibleHosts.value.forEach(h => { if (h !== sshGlobal.value) opts.push(html`<option value=${h}>${h}</option>`); });
+  opts.push(html`<option value="__custom__">Custom host…</option>`);
   const onChange = (e) => {
     setVal(e.target.value);
     if (e.target.value === '__custom__') { const hi = document.getElementById(hostId); if (hi) setTimeout(() => hi.focus(), 0); }

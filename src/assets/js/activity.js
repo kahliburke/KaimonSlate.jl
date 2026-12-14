@@ -62,7 +62,7 @@ function Stopped({ xs }) {
     return ':' + x.w.port + (nb ? ' ' + nb : '') + (x.w.lastActivity ? ' · last seen ' + ago(x.w.lastActivity) : '');
   }).join('\n');
   return html`<div class="actstopped" title=${tip}>
-    <span>⚪ ${xs.length} stopped</span>
+    <span><span class="wpdot off"></span> ${xs.length} stopped</span>
     <span class="ports">${xs.map(x => ':' + x.w.port).join(' ')}</span>
     <button disabled=${busy} title="remove their leftover files" onClick=${() => clearStopped(xs)}>${busy ? 'Clearing…' : 'Clear'}</button></div>`;
 }
@@ -195,7 +195,7 @@ function WorkerRow({ w, host, bound }) {
   // which is exactly what the row needs to convey. A warm-pool worker never served one → plain "idle".
   // A worker the hub holds a kernel for is never "detached" — with no wire yet it is mid-connect, so it
   // names its notebook plainly rather than claiming a reattach that hasn't happened.
-  const runTxt = !alive ? 'dead' : running.length ? ('▶ ' + running.join(', ')) : warming ? ('⏳ ' + warm)
+  const runTxt = !alive ? 'dead' : running.length ? ('▶ ' + running.join(', ')) : warming ? warm
     : warm.indexOf('ready') === 0 ? ('✓ ' + warm)
     : (state === 'attached' || bound) ? (nb || 'idle') : (nb ? '↩ ' + nb : 'idle');
   const runTip = !alive
@@ -209,10 +209,10 @@ function WorkerRow({ w, host, bound }) {
   // The bar is the worker's CPU against what it may use, as in its panel and telemetry view.
   const frac = cpu == null ? null : window.slateModel.reading(st).cpuFrac;
   const cpuPct = !(frac > 0) ? 0 : Math.max(5, Math.min(100, frac * 100));
-  const barCol = frac >= 0.85 ? '#e5636e' : frac >= 0.5 ? '#e8a13f' : '#3fb96e';
+  const barCol = frac >= 0.85 ? 'var(--red)' : frac >= 0.5 ? 'var(--warn)' : 'var(--green)';
   return html`<div class="actrow" title="worker details + history" style="cursor:pointer"
       onClick=${() => { detail.value = { host, port: +w.port }; }}>
-    <span class="actlabel"><span class="actwho">${alive ? '🟢' : '⚪'} :${w.port}</span>
+    <span class="actlabel"><span class="actwho"><span class="wpdot ${alive ? 'ok' : 'off'}"></span> :${w.port}</span>
       <span class="actbadge ${state}">${state}</span></span>
     <span class="actbar">${(cpu == null || cpuPct <= 0) ? null : html`<span class="actbarf" style=${`width:${cpuPct}%;background-color:${barCol}`}></span>`}</span>
     <span class="actcpun">${cpu == null ? '—' : Math.round(cpu) + '%'}</span>
@@ -247,14 +247,14 @@ function Monitor() {
       ${down.length ? html`<${Stopped} xs=${down}/>` : null}</div>`;
   };
   // This machine first — it's the tier you're always running on, whether or not any host is configured.
-  if (mine.length) groups.push(group(html`<div class="actgrouphd">💻 <span class="actgroupname" style="cursor:default">this machine</span>
+  if (mine.length) groups.push(group(html`<div class="actgrouphd"><svg class="ic"><use href="#i-monitor"/></svg> <span class="actgroupname" style="cursor:default">this machine</span>
     <span class="actgrouphost">${mine.length} notebook worker${mine.length !== 1 ? 's' : ''} · killed when the notebook closes</span></div>`, mine));
   // Then the notebooks running ON a host — one group per host. These aren't region workers: they were
   // spawned because a notebook's run-on target is that machine, so they're named by host, not region,
   // and there may be no region defined there at all.
   Object.keys(byNbHost).sort().forEach(hn => {
     const xs = byNbHost[hn];
-    groups.push(group(html`<div class="actgrouphd">🖥 <span class="actgroupname" style="cursor:default">${hn || 'forwarded wire'}</span>
+    groups.push(group(html`<div class="actgrouphd"><svg class="ic"><use href="#i-monitor"/></svg> <span class="actgroupname" style="cursor:default">${hn || 'forwarded wire'}</span>
       <span class="actgrouphost">${xs.length} notebook worker${xs.length !== 1 ? 's' : ''} · ${hn ? 'run-on host' : 'attached, hub-unmanaged'}</span></div>`, xs));
   });
   // Registry regions first (sorted) — with host / warm / reconcile status; skip a bare def with nothing live/warm/failed.
@@ -263,18 +263,18 @@ function Monitor() {
     const xs = byRegion[rg.name] || [], err = rg.status && rg.status.ok === false;
     if (!xs.length && !(rg.warm > 0) && !err) return;
     const head = html`<div class=${'actgrouphd' + (err ? ' err' : '')}>
-      <span class="actgroupname" title="open this region's config" onClick=${() => openRegionConfig(rg.host, rg.name)}>${window.slateModel.regionIcon(rg)} ${rg.name}</span> <span class="actgrouphost">${rg.host || '(no host)'}</span>
+      <span class="actgroupname" title="open this region's config" onClick=${() => openRegionConfig(rg.host, rg.name)}><svg class="ic"><use href=${'#i-' + window.slateModel.regionIconName(rg)}/></svg> ${rg.name}</span> <span class="actgrouphost">${rg.host || '(no host)'}</span>
       ${rg.warm > 0 ? html` <span class="actgroupwarm">warm ${rg.warm}</span>` : null}
-      ${err ? html` <span class="actgrouperr" title=${rg.status.msg}>⚠ reconcile failed</span>` : null}</div>`;
+      ${err ? html` <span class="actgrouperr" title=${rg.status.msg}><svg class="ic"><use href="#i-alert"/></svg> reconcile failed</span>` : null}</div>`;
     groups.push(group(head, xs));
   });
   // Region tags with no registry def, then untagged workers.
   Object.keys(byRegion).sort().forEach(name => {
     if (name === '' || shown[name]) return;
-    const head = html`<div class="actgrouphd">🖧 ${name} <span class="actgrouphost">${(byRegion[name][0] || {}).host || ''} · not in registry</span></div>`;
+    const head = html`<div class="actgrouphd"><svg class="ic"><use href="#i-server"/></svg> ${name} <span class="actgrouphost">${(byRegion[name][0] || {}).host || ''} · not in registry</span></div>`;
     groups.push(group(head, byRegion[name]));
   });
-  if (byRegion[''] && byRegion[''].length) groups.push(group(html`<div class="actgrouphd">💻 other workers</div>`, byRegion['']));
+  if (byRegion[''] && byRegion[''].length) groups.push(group(html`<div class="actgrouphd"><svg class="ic"><use href="#i-monitor"/></svg> other workers</div>`, byRegion['']));
 
   if (!groups.length) return null;   // nothing → collapse (index.html hides an empty #actmon)
   const nW = all.filter(live).length + mine.length;

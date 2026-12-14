@@ -74,16 +74,16 @@ it (**Show hidden** lists hidden ones).
 
 Two ways to place a notebook's worker:
 
-- **When you open it** — the front page's **Run on** selector (next to Open / ⬆ Upload) picks
-  *local* or a configured host before the notebook opens.
+- **When you open it** — Settings → Notebooks → **Run notebooks on** picks *local* or a configured
+  host, and every notebook opened afterwards starts there.
 - **On a live notebook** — the toolbar's **Running on** pill (`💻 local ▾`); its ▾ opens a picker
   with local, your known remotes, transport and pinned ports, **🩺 Test connection**, and **⚙ Manage
   remote workers…**. Apply it with **Run here** (this session), **Save to notebook**, or **Clear**.
   The same picker is reachable as **change ▾** in the [worker dock](workers.md), and clicking the
   pill itself opens the dock. The worker moves and the notebook re-runs.
 
-There is also a machine-wide default run location, set from the Remotes dialog and persisted to
-`slate.json` in your config home. It decides where a notebook with no override of its own runs; empty
+That setting is the machine-wide default run location, also settable from the Remotes dialog and
+persisted to `slate.json` in your config home. It decides where a notebook with no override of its own runs; empty
 means locally.
 
 Placement has a **scope**, so you control how sticky it is:

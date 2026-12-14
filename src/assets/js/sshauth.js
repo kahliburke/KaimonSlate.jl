@@ -63,7 +63,7 @@
     const head = el.querySelector('.sshauth-head');
     const body = el.querySelector('.sshauth-body');
     const foot = el.querySelector('.sshauth-foot');
-    if (head) head.querySelector('.sshauth-lock').textContent = r.ok ? '✅' : '⛔';
+    if (head) head.querySelector('.sshauth-lock').innerHTML = r.ok ? _ic('circle-check', 'ok') : _ic('ban', 'err');
     if (head) head.querySelector('.sshauth-kind').textContent = r.ok ? 'Signed in' : 'Not signed in';
     if (body) body.innerHTML = r.ok
       ? '<div class="sshauth-good">Logged in to ' + esc(r.host) + '.</div>'
@@ -92,11 +92,11 @@
   // one's answer — and on a one-time code, a wrong answer burns the code that would have worked.
   function kindOf(p) {
     if (/one-time|oath|otp|passcode|token|\bcode\b|verification/i.test(p))
-      return { label: 'One-time code', icon: '🔢', hint: 'from your authenticator' };
-    if (/passphrase/i.test(p)) return { label: 'Key passphrase', icon: '🔐', hint: '' };
-    if (/password/i.test(p))   return { label: 'Password', icon: '🔑', hint: 'your account password' };
-    if (/duo|push|approve/i.test(p)) return { label: 'Approve the push', icon: '📲', hint: 'on your phone' };
-    return { label: 'Authentication', icon: '🔒', hint: '' };
+      return { label: 'One-time code', icon: 'hash', hint: 'from your authenticator' };
+    if (/passphrase/i.test(p)) return { label: 'Key passphrase', icon: 'lock', hint: '' };
+    if (/password/i.test(p))   return { label: 'Password', icon: 'key', hint: 'your account password' };
+    if (/duo|push|approve/i.test(p)) return { label: 'Approve the push', icon: 'smartphone', hint: 'on your phone' };
+    return { label: 'Authentication', icon: 'lock', hint: '' };
   }
 
   function show(msg) {
@@ -109,7 +109,7 @@
     el.innerHTML =
       '<div class="sshauth" role="dialog" aria-modal="true">' +
         '<div class="sshauth-head">' +
-          '<span class="sshauth-lock">' + kind.icon + '</span>' +
+          '<span class="sshauth-lock">' + _ic(kind.icon) + '</span>' +
           '<span class="sshauth-kind">' + esc(kind.label) + '</span>' +
           '<span class="sshauth-sub">' + esc(msg.host) + '</span>' +
         '</div>' +

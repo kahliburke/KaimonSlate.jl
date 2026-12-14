@@ -20,7 +20,7 @@ async function _cfgReapAgent(noun, label) {
     return false;
   try { await api('POST', '/api/chat-kill', {}); } catch (_) {}
   try { setWorking(false); } catch (_) {}
-  try { _agentNote('⚙ ' + noun + ' → ' + label + ' · applies to your next message'); } catch (_) {}
+  try { _agentNote(noun + ' → ' + label + ' · applies to your next message'); } catch (_) {}
   return true;
 }
 

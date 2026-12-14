@@ -154,7 +154,7 @@
       // many landed straight from the durable cache (restore vs recompute) — so a fast, cache-heavy
       // startup reads as "120 restored", not a glitch to "done".
       const par = running.size > 1 ? ` · ⇉ ${running.size} parallel` : '';
-      const rest = restored > 0 ? ` · ♻ ${restored} restored` : '';
+      const rest = restored > 0 ? ` · ${_ic('refresh')} ${restored} restored` : '';
       pill.className = 'runpill running';
       // rp-detail marks the descriptive text that the topbar drops on narrow screens (notebook.css),
       // leaving the ring and the k/N progress. Keep whatever wording goes here inside these spans.
@@ -165,7 +165,7 @@
       // pill clears the instant the offending cell is fixed or removed. Runs even when not `revealed`
       // (a delete/fix never revealed a run), so `window.renderRunPill` can refresh it on any edit.
       const nerr = liveErroredIds().length;
-      if (nerr) { pill.className = 'runpill err'; pill.style.display = ''; pill.innerHTML = `⚠ ${nerr}<span class="rp-detail"> errored</span>`; }
+      if (nerr) { pill.className = 'runpill err'; pill.style.display = ''; pill.innerHTML = `${_ic('alert')} ${nerr}<span class="rp-detail"> errored</span>`; }
       else { pill.style.display = 'none'; pill.textContent = ''; }
     }
   }
@@ -377,7 +377,7 @@
     if (revealed) {
       setLive(id, cell.state);            // clear the transient running → real state
       activity(errored ? 'err' : 'done', id, errored ? 'errored' : cell.state === 'stopped' ? 'stopped' :
-               (wasRestored ? '♻ restored' : (t ? fmt(now() - t) : 'done')));
+               (wasRestored ? 'restored' : (t ? fmt(now() - t) : 'done')));
       renderChip();
     }
     // ALWAYS refresh the pill, even for a run too fast to ever `reveal()` — a quick fix of a

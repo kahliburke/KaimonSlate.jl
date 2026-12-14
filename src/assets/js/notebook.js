@@ -819,7 +819,7 @@ function Notebook({ cells, selectedId, selSet, live, focusId, editingId, cone, q
   });
   const coneCount = cone ? cone.size : (cells || []).length;
   const banner = focusId ? html`<div class="focusbar" onClick=${() => window.slateStore.setFocus(focusId)}
-      title="click or press Esc to exit focus">🔗 Dependency chain of <b>${focusId}</b> · ${coneCount} cell${coneCount === 1 ? '' : 's'} — click to exit</div>` : null;
+      title="click or press Esc to exit focus"><svg class="ic"><use href="#i-link"/></svg> Dependency chain of <b>${focusId}</b> · ${coneCount} cell${coneCount === 1 ? '' : 's'} — click to exit</div>` : null;
   // Render EVERY cell always; cells outside the cone collapse (see <Cell>) instead of unmounting.
   const renderCell = c => html`<${MemoCell} key=${c.id} cell=${c} selectedId=${selectedId} selSet=${selSet} live=${live} focusId=${focusId} editingId=${editingId} collapsed=${!!(cone && !cone.has(c.id))} queue=${queue} />`;
   // Side-by-side columns: a `column=N` tag (N≥2) places a cell in the Nth slot of the row anchored by

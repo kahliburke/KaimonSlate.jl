@@ -1,4 +1,4 @@
-// Remotes MODAL SHELL — Preact island for #remotesbg (the home-page "🖧 Remotes" manager). Owns the
+// Remotes MODAL SHELL — Preact island for #remotesbg (the home-page "Remotes" manager). Owns the
 // whole modal: host input + transport/ports, the "Test & prime" SSH preflight (an SSE stream of steps),
 // the known-remotes list, the data-transfer settings, and — when a host is focused — the region focus
 // view (the exported `Focus` component from remotes-focus.js). Coordinates with the activity monitor +
@@ -62,7 +62,7 @@ function runTest() {
   es.addEventListener('done', e => {
     let d = {}; try { d = JSON.parse(e.data); } catch (_) {}
     closeES();
-    steps.value = { ...steps.value, note: null, verdict: { ok: !!d.ok, text: d.ok ? '✅ All checks passed — host is primed and ready.' : '❌ Some checks failed — see above.' } };
+    steps.value = { ...steps.value, note: null, verdict: { ok: !!d.ok, text: d.ok ? 'All checks passed — host is primed and ready.' : 'Some checks failed — see above.' } };
     if (d.ok) rememberRemote(spec());   // the picker + host list follow the knownRemotes signal automatically
   });
   es.addEventListener('failed', e => { closeES(); steps.value = { ...steps.value, note: null, err: e.data }; });
@@ -76,7 +76,7 @@ function TestSteps() {
   const mark = st => st === 'run' ? html`<span class="hydspin"></span>` : st === 'ok' ? '✓' : st === 'skip' ? '–' : '✗';
   return html`
     ${s.note ? html`<div class="rtnote"><span class="hydspin"></span> ${s.note}</div>` : null}
-    ${s.verdict ? html`<div class=${'rtverdict ' + (s.verdict.ok ? 'ok' : 'fail')}>${s.verdict.text}</div>` : null}
+    ${s.verdict ? html`<div class=${'rtverdict ' + (s.verdict.ok ? 'ok' : 'fail')}>${s.verdict.ok ? html`<svg class="ic"><use href="#i-circle-check"/></svg>` : html`<svg class="ic"><use href="#i-circle-x"/></svg>`} ${s.verdict.text}</div>` : null}
     <div>${s.rows.map(r => html`<div class=${'rtstep ' + (r.status === 'run' ? 'run' : r.status)}>
       <span class="rtmark">${mark(r.status)}</span> <b>${r.name}</b> <span class="rtms">${r.status === 'run' ? '…' : window.slateDuration(r.ms)}</span>
       ${r.detail ? html`<div class="rtdetail">${r.detail}</div>` : null}</div>`)}</div>
@@ -98,7 +98,7 @@ function KnownHosts() {
       const isDef = h === glob, remembered = ssh.indexOf(h) < 0, n = nreg(h), nc = ncl(h);
       const isHidden = hid.indexOf(h) >= 0;
       return html`<div class=${'rthrow' + (isDef ? ' isdef' : '') + (isHidden ? ' ishidden' : '')}>
-        <span class="rthname" role="button" title="use this remote" onClick=${() => host.value = h}>${isDef ? '★' : '🖧'} ${h}${isDef ? html` <em>(default)</em>` : null}${n ? html` <em>· ${n} region${n > 1 ? 's' : ''}</em>` : null}${nc ? html` <em>· ${nc} ⎈</em>` : null}</span>
+        <span class="rthname" role="button" title="use this remote" onClick=${() => host.value = h}>${isDef ? html`<svg class="ic"><use href="#i-star"/></svg>` : html`<svg class="ic"><use href="#i-server"/></svg>`} ${h}${isDef ? html` <em>(default)</em>` : null}${n ? html` <em>· ${n} region${n > 1 ? 's' : ''}</em>` : null}${nc ? html` <em>· ${nc} ⎈</em>` : null}</span>
         ${remembered ? html`<span class="rthsrc mem" title="Tested here; not in ~/.ssh/config">added here</span>` : null}
         <span class="rthbtns">
           <button class="rthexp" title="Regions and live workers" onClick=${() => { editRegion.value = null; focusHost.value = h; }}>Regions ›</button>
@@ -106,7 +106,7 @@ function KnownHosts() {
                 it the same gold as the default's marker left no way to tell which host was the default. */ null}
           ${isDef
             ? html`<button class="rthexp" title="New notebooks run locally" onClick=${() => setDefaultHost('')}>Unset default</button>`
-            : html`<button class="rthexp" title="Default for new notebooks" onClick=${() => setDefaultHost(h)}>☆ Set default</button>`}
+            : html`<button class="rthexp" title="Default for new notebooks" onClick=${() => setDefaultHost(h)}><svg class="ic"><use href="#i-star"/></svg> Set default</button>`}
           ${isHidden
             ? html`<button class="rthexp" title="Show in list" onClick=${() => unhideHost(h)}>↩ Unhide</button>`
             : isDef ? null
@@ -162,14 +162,14 @@ function Modal() {
 // you are setting up, a cluster's queue defaults, and a global transfer knob in one field of view —
 // none of which have anything to do with each other.
 const TABS = [
-  ['hosts',    '🖧 Hosts',    'machines you can run a notebook or a region on'],
+  ['hosts',    html`<svg class="ic"><use href="#i-server"/></svg> Hosts`, 'machines you can run a notebook or a region on'],
   ['clusters', '⎈ Machines',  'where regions run and job cells submit'],
   ['transfer', '⇄ Transfer',  'how data moves between this machine and a worker'],
 ];
 
 function HostsTab() {
   return html`<div>
-    <div class="msg"><strong>Remote hosts</strong><span style="display:block;margin-top:3px;font-size:.78rem;color:#7a82a4;font-weight:400">Machines to run notebooks on. Any SSH host you can reach; password and 2FA are asked for once.</span></div>
+    <div class="msg"><strong>Remote hosts</strong><span style="display:block;margin-top:3px;font-size:.78rem;color:var(--dim);font-weight:400">Machines to run notebooks on. Any SSH host you can reach; password and 2FA are asked for once.</span></div>
     <div class="imrow"><label>Host</label><input id="rthost" spellcheck="false" autocomplete="off" placeholder="ssh_host (or user@host)"
       value=${host.value} onInput=${e => host.value = e.target.value} onKeyDown=${e => { if (e.key === 'Enter') { e.preventDefault(); runTest(); } }}/></div>
     <div class="imrow"><label>Transport</label>
@@ -180,7 +180,7 @@ function HostsTab() {
       <span class="rttr"><input class="rtportin" type="number" min="1024" max="65535" placeholder="main" title="remote main/REP port — blank = auto (9100+)" value=${port.value} onInput=${e => port.value = e.target.value}/>
       <input class="rtportin" type="number" min="1024" max="65535" placeholder="stream" title="remote stream/PUB port — blank = main+1" value=${stream.value} onInput=${e => stream.value = e.target.value}/>
       <span class="pddim">blank = auto</span></span></div>` : null}
-    <div class="rtactions"><button class="primary" onClick=${runTest}>🩺 Test & prime</button></div>
+    <div class="rtactions"><button class="primary" onClick=${runTest}><svg class="ic"><use href="#i-activity"/></svg> Test & prime</button></div>
     <div class="rtsteps"><${TestSteps}/></div>
     <${KnownHosts}/>
   </div>`;
@@ -189,7 +189,7 @@ function HostsTab() {
 function TransferTab() {
   const x = xfer.value || {};
   return html`<div>
-    <div class="msg"><strong>Data transfer</strong><span style="display:block;margin-top:3px;font-size:.78rem;color:#7a82a4;font-weight:400">How values move between this machine and a worker. Applies to every notebook.</span></div>
+    <div class="msg"><strong>Data transfer</strong><span style="display:block;margin-top:3px;font-size:.78rem;color:var(--dim);font-weight:400">How values move between this machine and a worker. Applies to every notebook.</span></div>
     <div class="imrow"><label title="MB sent per round-trip when cached results move to a remote worker. Transfers ride their own channel, so this never delays cell results — it sets the round-trip granularity: smaller chunks bound per-chunk timeouts and let an abort land sooner on a slow uplink; bigger ones move data faster on a good link. Blank = default.">Transfer chunk size</label>
       <span class="rttr"><input id="rtxchunk" class="rtportin" type="number" min="0.1" step="0.5" placeholder=${x.effective_chunk_mb} value=${x.chunk_mb > 0 ? x.chunk_mb : ''} onChange=${commitXfer}/> <span class="pddim">MB / round-trip</span></span></div>
     <div class="imrow"><label title="When a notebook attaches to a remote worker, cached results are carried over only when moving them beats recomputing them — and never if one entry would take longer than this to transfer (the cell just recomputes remotely). The sync_memo tool always pushes everything. Blank = default.">Carry time budget</label>
@@ -203,8 +203,7 @@ function TransferTab() {
 const bg = document.getElementById('remotesbg');
 if (bg) render(html`<${Modal}/>`, bg);
 
-// Run-on pickers (open-notebook bar + import dialog) — same host store, mounted here.
-const om = document.getElementById('openrunon-mount'); if (om) render(html`<${RunOnPicker} id="openrunon"/>`, om);
+// Run-on picker for the import dialog, from the same host store.
 const im = document.getElementById('imrunon-mount'); if (im) render(html`<${RunOnPicker} id="imrunon"/>`, im);
 
 loadRunon();   // populate the pickers on page load (independent of the modal being opened)

@@ -1,11 +1,13 @@
 // ── History (time machine) ──────────────────────────────────────────────────
-// Durable, append-only edit history. The rail lists every checkpoint (👤 human /
-// 🤖 agent / 📝 external / ↩ restore / 🌱 open / · auto-draft); selecting one shows
+// Durable, append-only edit history. The rail lists every checkpoint, each marked
+// by its source (human / agent / external / restore / open / · auto-draft); selecting one shows
 // a line-diff of that step against its parent, and you can restore (non-destructive)
 // or ▶ replay the whole buildup. Sources are fetched lazily and cached by hash.
 let histEntries = [], histCurrent = '', histSel = '', histReplaying = false;
 const _histSrcCache = {};
-const _histIcon = { browser:'👤', agent:'🤖', external:'📝', restore:'↩', open:'🌱', auto:'·' };
+// Sprite icon (see _ic) per history source; `auto` saves wear a dim dot.
+const _HIST_ICON = { browser:'user', agent:'bot', external:'file-text', restore:'rotate-ccw', open:'folder-open' };
+const _histIcon = src => _HIST_ICON[src] ? _ic(_HIST_ICON[src]) : src === 'auto' ? '·' : '•';
 function _reltime(ts) {
   const s = Math.max(0, Date.now() / 1000 - ts);
   if (s < 60) return Math.floor(s) + 's ago';
@@ -148,7 +150,7 @@ function renderHistList() {
   el.innerHTML = histEntries.slice().reverse().map(e => {
     const cur = e.hash === histCurrent ? ' cur' : '', sel = e.hash === histSel ? ' sel' : '';
     const draft = e.kind === 'draft' ? ' draft' : '';
-    const icon = _histIcon[e.source] || '•';
+    const icon = _histIcon(e.source);
     return `<div class="hrow${cur}${sel}${draft}" onclick="histSelect('${e.hash}')">
       <span class="hsrc">${icon}</span>
       <span class="hlabel">${_esc(e.label)}${cur ? ' · now' : ''}</span>
@@ -206,7 +208,7 @@ async function histSelect(hash) {
           : `<span class="dl ${d.t}">${d.t === 'add' ? '+' : d.t === 'del' ? '-' : ' '} ${_esc(d.s)}</span>`).join('');
   const isCur = hash === histCurrent;
   document.getElementById('histprev').innerHTML =
-    `<div class="pvhead"><span>${_histIcon[e.source] || '•'} ${_esc(e.label)}</span>
+    `<div class="pvhead"><span>${_histIcon(e.source)} ${_esc(e.label)}</span>
        ${isCur ? '<span class="hint">current state</span>'
                : `<button class="hbtn" onclick="histRestore('${hash}')">↩ Restore this version</button>`}</div>${diff}`;
 }
@@ -224,14 +226,15 @@ async function histReplay() {
   const btn = document.getElementById('histplay');
   if (histReplaying) { histReplaying = false; return; }
   if (!histEntries.length) return;
-  histReplaying = true; btn.textContent = '⏹ Stop'; btn.classList.add('stop');
+  const label = btn.innerHTML;   // the idle "Replay" label, restored when the replay ends
+  histReplaying = true; btn.innerHTML = _ic('square') + ' Stop'; btn.classList.add('stop');
   for (const e of histEntries) {
     if (!histReplaying) break;
     await histSelect(e.hash);
     document.querySelector('.hrow.sel')?.scrollIntoView({ block: 'nearest' });
     await new Promise(r => setTimeout(r, 850));
   }
-  histReplaying = false; btn.textContent = '▶ Replay'; btn.classList.remove('stop');
+  histReplaying = false; btn.innerHTML = label; btn.classList.remove('stop');
 }
 
 // ── Source-reload banner (parent /src hot-reload) ─────────────────────────────
@@ -265,8 +268,8 @@ function showSrcReload(n) {
   // n>0: we mapped the edit to cells (Run affected, or Re-run all to be safe). n===0: a source def
   // changed but we couldn't pin it to any cell — never stay silent; lead with Re-run all.
   const msg = n > 0
-    ? `🔁 <b>Project source changed</b> — ~${n} cell${n === 1 ? '' : 's'} likely affected (our guess may be incomplete).`
-    : `🔁 <b>Project source changed</b> — couldn't tell which cells; re-run all to be safe.`;
+    ? `${_ic('refresh')} <b>Project source changed</b> — ~${n} cell${n === 1 ? '' : 's'} likely affected (our guess may be incomplete).`
+    : `${_ic('refresh')} <b>Project source changed</b> — couldn't tell which cells; re-run all to be safe.`;
   b.innerHTML =
     `<span class="msg">${msg}</span>` +
     (n > 0 ? `<button class="primary" id="srcrunaff">Run affected (${n})</button>` : '') +
@@ -280,7 +283,7 @@ function showSrcReload(n) {
 }
 function showSrcError(msg) {
   const b = document.getElementById('srcbanner'); b.className = 'srcbanner err';
-  b.innerHTML = `<span class="msg">⚠ <b>Source didn’t compile</b> — ${_esc(msg)}</span>` +
+  b.innerHTML = `<span class="msg">${_ic('alert')} <b>Source didn’t compile</b> — ${_esc(msg)}</span>` +
     `<button class="x" title="dismiss">✕</button>`;
   b.style.display = 'flex';
   b.querySelector('.x').onclick = hideSrcBanner;
@@ -594,7 +597,7 @@ let _scratchCells = [], _scUnread = 0;
 function _scPanelOpen() { const p = document.getElementById('scratchpanel'); return !!(p && p.classList.contains('open')); }
 function _scBadge(st) {
   return st === 'running' ? '<span class="scspin"></span>'
-       : st === 'errored' ? '<span class="scx">⚠</span>' : '<span class="scok">✓</span>';
+       : st === 'errored' ? `<span class="scx">${_ic('alert')}</span>` : '<span class="scok">✓</span>';
 }
 // "just now" / "2m ago" / "3h ago". Relative rather than a clock time because the question a
 // scratchpad answers is "is this the run I just did, or one from before lunch?" — and a wall clock

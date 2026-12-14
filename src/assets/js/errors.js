@@ -63,7 +63,7 @@ function _applyMissingPkg(c) {
   const parented = !!(typeof nbState !== 'undefined' && nbState && nbState.project);
   const b = document.createElement('div');
   b.className = 'pkgmissing'; b.dataset.pkg = pkg;
-  b.innerHTML = '<span class="pmicon">\u{1F4E6}</span><span class="pmtext"><b>' + pkg +
+  b.innerHTML = '<span class="pmicon">' + _ic('package') + '</span><span class="pmtext"><b>' + pkg +
     '</b> isn’t in this notebook’s environment.</span>' +
     '<button class="pmadd" onclick="installMissingPkg(\'' + pkg + '\',\'notebook\')" title="add to this notebook only">Add to notebook</button>' +
     (parented ? '<button class="pmadd alt" onclick="installMissingPkg(\'' + pkg + '\',\'project\')" title="add to the shared parent project">Add to project</button>' : '');
@@ -94,7 +94,7 @@ function _applyStaleCache(c) {
   if (existing) return;
   const b = document.createElement('div');
   b.className = 'pkgmissing pkgstale';
-  b.innerHTML = '<span class="pmicon">\u{1F4E6}</span><span class="pmtext">Compiled packages changed under this worker</span>' +
+  b.innerHTML = '<span class="pmicon">' + _ic('package') + '</span><span class="pmtext">Compiled packages changed under this worker</span>' +
     '<button class="pmadd" onclick="restartWorker()">Restart worker</button>';
   cellEl.insertBefore(b, cellEl.firstChild);
 }
@@ -114,7 +114,7 @@ function _applyOldSlate(c) {
   if (existing) return;
   const b = document.createElement('div');
   b.className = 'pkgmissing pkgoldslate';
-  b.innerHTML = '<span class="pmicon">\u{1F4E6}</span><span class="pmtext">Slate packages out of date</span>' +
+  b.innerHTML = '<span class="pmicon">' + _ic('package') + '</span><span class="pmtext">Slate packages out of date</span>' +
     '<button class="pmadd" onclick="updateSlateEnv(this)">Update KaimonSlate</button>';
   cellEl.insertBefore(b, cellEl.firstChild);
 }
@@ -186,7 +186,7 @@ const _ansi = s => (window.slateAnsiHtml ? window.slateAnsiHtml(s) : window.slat
 function _pkgInstallFail(msg) {
   const st = document.getElementById('pkginstallstatus'), sp = document.getElementById('pkginstallspin'),
         ac = document.getElementById('pkginstallactions');
-  if (st) { st.innerHTML = '⚠ ' + _ansi(String(msg == null ? '?' : msg)); st.style.color = 'var(--red)'; st.classList.add('failed'); }
+  if (st) { st.innerHTML = _ic('alert') + ' ' + _ansi(String(msg == null ? '?' : msg)); st.style.color = 'var(--red)'; st.classList.add('failed'); }
   if (sp) sp.style.display = 'none';
   if (ac) { ac.style.display = 'flex'; ac.innerHTML = '<button onclick="hidePkgInstalling()">Close</button>'; }
 }

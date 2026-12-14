@@ -6,7 +6,9 @@ Specialists settings in `slate.json`, both in your config home, so they apply in
 travel *in the `.jl`* so the notebook reopens the same way anywhere.
 
 Open it from **☰ → ⚙ Settings**, or ⌘K → *Settings*. ⌘K → *Settings: this notebook* opens the
-same dialog already on the second scope.
+same dialog already on the second scope. The hub's front page has a **Settings** button too, which
+opens the Global scope without the rows that configure a notebook's editor (Editor syntax, Match
+highlight, Editor keymap and the Keyboard section).
 
 A section list runs down the side and a search box sits above it. The search covers both scopes and
 matches tooltips and placeholders as well as visible text, so typing "vim", "trackpad" or "svg" finds
@@ -14,7 +16,7 @@ the setting even when the word is not its label.
 
 ## Global
 
-Six sections: Display, Appearance, Keyboard, Editing, Agent and Specialists.
+Seven sections: Display, Appearance, Notebooks, Keyboard, Editing, Agent and Specialists.
 
 **Display**
 
@@ -37,9 +39,16 @@ Six sections: Display, Appearance, Keyboard, Editing, Agent and Specialists.
 
 | Setting | Effect |
 | --- | --- |
-| **Theme** | The notebook UI's colour theme: Midnight (default), Graphite, Nord, Dracula, Solarized Dark, and the light Daylight and Solarized Light. |
+| **Theme** | Slate's colour theme, for the notebooks and the front page: Midnight (default), Graphite, Nord, Dracula, Solarized Dark, and the light Daylight and Solarized Light. |
 | **Chart renderer** | How interactive charts are drawn: *Auto* (each chart's own setting), *Canvas*, or *SVG*. See below. |
 | **Editor syntax** | Syntax-highlighting palette for the editor: Dark+, Monokai, Dracula, Nord, Tokyo Night, GitHub Dark, Gruvbox Dark, Solarized Dark, and the light One Light and Solarized Light. |
+
+**Notebooks**
+
+| Setting | Effect |
+| --- | --- |
+| **Run notebooks on** | Where a notebook runs when it is opened: this machine or one of your remote hosts. It is the hub's default run location, kept in `slate.json`, so every way of opening a notebook follows it. A notebook can still move from its own **Running on** picker. See [Remotes](remotes.md). |
+| **Launch worker on open** | On, opening a notebook starts its worker and runs it. Off, it opens inactive, showing its stored results, until you launch it from its status pill. Kept per browser. |
 
 **Keyboard**
 
@@ -145,8 +154,8 @@ It holds:
 - **Replay resolution** — read-only here, showing what the export dialog's
   [replay step](replay.md#exporting) decided. The panel is where you clear it.
 
-Whether a notebook runs its cells as it opens is not a config setting. It is chosen when the notebook
-is opened, from the front page's **Launch worker on open** checkbox.
+Whether a notebook runs its cells as it opens is not a per-notebook setting. It is the Global
+**Launch worker on open**, under Notebooks.
 
 Where a value crosses into other UI: the notebook's **run location** is the toolbar "Running on"
 picker (whole-notebook placement, [Remotes](remotes.md)), and its **regions** are the
