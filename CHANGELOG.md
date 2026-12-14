@@ -14,6 +14,10 @@ were written when they went out. They are marked.
 
 ### Fixed
 
+- A `{{ echart }}` value in a markdown cell is drawn when the cell renders. It used to appear only
+  after a theme or palette change. The deck fits such a chart to its slide, and leaving the deck
+  resizes it. Slate skips the redraw when the inline chart has not changed. It disposes the chart
+  when the cell renders again or you delete the cell.
 - A `[@fig:label]` on a slide, or in its speaker notes, prints the figure number in the slides PDF.
   It printed `(fig:label?)`, as if it were a citation with no entry.
 

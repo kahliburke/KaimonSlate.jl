@@ -920,7 +920,7 @@ window._reinitCharts = () => {
     // directly. A code cell's charts are owned by the Preact host (`chartRuntime.onGen` below), which
     // re-creates them by bumping a generation the component's effect depends on — disposing them from
     // underneath it would leave the component holding a dead instance.
-    document.querySelectorAll('.ichart').forEach(e => { if (e._inst) { try { e._inst.dispose(); } catch (_) {} e._inst = null; } });
+    document.querySelectorAll('.ichart').forEach(e => { if (e.__inst) { try { e.__inst.dispose(); } catch (_) {} e.__inst = null; } });
     window.chartRuntime.gen++;
     if (window.chartRuntime.onGen) window.chartRuntime.onGen();
     ((window.__slateState || {}).cells || []).forEach(c => { try { renderCharts(c); } catch (_) {} });
@@ -1029,7 +1029,7 @@ function _chartsUnchanged(c) {
   // markdown around it may have just been re-rendered from under us — leaving a fresh, empty div. A
   // cell is only skippable once every placeholder it has is backed by a live instance.
   const inline = document.querySelectorAll('#cell-' + c.id + ' .ichart');
-  for (let i = 0; i < inline.length; i++) if (!inline[i]._inst) return false;
+  for (let i = 0; i < inline.length; i++) if (!inline[i].__inst) return false;
   return true;
 }
 
