@@ -16,70 +16,14 @@ const gapi = async (method, path, body) => {
 };
 const _rlEsc = s => window.slateEscHtml(s);
 
-// Reflect the effective run-location into the toolbar pill (called from updateChrome on every state).
-// The pill's icon is an SVG from the sprite in notebook.html, so it swaps the <use> target, not text.
-function setRunLocIcon(name) {
-  const use = document.querySelector('#runlocicon use');
-  if (use) use.setAttribute('href', '#i-' + name);
-}
-
+// The toolbar launch pill (called from updateChrome on every state). It shows only while the notebook
+// is inactive (a dormant standalone with no worker); a live notebook's worker is shown by the worker
+// pill (workers.js), whose dock holds the run-location picker.
 function renderRunLoc(state) {
   const el = document.getElementById('runloc'); if (!el) return;
-  // INACTIVE (dormant standalone): by design no worker is running, so render a grey "click to launch"
-  // pill in place of the run-location/health chrome. The whole pill launches (onRunLocClick).
-  const caret = el.querySelector('.runloccaret');
-  if (state && state.inactive) {
-    el.style.display = '';   // reveal the pill even with no worker running (nothing else will here)
-    el.classList.add('inactive'); el.classList.remove('remote', 'reconnecting');
-    setRunLocIcon('pause');
-    document.getElementById('runloclabel').textContent = 'Inactive — click to launch';
-    const se = document.getElementById('runlocsrc'); if (se) se.style.display = 'none';
-    const rs = document.getElementById('runlocstat'); if (rs) rs.style.display = 'none';
-    if (caret) caret.style.display = 'none';   // no run-location picker while dormant
-    el.title = 'This notebook is dormant — no worker is running. Click to launch its live environment.';
-    return;
-  }
-  el.classList.remove('inactive');
-  if (caret) caret.style.display = '';
-  closeLaunchPop();   // a launch flipped it live — dismiss any lingering launch popover
-  const loc = (state && state.runLocation) || '';
-  const src = (state && state.runLocationSource) || 'default';
-  // A hub with no compute gate cannot honour a run-location: every remote path is behind
-  // `gate_available()`, so the notebook runs HERE whatever the picker says. Showing the requested
-  // host would be reporting a destination that is not being used — so the pill reads local, and
-  // says why on hover. `remoteAvailable` is absent on an older server, hence the `!== false`.
-  const canRemote = !state || state.remoteAvailable !== false;
-  const wanted = loc ? loc.split(',')[0] : '';
-  const host = canRemote ? wanted : '';
-  const refused = !canRemote && !!wanted;
-  el.classList.toggle('refused', refused);
-  setRunLocIcon(refused ? 'alert' : host ? 'server' : 'monitor');
-  // Worker-health overlay: while the worker is (re)provisioning/connecting — a restart, a fresh remote
-  // spawn, or a genuine disconnect of a runnable notebook — the pill must NOT sit there looking
-  // connected. It goes amber and pulses with "· starting…"/"· reconnecting…" so a slow remote respawn
-  // is visible here (this is the pill people watch), not just on the small worker dot.
-  const w = (state && state.worker) || {};
-  const runnable = ((state && state.cells) || []).some(c => kindInfo(c.kind).evaluates);
-  const busy = !!(state && state.hydrating) || (w.kind === 'gate' && !w.connected && runnable);
-  const suffix = busy ? (state.hydrating ? ' · starting…' : ' · reconnecting…') : '';
-  document.getElementById('runloclabel').textContent = (host || 'local') + suffix;
-  el.classList.toggle('remote', !!host);
-  el.classList.toggle('reconnecting', busy);
-  const srcTxt = src === 'session' ? 'session' : src === 'notebook' ? 'saved' : src === 'global' ? 'global' : '';
-  // When the location is refused, the badge would read "local · saved" — which describes the
-  // setting being IGNORED, next to the place actually being used. Say what happened instead.
-  const badge = refused ? 'not ' + wanted : srcTxt;
-  const se = document.getElementById('runlocsrc'); se.textContent = busy ? '' : badge; se.style.display = (!busy && badge) ? '' : 'none';
-  // While starting/reconnecting, hide the cpu·rss stat too — showing "starting… 0% · 694MB" is
-  // self-contradictory (the numbers are meaningless mid-boot) and clutters the pill.
-  const rs = document.getElementById('runlocstat'); if (rs) rs.style.display = busy ? 'none' : '';
-  el.title = busy ? ((host ? ('worker on ' + host) : 'local worker') + ' — ' +
-                     (state.hydrating ? 'starting up (provisioning / connecting)…' : 'reconnecting…'))
-           : refused ? ('This notebook is set to run on ' + wanted + ' (' + (srcTxt || 'set') +
-                        '), but this hub has no compute gate, so it is running LOCALLY. ' +
-                        'Remote execution needs the Kaimon host.')
-           : host ? ('worker runs on ' + host + ' (' + (srcTxt || 'set') + ') — click to change')
-                  : 'worker runs locally — click to run it on another machine';
+  const inactive = !!(state && state.inactive);
+  el.style.display = inactive ? '' : 'none';
+  if (!inactive) closeLaunchPop();   // a launch flipped it live: dismiss a lingering launch popover
 }
 
 async function toggleRunLoc(ev) {
@@ -250,15 +194,8 @@ document.addEventListener('keydown', e => {
   const bg = document.getElementById('runlocbg');
   if (e.key === 'Escape' && bg && bg.classList.contains('show')) { e.stopPropagation(); closeRunLoc(); }
 }, true);
-// Pill click dispatcher: a dormant (inactive) notebook opens the launch popover (2-click launch);
-// a live one opens or closes the worker dock.
-function onRunLocClick(ev) {
-  // Use the pill's OWN class (set by renderRunLoc) — authoritative and local, unlike the `nbState`
-  // global which isn't reliably present on `window` here.
-  const el = document.getElementById('runloc');
-  if (el && el.classList.contains('inactive')) { toggleLaunchPop(ev); return; }
-  toggleWorkerDock('', ev);
-}
+// The pill is only shown while inactive, so a click opens the launch popover (2-click launch).
+function onRunLocClick(ev) { toggleLaunchPop(ev); }
 // The launch popover expands under the pill (like the worker-status panel): FIRST click on the pill
 // opens it with the precompile heads-up; the "Launch" button here is the deliberate SECOND click.
 function toggleLaunchPop(ev) {

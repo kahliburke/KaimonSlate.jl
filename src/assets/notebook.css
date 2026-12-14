@@ -2470,21 +2470,11 @@ body.dag-open.dag-bottom .page { padding-bottom:calc(var(--dagh, 42vh) + 40px); 
 .topmenu button:hover, .topmenu a:hover { background:var(--bg3); color:var(--accent); }
 .topmenu hr { border:none; border-top:1px solid var(--bg3); margin:4px 6px; }
 
-/* ── Run-location toolbar pill + picker ─────────────────────────────────────────── */
+/* ── Launch pill (inactive notebook) + run-location picker ─────────────────────────────────────────── */
 .runloc { display:inline-flex; align-items:center; gap:5px; flex:0 0 auto; cursor:pointer;
   padding:2px 8px; border-radius:7px; font-size:.8rem; color:var(--dim);
   border:1px solid var(--border); background:var(--bg3); white-space:nowrap; user-select:none; }
 .runloc:hover { color:var(--text); border-color:color-mix(in srgb, var(--accent) 45%, var(--border)); }
-.runloc.remote { color:var(--text); border-color:color-mix(in srgb, var(--green) 55%, var(--border));
-  background:color-mix(in srgb, var(--green) 12%, var(--bg3)); }
-/* Worker (re)provisioning/connecting — amber + pulse so a slow respawn is visible here, not green. */
-.runloc.reconnecting { color:#e8a13f; border-color:color-mix(in srgb, #e8a13f 55%, var(--border));
-  background:color-mix(in srgb, #e8a13f 12%, var(--bg3)); animation:btnpulse 1.1s ease-in-out infinite; }
-/* A run-location this hub cannot honour (no compute gate): the notebook IS running, just not where it
-   was told to. Muted yellow like `.degraded`, deliberately not the amber `.reconnecting` pulse —
-   nothing is in flight, the setting is simply not in effect. */
-.runloc.refused { color:#c2b158; border-color:color-mix(in srgb, #c2b158 55%, var(--border));
-  background:color-mix(in srgb, #c2b158 12%, var(--bg3)); }
 /* Dormant standalone — no worker by design; a calm grey "click to launch" chip (a gentle hover cue). */
 .runloc.inactive { color:var(--dim); border-color:var(--border); border-style:dashed;
   background:color-mix(in srgb, var(--dim) 8%, var(--bg3)); }
@@ -2503,13 +2493,8 @@ body.dag-open.dag-bottom .page { padding-bottom:calc(var(--dagh, 42vh) + 40px); 
   background:var(--bg3); border:1px solid var(--border); }
 .launchpop-row { display:flex; gap:8px; justify-content:flex-end; padding:10px 14px;
   border-top:1px solid var(--border); background:var(--bg); }
-.runloc .runlocsrc { color:var(--dim); font-size:.72rem; }
-.runloc .runloccaret { color:var(--dim); font-size:.7rem; }
 .runlocmodal { max-width:520px; max-height:82vh; overflow-y:auto; }
-/* The ▾ caret is now its own click target (run-location picker) — make it feel clickable. */
-.runloc .runloccaret { cursor:pointer; padding:0 3px; border-radius:4px; }
-.runloc .runloccaret:hover { color:var(--text); background:color-mix(in srgb, var(--accent) 22%, transparent); }
-/* Region worker pills next to #runloc — same shape; click → the worker log/status popup. */
+/* Worker pill — same shape as the launch pill; click → the worker log/status popup. */
 #workerpills { display:inline-flex; align-items:center; gap:6px; margin-left:6px; }
 .wpill { display:inline-flex; align-items:center; gap:5px; flex:0 0 auto; cursor:pointer;
   padding:2px 8px; border-radius:7px; font-size:.8rem; color:var(--text); white-space:nowrap; user-select:none;
@@ -2517,14 +2502,13 @@ body.dag-open.dag-bottom .page { padding-bottom:calc(var(--dagh, 42vh) + 40px); 
 .wpill:hover { border-color:color-mix(in srgb, var(--accent) 55%, var(--border)); }
 /* Compact at-a-glance load on the pill face (cpu% · rss); full breakdown is in the popup. */
 .wstat { color:var(--dim); font-size:.72rem; font-family:var(--mono,ui-monospace,monospace); font-variant-numeric:tabular-nums; }
-#runlocstat { font-variant-numeric:tabular-nums; }
 .wstat:empty { display:none; }
 .wpill.reconnecting { color:#e8a13f; border-color:color-mix(in srgb, #e8a13f 55%, var(--border));
   background:color-mix(in srgb, #e8a13f 12%, var(--bg3)); animation:btnpulse 1.1s ease-in-out infinite; }
 /* Degraded: still connected but missing liveness pings — a MUTED-yellow early warning (no pulse; it's a
    heads-up that trouble may be coming, not an active respawn). Distinct from the amber .reconnecting
    (worker actually dropped / reconnecting). */
-.wpill.degraded, .runloc.degraded { color:#c2b158; border-color:color-mix(in srgb, #c2b158 55%, var(--border));
+.wpill.degraded { color:#c2b158; border-color:color-mix(in srgb, #c2b158 55%, var(--border));
   background:color-mix(in srgb, #c2b158 12%, var(--bg3)); }
 /* Two classes deep on purpose: `.wchip` is declared LATER in this sheet, so a single-class
    `.wchip-warn` loses the tie on `white-space` and the note reverts to the metric chip's `nowrap` —
@@ -4143,12 +4127,9 @@ body.record-plain .srec-plain { display:block; }
 .topbar .tbicon { width:var(--tb-h); padding:0; }
 /* Labels dropped to icons (data-actions="icons", fitTopbarActions in core.js): the buttons go square. */
 .topbar[data-actions="icons"] .topbar-actions > button { width:var(--tb-h); padding:0; }
-.topbar .runloc { height:var(--tb-h); box-sizing:border-box; padding:0 6px 0 10px; gap:6px; line-height:1;
+.topbar .runloc { height:var(--tb-h); box-sizing:border-box; padding:0 10px; gap:6px; line-height:1;
   font-size:.82rem; }
 .topbar .runloc .ic { width:14px; height:14px; }
-.topbar .runloc .runloccaret { display:inline-flex; align-items:center; justify-content:center;
-  width:18px; height:18px; padding:0; }
-.topbar .runloc .runloccaret .ic { width:13px; height:13px; }
 .topbar .scratchrun { height:var(--tb-h); box-sizing:border-box; line-height:1; }
 .topbar .scratchrun .ic { width:14px; height:14px; }
 /* Search bar → command palette. It leads the action group at a fixed width, so fitTopbarActions

@@ -63,8 +63,8 @@
   <span id="wdot" class="wdot" title=""></span>
   <h1 id="title" onclick="toggleFiles()" title="open Files — edit this notebook's package source" style="cursor:pointer">Notebook</h1>
   <span id="runpill" class="runpill" style="display:none" onclick="onPillClick()" title="run status — click for the activity log (or to jump through errors)"></span>
-  <span id="runloc" class="runloc" style="display:none" onclick="onRunLocClick(event)" title="worker — click for its live log &amp; status">
-    <svg id="runlocicon" class="ic"><use href="#i-monitor"/></svg><span id="runloclabel">local</span><span id="runlocsrc" class="runlocsrc" style="display:none"></span><span id="runlocstat" class="wstat"></span><span class="runloccaret" onclick="toggleRunLoc(event)" title="change where this notebook runs"><svg class="ic"><use href="#i-chevron-down"/></svg></span></span><span id="workerpills"></span>
+  <span id="runloc" class="runloc inactive" style="display:none" onclick="onRunLocClick(event)" title="No worker is running. Click to launch.">
+    <svg class="ic"><use href="#i-pause"/></svg><span>Inactive — click to launch</span></span><span id="workerpills"></span>
   <span id="healthbadge" class="healthbadge" style="display:none" onclick="window.__healthToggle && window.__healthToggle()" title="watchdog health — stalls &amp; runaway workers; click for details + recovery"></span>
   <!-- Batch sweeps. Work that runs AWAY from this notebook and outlives a cell, so a per-cell
        indicator cannot answer "what is this notebook doing" — that belongs up here with the other
