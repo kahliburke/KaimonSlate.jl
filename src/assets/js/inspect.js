@@ -203,7 +203,7 @@ function _evalSafeJson(v) {
 async function _slateEvalJs(reqid, code) {
   const out = { reqid, ok: false, result: 'null', error: '' };
   // Track the action in the chat panel so the user sees what's being run in their tab.
-  const logm = (typeof logAgentAction === 'function') ? logAgentAction('🧩 eval JS', code) : null;
+  const logm = (typeof logAgentAction === 'function') ? logAgentAction('eval JS', code, 'blocks') : null;
   try {
     let v = (0, eval)(code);                                     // indirect eval → global scope
     if (v && typeof v.then === 'function') v = await v;          // await a returned Promise
@@ -211,7 +211,7 @@ async function _slateEvalJs(reqid, code) {
   } catch (e) { out.error = String((e && e.stack) || e); }
   if (logm) {
     logm.done = true;
-    if (!out.ok) logm.text = '⚠ eval JS (error)';
+    if (!out.ok) { logm.text = 'eval JS (error)'; logm.icon = 'alert'; }
     logm.result = out.ok ? out.result : out.error;   // surface the returned value / error in the panel
     logm.resultErr = !out.ok;
     if (typeof renderAgentMsgs === 'function') renderAgentMsgs();

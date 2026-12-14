@@ -115,7 +115,7 @@
     }
     box.innerHTML = sites.map(s => {
       const nm = esc(s.name), tgts = (s.targets || []).length ? esc(s.targets.join(', ')) : 'local only';
-      // A site can have ONE front page. If a DIFFERENT notebook already holds it, note who — ★ replaces it.
+      // A site can have ONE front page. If a DIFFERENT notebook already holds it, note who — the star replaces it.
       const otherHome = (s.hasHome && s.homeTitle) ? s.homeTitle : '';
       const starTitle = otherHome ? ('Make this the front page — replaces “' + otherHome + '”') : 'Make this notebook the site’s front page (home)';
       return '<div class="pubsite' + (s.member ? ' is-member' : '') + '">'
@@ -124,7 +124,7 @@
         + '<span class="publ">' + esc(s.title || s.name) + '</span> <span class="pubdim">' + tgts + '</span></label>'
         + '<label class="pubpick" title="' + esc(starTitle) + '" style="opacity:' + (s.member ? '1' : '.4') + '">'
         + '<input type="checkbox" ' + (s.isHome ? 'checked' : '') + (s.member ? '' : ' disabled')
-        + ' onchange="pubToggleHome(' + window.slateJsArg(s.name) + ', this.checked)"/> ★ front page</label>'
+        + ' onchange="pubToggleHome(' + window.slateJsArg(s.name) + ', this.checked)"/> ' + _ic('star') + ' front page</label>'
         + (otherHome ? '<span class="pubdim" style="font-size:.72rem" title="Current front page">↩ ' + esc(otherHome) + '</span>' : '')
         + (s.member ? '<button class="pubmini" title="Build this notebook into the site\'s local copy. Deploying is Sync, in the Publishing manager." onclick="pubPublishSite(' + window.slateJsArg(s.name) + ')">⇪ Stage</button>' : '')
         + (s.url ? ' <a class="publink" href="' + esc(s.url) + '" target="_blank" rel="noopener">open ↗</a>' : '')
@@ -234,7 +234,7 @@
   function renderPlacement() {
     if (!el('pubplacement')) return;    // placement hint belonged to the removed GitHub-repo section
     el('pubplacement').innerHTML = isHome()
-      ? '🏠 Tagged <b>home</b> — publishes as the site\'s front page (root).'
+      ? _ic('home') + ' Tagged <b>home</b> — publishes as the site\'s front page (root).'
       : 'Publishes as a card at <b>/' + esc((_doc && _doc.slug) || '') + '/</b> under the target\'s home page.';
   }
 

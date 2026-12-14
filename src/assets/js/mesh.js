@@ -21,31 +21,31 @@ const style = document.createElement('style');
 style.textContent = `
   .meshbg{position:fixed;inset:0;z-index:140;display:flex;align-items:center;justify-content:center;
     background:rgba(6,8,14,.6);backdrop-filter:blur(2px);}
-  .meshcard{width:min(560px,92vw);max-height:88vh;overflow:auto;background:#141828;border:1px solid #2a2e40;
-    border-radius:14px;box-shadow:0 18px 54px rgba(0,0,0,.55);padding:18px 20px;color:#d4d8e8;}
-  .meshcard h3{margin:0 0 4px;font-size:1.02rem;color:#eef1fb;display:flex;align-items:center;gap:8px;}
-  .meshcard h3 .meshicon{color:#7cc0ff;}
-  .meshcard .meshp{font-size:.82rem;line-height:1.45;color:#c2c8dc;margin:6px 0 10px;}
-  .meshcard .meshsec{font-size:.66rem;text-transform:uppercase;letter-spacing:.05em;color:#8a90a8;margin:12px 0 4px;}
+  .meshcard{width:min(560px,92vw);max-height:88vh;overflow:auto;background:var(--bg2);border:1px solid var(--border);
+    border-radius:14px;box-shadow:0 18px 54px rgba(0,0,0,.55);padding:18px 20px;color:var(--text);}
+  .meshcard h3{margin:0 0 4px;font-size:1.02rem;color:var(--hi);display:flex;align-items:center;gap:8px;}
+  .meshcard h3 .meshicon{color:var(--info);}
+  .meshcard .meshp{font-size:.82rem;line-height:1.45;color:var(--text);margin:6px 0 10px;}
+  .meshcard .meshsec{font-size:.66rem;text-transform:uppercase;letter-spacing:.05em;color:var(--text2);margin:12px 0 4px;}
   .meshpairs{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px;}
-  .meshpairs li{background:#1b2133;border:1px solid #2a3047;border-radius:8px;padding:7px 10px;font-size:.86rem;}
-  .meshpairs b{color:#eef1fb;font-weight:600;}
-  .meshhost{color:#8a90a8;font-size:.74rem;font-family:Menlo,monospace;}
-  .meshamp{color:#7cc0ff;margin:0 6px;}
-  .meshinstalls{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:3px;font-size:.8rem;line-height:1.4;color:#c2c8dc;}
-  .meshinstalls b{color:#dfe4f2;font-weight:600;}
-  .meshwarn{margin:10px 0 0;font-size:.78rem;color:#e8a13f;background:rgba(232,161,63,.1);
-    border:1px solid rgba(232,161,63,.28);border-radius:8px;padding:7px 10px;}
-  .meshdim{font-size:.76rem;color:#7a8098;line-height:1.4;margin:12px 0 0;}
-  .meshbuild{display:flex;align-items:center;gap:8px;margin-top:14px;font-size:.8rem;color:#c9d0e6;
-    font-family:Menlo,ui-monospace,monospace;background:rgba(43,108,255,.10);border:1px solid rgba(43,108,255,.30);
+  .meshpairs li{background:var(--bg3);border:1px solid var(--border2);border-radius:8px;padding:7px 10px;font-size:.86rem;}
+  .meshpairs b{color:var(--hi);font-weight:600;}
+  .meshhost{color:var(--text2);font-size:.74rem;font-family:Menlo,monospace;}
+  .meshamp{color:var(--info);margin:0 6px;}
+  .meshinstalls{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:3px;font-size:.8rem;line-height:1.4;color:var(--text);}
+  .meshinstalls b{color:var(--hi);font-weight:600;}
+  .meshwarn{margin:10px 0 0;font-size:.78rem;color:var(--warn);background:color-mix(in srgb, var(--warn) 10%, transparent);
+    border:1px solid color-mix(in srgb, var(--warn) 28%, transparent);border-radius:8px;padding:7px 10px;}
+  .meshdim{font-size:.76rem;color:var(--dim);line-height:1.4;margin:12px 0 0;}
+  .meshbuild{display:flex;align-items:center;gap:8px;margin-top:14px;font-size:.8rem;color:var(--text);
+    font-family:Menlo,ui-monospace,monospace;background:color-mix(in srgb, var(--accent) 10%, transparent);border:1px solid color-mix(in srgb, var(--accent) 30%, transparent);
     border-radius:8px;padding:7px 10px;}
   .meshacts{display:flex;justify-content:flex-end;gap:9px;margin-top:16px;}
-  .meshbtn{font-size:.82rem;padding:7px 15px;border-radius:9px;cursor:pointer;border:1px solid #2f3550;
-    background:#1c2136;color:#c6ccdd;}
-  .meshbtn:hover{background:#242a44;}
-  .meshbtn.primary{background:#2b6cff;border-color:#2b6cff;color:#fff;font-weight:600;}
-  .meshbtn.primary:hover{background:#3a79ff;}
+  .meshbtn{font-size:.82rem;padding:7px 15px;border-radius:9px;cursor:pointer;border:1px solid var(--border);
+    background:var(--bg3);color:var(--text);}
+  .meshbtn:hover{background:var(--border2);}
+  .meshbtn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600;}
+  .meshbtn.primary:hover{background:color-mix(in srgb, var(--accent) 85%, var(--strong));}
   .meshbtn[disabled]{opacity:.55;cursor:default;}
   .meshspin{display:inline-block;width:12px;height:12px;border:2px solid rgba(255,255,255,.4);
     border-top-color:#fff;border-radius:50%;animation:meshspin .7s linear infinite;vertical-align:-2px;margin-right:6px;}
@@ -108,7 +108,7 @@ function MeshConsent() {
         <li>a locked‑down <b>grant</b> on the source authorizing a forward to <b>only</b> its blob port — no shell, no other ports</li>
         <li>a <b>host‑key pin</b> so the bridge never trusts a host on first sight</li>
       </ul>
-      ${unreachable.length ? html`<div class="meshwarn">⚠ currently unreachable over SSH: ${unreachable.join(', ')} — arming will fail until it's back.</div>` : null}
+      ${unreachable.length ? html`<div class="meshwarn"><svg class="ic"><use href="#i-alert"/></svg> currently unreachable over SSH: ${unreachable.join(', ')} — arming will fail until it's back.</div>` : null}
       <p class="meshdim">Decline and transfers still work — they route through the hub relay, just slower. You can
         connect later from the DAG's <b>⇄ peer routing plan</b>.</p>
       ${b ? html`<div class="meshbuild"><span class="meshspin"></span>${buildStatus.value || 'connecting…'}</div>` : null}

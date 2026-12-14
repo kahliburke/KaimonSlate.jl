@@ -283,7 +283,11 @@
   // A machine is a region of its own name; a variant names the machine it narrows. Every picker
   // shows the two apart the same way.
   const regionKind = (r) => !r || !r.machine ? 'region' : r.machine === r.name ? 'machine' : 'variant';
-  const regionIcon = (r) => regionKind(r) === 'machine' ? '🖥' : '🖧';
+  // A region's icon: a machine draws as a monitor, a region (or variant) as a server. `regionIconName`
+  // is the sprite name for templates that write the <svg> themselves (htm); `regionIcon` is ready
+  // markup for string-built HTML. Neither belongs in plain text (an <option> label, a title).
+  const regionIconName = (r) => regionKind(r) === 'machine' ? 'monitor' : 'server';
+  const regionIcon = (r) => (window._ic ? window._ic(regionIconName(r)) : '');
   const regionLabel = (r) => regionKind(r) === 'variant' ? r.name + ' · ' + r.machine : r.name;
 
   // ── what a telemetry sample says ──────────────────────────────────────────────────────────────
@@ -321,7 +325,7 @@
   const model = {
     subscribe,
     reading, coresText, sampleCores,
-    regionKind, regionIcon, regionLabel,
+    regionKind, regionIcon, regionIconName, regionLabel,
     getWorkers, getWorker, workerList, applyTelemetry,
     getFacts, workersOf, sessions, session, hubNow, connectFacts, pageNotebook,
     walltimeLeft, idleFor, asRosterEntry, sampleOf, regions, parked, refresh: _resync, _applyFrame, _setPageNotebook,

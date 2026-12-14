@@ -118,8 +118,8 @@ function PrepareDialog() {
         ${steps ? StepList(steps, running ? s.preparing.now : 0, running ? s.preparing.last_output : 0)
                 : html`<div class="rppprepsteps">${(d.planned || []).map(t => html`<div class="rppprepstep planned"><span class="rppprepmark">·</span><span class="rppprepname">${t}</span></div>`)}</div>`}
         ${done ? html`<div class=${rec.ok && !hasWarnings(rec) ? 'rppsysok rpres' : 'rppsyswarn rpres'}>${
-            !rec.ok ? '⚠ finished with failures'
-            : hasWarnings(rec) ? '⚠ prepared, with warnings'
+            !rec.ok ? html`<svg class="ic"><use href="#i-alert"/></svg> finished with failures`
+            : hasWarnings(rec) ? html`<svg class="ic"><use href="#i-alert"/></svg> prepared, with warnings`
             : begun.value && d.notebook ? '✓ prepared — the waiting cells are running' : '✓ prepared'} · ${new Date(rec.prepared_at * 1000).toLocaleString()}</div>` : null}
         </div>
       </div>

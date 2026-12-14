@@ -270,9 +270,21 @@ document.getElementById('cmdbg').addEventListener('mousedown', e => { if (e.targ
 // `!` is legal at the end of a bare Julia identifier (`cut!`, `assign!`), not just in a dotted segment —
 // without it, a `!`-suffixed name skipped the live `?name` lookup and only hit the semantic index (which
 // misses newly-defined / not-yet-indexed symbols), so you'd have to qualify it (`NeuroDSL.cut!`) to resolve.
-const _IDENT_RE = /^[A-Za-z_][A-Za-z0-9_!]*(\.[A-Za-z_][A-Za-z0-9_!]*)*$/;
+// A macro (`@bind`, `Mod.@time`) takes its `@` on the last segment.
+const _IDENT_RE = /^(?:[A-Za-z_][A-Za-z0-9_!]*\.)*@?[A-Za-z_][A-Za-z0-9_!]*$/;
 const _NOLINK = new Set(['true','false','nothing','missing','end','function','for','while','if','x','i','n','a','b']);
-const _DOC_HINT = '<li class="dochint">Describe an API in plain words — e.g. “draw a heatmap” — or type an exact name / module (e.g. <code>LinearAlgebra</code>) to browse it.</li>';
+// No query → the names people look up most, one click each: Slate's own controls and charts, then
+// everyday Base functions. All resolve through the live `?name` lookup on any hub (no semantic index
+// needed). The hint is a short gloss so the list scans without opening anything.
+const _DOC_FAQ = [
+  ['@bind', 'bind a control to a variable'], ['Slider', 'numeric control'], ['Select', 'dropdown control'],
+  ['Toggle', 'on / off switch'], ['Button', 'click trigger'], ['echart', 'interactive chart'],
+  ['slate_table', 'sortable table'], ['map', 'transform each item'], ['filter', 'keep matching items'],
+  ['sort', 'order a collection'], ['push!', 'append an item'], ['Dict', 'key → value map'],
+];
+const _DOC_HINT = '<li class="docfaq"><div class="docfaqhdr">Common lookups</div><div class="docfaqgrid">' +
+  _DOC_FAQ.map(([n, d]) => `<button class="faqitem" data-name="${n}"><code>${n}</code><span>${d}</span></button>`).join('') +
+  '</div></li>';
 
 // History of "views". A view = { q, results, sel, rec }; rec=null shows results[sel].
 let _hist = [], _hpos = -1, _docMin = true;
@@ -408,6 +420,11 @@ function _renderView() {
   const bb = document.getElementById('docback2'), fb = document.getElementById('docfwd');
   if (bb) bb.disabled = _hpos <= 0; if (fb) fb.disabled = _hpos >= _hist.length - 1;
   const inp = document.getElementById('docin'); if (v && document.activeElement !== inp && inp.value !== v.q) inp.value = v.q;
+  // With nothing in the detail pane the panel shrinks to a compact card (.empty) instead of holding a
+  // 960×600 frame open; results widen it to the full two-pane view.
+  const dp = document.getElementById('docpanel');
+  dp.classList.toggle('empty', !v || !v.q || !v.results.length);
+
   if (!v || !v.q) ul.innerHTML = _DOC_HINT;
   else if (!v.results.length) ul.innerHTML = '<li class="docempty">No matches — try different words.</li>';
   else ul.innerHTML = v.results.map((r, i) => {
@@ -581,7 +598,8 @@ function _docPick() {
   if (ed) { edInsert(selectedId, r.name.replace(/^.*\./, '')); minimizeDocs(); }
   else if (navigator.clipboard) { navigator.clipboard.writeText((r.module ? r.module + '.' : '') + r.name).catch(() => {}); }
 }
-// List: click selects; double-click inserts.
+// List: click selects; double-click inserts. A common-lookup row opens that name.
+document.getElementById('doclist').addEventListener('click', e => { const f = e.target.closest('.faqitem'); if (f) openDocsFor(f.dataset.name); });
 document.getElementById('doclist').addEventListener('mousedown', e => { const li = e.target.closest('li'); if (li && li.dataset.i !== undefined) { e.preventDefault(); _select(+li.dataset.i); document.getElementById('docin').focus(); } });
 document.getElementById('doclist').addEventListener('dblclick', e => { const li = e.target.closest('li'); if (li && li.dataset.i !== undefined) { _select(+li.dataset.i); _docPick(); } });
 // Detail: drill into an export chip or a doc link (signature type / inline ref). Also
@@ -607,6 +625,13 @@ let _docDebounce = null, _docSugDebounce = null;
 const _docCompleteDelay = () => { const n = parseInt(localStorage.getItem('slateCompleteDelay'), 10); return Number.isFinite(n) ? n : 250; };
 document.getElementById('docin').addEventListener('input', () => {
   clearTimeout(_docDebounce); clearTimeout(_docSugDebounce);
+  // Cleared box → back to the common lookups at once. The settled-query rule below skips an empty
+  // query, which left the previous results (or "No matches") standing under an empty box.
+  if (!document.getElementById('docin').value.trim()) {
+    _docSugSeq++; _docHideSug();                   // disown any suggest still in flight
+    if (_docLastQ !== '') _runDocSearch();
+    return;
+  }
   _docSugDebounce = setTimeout(_docSuggest, _docCompleteDelay());
   _docDebounce = setTimeout(() => {
     const q = document.getElementById('docin').value.trim();
@@ -628,7 +653,11 @@ document.getElementById('docin').addEventListener('input', () => {
 // and the arrows keep driving the results list, so a reader who never wants names never notices this.
 let _docCands = [], _docSelIdx = -1;
 const _docsug = () => document.getElementById('docsug');
-function _docHideSug() { _docCands = []; _docSelIdx = -1; const d = _docsug(); if (d) d.style.display = 'none'; }
+function _docHideSug() {
+  _docCands = []; _docSelIdx = -1;
+  const d = _docsug(); if (d) d.style.display = 'none';
+  document.getElementById('docpanel').classList.remove('sugopen');
+}
 function _docPaintSug() {
   const d = _docsug(); if (!d) return;
   if (!_docCands.length) { _docHideSug(); return; }
@@ -636,6 +665,7 @@ function _docPaintSug() {
     `<div class="${i === _docSelIdx ? 'on' : ''}" data-i="${i}">` +
     `<span>${_escc(c.text)}</span><span class="dsk">${_escc(c.kind)}</span></div>`).join('');
   d.style.display = 'block';
+  document.getElementById('docpanel').classList.add('sugopen');
   const on = d.children[_docSelIdx]; if (on) on.scrollIntoView({ block: 'nearest' });
 }
 // The token being completed: the trailing dotted identifier.

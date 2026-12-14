@@ -167,14 +167,16 @@ function search_docs(query::AbstractString; limit::Int = 8, modules::AbstractVec
                             "format" => "structured", "embedding_model" => _DOCS_MODEL,
                             "limit" => limit * 4)
     isempty(modules) || (args["filters"] = Dict("module" => String[string(m) for m in modules]))
-    hits = try
-        _kt_json(_kt(:search_code, args))
-    catch
-        return Dict{String,Any}[]   # search index unavailable → no docs (caller falls back to lexical UI)
-    end
+    hits = _docs_hits(args)
+    # The semantic arm needs the embedding model; without it the tool answers with a message rather
+    # than hits, and the lexical arm alone still finds names and words in the docstrings.
+    hits isa AbstractVector || (hits = _docs_hits(merge(args, Dict{String,Any}("mode" => "lexical"))))
     hits isa AbstractVector || return Dict{String,Any}[]
     return _drop_tail(first(_best_per_symbol(Dict{String,Any}[_doc_record(h) for h in hits]), limit))
 end
+
+# The structured hits of one `search_code` call, or `nothing` when the call fails or answers with text.
+_docs_hits(args) = try; _kt_json(_kt(:search_code, args)); catch; nothing; end
 
 # One row per symbol, keeping its best-scoring chunk, in descending score order. A symbol matched
 # through several of its sections is one answer, not several.

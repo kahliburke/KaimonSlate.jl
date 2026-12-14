@@ -775,7 +775,7 @@ window.Slate.runFragment = function (scriptEl, fn) {
     console.error(e);
     try {
       const b = document.createElement('pre'); b.className = 'web-err';
-      b.textContent = '⚠ ' + ((e && e.stack) || e);
+      b.innerHTML = window._ic('alert') + ' ' + window.slateEscHtml((e && e.stack) || e);
       (root || document.body).appendChild(b);
     } catch (_) {}
   });
@@ -1982,6 +1982,12 @@ function fitTopbarActions() {
   const cs = getComputedStyle(tb);
   const avail = tb.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
   tb.dataset.actions = 'full';   // measure the buttons with their labels present
+  // The command-search field gives way first: when the lead and the full action group would not share
+  // one row, it drops to its icon, so the bar only wraps where it would without the field.
+  tb.dataset.search = 'full';
+  const lead = tb.querySelector('.topbar-lead');
+  const gap = parseFloat(cs.columnGap) || 0;
+  if (lead && _rowWidth(lead) + gap + _rowWidth(actions) > avail) tb.dataset.search = 'icon';
   tb.dataset.actions = _rowWidth(actions) > avail ? 'icons' : 'full';
 }
 // One relayout pass: set the collapse for the current width, then re-measure the drawer offsets against

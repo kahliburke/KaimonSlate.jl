@@ -1,0 +1,78 @@
+/* ── Slate UI themes. The palette every page draws from: the notebook (notebook.css), the hub's front
+   page (index.html) and shared.css all colour through these variables and nothing else.
+   `:root` is the default ("Midnight"); each other theme overrides the variables in an
+   `html[data-slate-theme="…"]` block, set by setSlateTheme (js/theme.js) and saved as `slateTheme`.
+   The list of themes is SLATE_UI_THEMES in js/theme.js, and the Makie mirror is SLATE_PALETTES in
+   slate_look.jl: a theme added here goes in both.
+   --strong: high-emphasis text (headings, hover); --rowstripe: table zebra; --ovl: a subtle hover or
+   divider overlay. These three flip to dark-on-light in the light themes. */
+:root {
+  color-scheme:dark;
+  --bg:#0d1120; --bg2:#141828; --bg3:#1a1e2e; --border:#2a2e40; --text:#d4d8e8;
+  --dim:#6a7090; --accent:#569cd6; --green:#56d364; --red:#e57575; --gold:#ffd700;
+  --orange:#ce9178; --purple:#c586c0; --teal:#4ec9b0; --val:#4ec9b0;
+  --strong:#fff; --rowstripe:rgba(255,255,255,.02); --ovl:rgba(255,255,255,.06);
+  --page-pad:20px;   /* top/side gutter for the content column; reused by the agent drawer */
+  /* Tint for the matching-word highlight in the editor (Settings → "Match highlight"). Resolved
+     lazily, so pointing it at --accent gives every theme its own colour without a line per theme;
+     a theme whose accent reads badly as a fill can override this one variable. The editor mixes it
+     down to a translucent fill + outline, so a solid colour is the right thing to name here. */
+  --selmatch:var(--accent);
+}
+html[data-slate-theme="graphite"] {
+  --bg:#15171c; --bg2:#1c1f26; --bg3:#23262e; --border:#33373f; --text:#d7dae1;
+  --dim:#828b9c; --accent:#6cb6ff; --green:#57d364; --red:#e5797b; --gold:#e3b341;
+  --orange:#e0a071; --purple:#c89be8; --teal:#54c7b8; --val:#54c7b8;
+  --strong:#fff; --rowstripe:rgba(255,255,255,.02); --ovl:rgba(255,255,255,.07);
+}
+html[data-slate-theme="nord"] {
+  --bg:#2e3440; --bg2:#3b4252; --bg3:#434c5e; --border:#4c566a; --text:#e5e9f0;
+  --dim:#8893a8; --accent:#88c0d0; --green:#a3be8c; --red:#bf616a; --gold:#ebcb8b;
+  --orange:#d08770; --purple:#b48ead; --teal:#8fbcbb; --val:#8fbcbb;
+  --strong:#eceff4; --rowstripe:rgba(255,255,255,.03); --ovl:rgba(255,255,255,.07);
+}
+html[data-slate-theme="dracula"] {
+  --bg:#282a36; --bg2:#2f3242; --bg3:#383b4d; --border:#44475a; --text:#f8f8f2;
+  --dim:#7081ad; --accent:#bd93f9; --green:#50fa7b; --red:#ff5555; --gold:#f1fa8c;
+  --orange:#ffb86c; --purple:#ff79c6; --teal:#8be9fd; --val:#8be9fd;
+  --strong:#fff; --rowstripe:rgba(255,255,255,.03); --ovl:rgba(255,255,255,.07);
+}
+html[data-slate-theme="solarized-dark"] {
+  --bg:#002b36; --bg2:#073642; --bg3:#0a4250; --border:#13515f; --text:#93a1a1;
+  --dim:#5d737e; --accent:#268bd2; --green:#859900; --red:#dc322f; --gold:#b58900;
+  --orange:#cb4b16; --purple:#6c71c4; --teal:#2aa198; --val:#2aa198;
+  --strong:#eee8d5; --rowstripe:rgba(255,255,255,.03); --ovl:rgba(255,255,255,.07);
+}
+/* Light themes — note --strong/--rowstripe/--ovl flip to dark-on-light so headings stay legible
+   and overlays remain visible. Text on coloured --accent buttons stays #fff (accent is dark). */
+html[data-slate-theme="daylight"] {
+  color-scheme:light;
+  --bg:#ffffff; --bg2:#f5f7fa; --bg3:#eaeef3; --border:#d5dbe3; --text:#222730;
+  --dim:#6b7480; --accent:#0969da; --green:#1a7f37; --red:#cf222e; --gold:#9a6700;
+  --orange:#bc4c00; --purple:#8250df; --teal:#0a7b83; --val:#0a7b83;
+  --strong:#0a0d12; --rowstripe:rgba(0,0,0,.025); --ovl:rgba(0,0,0,.06);
+}
+html[data-slate-theme="solarized-light"] {
+  color-scheme:light;
+  --bg:#fdf6e3; --bg2:#eee8d5; --bg3:#e4ddc8; --border:#d3cbb0; --text:#586e75;
+  --dim:#93a1a1; --accent:#268bd2; --green:#859900; --red:#dc322f; --gold:#b58900;
+  --orange:#cb4b16; --purple:#6c71c4; --teal:#2aa198; --val:#2aa198;
+  --strong:#073642; --rowstripe:rgba(0,0,0,.025); --ovl:rgba(0,0,0,.06);
+}
+/* Shades between the named colours, mixed from them so each one follows the theme. Same element as the
+   theme blocks above (<html>), so they resolve against whichever theme is set. */
+:root {
+  --text2:color-mix(in srgb, var(--text) 45%, var(--dim));     /* secondary text */
+  --hi:color-mix(in srgb, var(--text) 50%, var(--strong));     /* names and titles on a card */
+  --border2:color-mix(in srgb, var(--bg3) 50%, var(--border)); /* a quieter divider */
+  --info:color-mix(in srgb, var(--accent) 60%, var(--strong));
+  --warn:color-mix(in srgb, var(--gold) 55%, var(--orange));
+  --accent-line:color-mix(in srgb, var(--accent) 35%, var(--bg2));
+  --accent-line2:color-mix(in srgb, var(--accent) 15%, var(--border));
+  --green-line:color-mix(in srgb, var(--green) 35%, var(--bg2));
+  --red-soft:color-mix(in srgb, var(--red) 65%, var(--strong));
+  --red-bg:color-mix(in srgb, var(--red) 18%, var(--bg2));
+  --red-line:color-mix(in srgb, var(--red) 38%, var(--bg2));
+  --warn-bg:color-mix(in srgb, var(--warn) 16%, var(--bg2));
+  --warn-line:color-mix(in srgb, var(--warn) 38%, var(--bg2));
+}

@@ -1026,6 +1026,13 @@ function create_tools(GateTool::Type)
     # `_caller()`: `_caller()` is the raw session id; this is which agent (if any) owns it.
     _agent_id() = (a = parentmodule(GateTool).current_agent_id(); a === nothing ? "" : String(a))
 
+    # A job handed back as a job id tells the agent that started it when it finishes, on gates
+    # that can deliver notices (KaimonGate.notify_caller).
+    let G = parentmodule(GateTool)
+        isdefined(G, :notify_caller) && NotebookServer.set_job_notices!(G.current_caller, G.notify_caller;
+            notified = isdefined(G, :caller_gets_notices) ? G.caller_gets_notices : () -> false)
+    end
+
     # Run a mutating tool, then surface it in the chat panel IF an outside driver made the
     # call (crew calls already stream in over the agent bus). Returns the tool's result so a
     # wrapper can `return _surfaced(...)`. A ⛔-prefixed result (e.g. a rejected floor commit)

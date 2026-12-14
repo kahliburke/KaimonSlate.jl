@@ -78,7 +78,7 @@ function Acts({ host, w, bound, openNotebook, onDone }) {
     : !mf.nbid ? (!isAlive(w) ? 'Clears its leftover files on ' + host + '.' : 'Kills the process and removes its files on ' + host + '.')
     : 'Kills the process on ' + host + '; the notebook it serves loses its kernel.';
   return html`<div class="wdacts">
-    ${r && r.err ? html`<span class="wdacterr">⚠ ${r.err}</span>` : null}
+    ${r && r.err ? html`<span class="wdacterr"><svg class="ic"><use href="#i-alert"/></svg> ${r.err}</span>` : null}
     ${(openNotebook && mf.nbid) ? html`<button class="rppsysbtn" title="open this notebook"
       onClick=${() => { window.location.href = '/n/' + encodeURIComponent(mf.nbid); }}>Open notebook</button>` : null}
     ${(mf.nbid || canReap) ? html`<button class="rppsysbtn danger" disabled=${busy} title="Restarts this worker and re-runs what was using it."

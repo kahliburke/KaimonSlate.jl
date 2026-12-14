@@ -412,7 +412,7 @@ async function exportApp() {
     line('st', 'Wrote to <code>' + _esc(j.dir) + '</code>');
     (j.files || []).forEach(f => line('', '   ' + _esc(f)));
     line('st', 'Run it:  <code>cd ' + _esc(j.dir) + ' &amp;&amp; ./run.sh</code>');
-    if (j.warning) line('err', '⚠ ' + _esc(j.warning));
+    if (j.warning) line('err', _ic('alert') + ' ' + _esc(j.warning));
     // The completion marker goes LAST, so "done" is what the log ends on and what the auto-scroll
     // brings into view. Led with a ✓ before, which put the only success signal at the top — above
     // a file list that pushed it out of sight, on a box that looks identical while still running.
@@ -462,7 +462,7 @@ async function exportDocs() {
     const errs = ((j.rendered || {}).errors || []);
     line('st', 'Wrote <code>' + _esc(j.dir) + '</code>: ' + cells + ' cells with output, ' +
                sweeps + ' replay sweep' + (sweeps === 1 ? '' : 's') + '.');
-    if (errs.length) line('err', '⚠ These cells raised errors, and their error output is in the bundle: ' + errs.map(_esc).join(', '));
+    if (errs.length) line('err', _ic('alert') + ' These cells raised errors, and their error output is in the bundle: ' + errs.map(_esc).join(', '));
     line('', 'In a docs page, the whole notebook:  <code>```@slate ' + _esc(j.name) + '</code> … <code>```</code>');
     line('', 'or one cell:  <code>```@slate ' + _esc(j.name) + ' &lt;cell&gt;</code> … <code>```</code>');
     line('ok', '✓ Bundle written');
@@ -514,7 +514,7 @@ function _memoSyncReadout() {
   if (pins.length) {
     const list = pins.map(e => `${e.cell} (${_memoFmtBytes(e.bytes)})`).join(', ');
     const heavy = pinBytes >= 52428800;   // ~50 MB+ of locked results always ride — worth flagging
-    html += ` · <span class="memo-pin${heavy ? ' memo-pin-heavy' : ''}" title="Locked/cached cells always embed, regardless of this budget:\n${list}">🔒 ${_memoFmtBytes(pinBytes)} locked${heavy ? ' — large' : ''}</span>`;
+    html += ` · <span class="memo-pin${heavy ? ' memo-pin-heavy' : ''}" title="Locked/cached cells always embed, regardless of this budget:\n${list}">${_ic('lock')} ${_memoFmtBytes(pinBytes)} locked${heavy ? ' — large' : ''}</span>`;
   }
   ro.innerHTML = html;
 }
@@ -690,7 +690,7 @@ function _onSitePick() {
       return '<label class="pubpick"><input type="checkbox" class="sitedest" value="' + _escHtml(t.name) + '"/>' +
         '<span class="publ">' + _escHtml(t.name) + '</span> <span class="pubdim">' + _escHtml(t.kind) + '</span>' +
         ' <span class="pubdim" style="font-family:monospace;font-size:.76rem">' + _escHtml(d) + '</span></label>';
-    }).join('') : '<div class="pubdim" style="font-size:.8rem">No destinations yet — leave empty for a local-only site, or add targets in the manager (☰ → 🗂).</div>';
+    }).join('') : '<div class="pubdim" style="font-size:.8rem">No destinations yet — leave empty for a local-only site, or add targets in the Publishing manager (main menu).</div>';
   } else {
     const s = _sitePickList.filter(x => x.name === sel.value)[0] || { targets: [] };
     dest.innerHTML = (s.targets || []).length
@@ -718,11 +718,11 @@ function _streamSite(site, buildOpts) {
 // finishes. On success Cancel becomes "Close" (nothing left to cancel). `_resetPubUi` restores idle.
 function _setPubBtn(state) {
   const btn = document.getElementById('sitepublishbtn'); if (!btn) return;
-  if (!btn.dataset.idle) btn.dataset.idle = btn.textContent;      // remember "☁ Publish into site"
+  if (!btn.dataset.idle) btn.dataset.idle = btn.innerHTML;        // remember "Publish into site" (+ its icon)
   btn.disabled = state === 'busy';
   btn.classList.toggle('busy', state === 'busy');
-  btn.textContent = state === 'busy' ? 'Publishing…' : state === 'done' ? '☁ Publish again'
-    : state === 'retry' ? '↻ Retry publish' : (btn.dataset.idle || btn.textContent);
+  btn.innerHTML = state === 'busy' ? 'Publishing…' : state === 'done' ? _ic('cloud-upload') + ' Publish again'
+    : state === 'retry' ? '↻ Retry publish' : (btn.dataset.idle || btn.innerHTML);
 }
 function _setCancelLabel(txt) { const c = document.getElementById('excancel'); if (c) c.textContent = txt; }
 function _resetPubUi() {
@@ -876,7 +876,7 @@ function openExport(preset) {
   if (_pt) { _pt.onchange = _pdfSyncThemeWarn; _pdfSyncThemeWarn(); }
   _loadSitePicker();             // populate the "Into site" picker from saved sites + destinations
   _exSyncRows();
-  // Publish mode (opened via ☁ Publish…): focus the dialog on the Website flow — retitle it and hide
+  // Publish mode (opened via Publish…): focus the dialog on the Website flow — retitle it and hide
   // the format picker, so it reads as "put this online", clearly distinct from Export's format menu.
   const _pub = preset === 'website';
   document.getElementById('exhdr').textContent = _pub ? 'Publish' : 'Export';
@@ -926,7 +926,7 @@ function closeExport(go) {
     const mi = document.getElementById('mdimg'); if (mi) localStorage.setItem('slate_mdimg', mi.value);
     return exportMarkdown(go === 'copy' ? 'copy' : 'file');
   }
-  if (fmt === 'website') return;   // publishing runs via the ☁ button → publishToSite(), not through closeExport
+  if (fmt === 'website') return;   // publishing runs via the Publish button → publishToSite(), not through closeExport
   if (fmt === 'app' || fmt === 'docs') return;       // …and the app export via "Write app folder" → exportApp(), which keeps the dialog open
   if (fmt === 'standalone') return exportStandalone();
   return _pdfPresent() ? _runDeckPrint() : _runPdfExport();

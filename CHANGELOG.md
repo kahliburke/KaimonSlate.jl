@@ -17,6 +17,56 @@ were written when they went out. They are marked.
 - A `[@fig:label]` on a slide, or in its speaker notes, prints the figure number in the slides PDF.
   It printed `(fig:label?)`, as if it were a citation with no entry.
 
+## [2.6.0] - 2026-12-02
+
+### Added
+
+- A background job (an `eval`, `run`, `add_cell` or `edit_cell` handed back as a job id) tells the agent that started it when it finishes, with KaimonGate 1.10 or later and Kaimon's job-notice bridge set up, so the agent doesn't have to poll `check_eval`. An agent that receives notices is told so when the job id is handed back and when it checks the job.
+
+## [2.5.0] - 2026-11-30
+
+### Added
+
+- The hub's front page has a Settings button. It opens the same Global settings as a notebook's
+  Settings, less the rows that configure a notebook's editor.
+- Settings has a Notebooks section: where notebooks run (the hub's default run location) and
+  whether opening one starts its worker. Both were controls on the front page's open bar.
+- The front page follows the Slate theme, and a theme picked in one tab repaints the others.
+- Open on the front page shows a file browser over the hub's disk when the typed path is empty, a
+  folder, missing, or not something Slate opens. It starts in the typed folder, and the chosen file
+  fills the open box. ⌘O (Ctrl+O off a Mac) uploads a file from the browser's computer, which is how
+  a file reaches a hub on another machine; it replaces the Upload button.
+- The front page's version opens a panel describing the hub: where Slate was loaded from and whether
+  that copy changed since it started, whether Kaimon started it, its address and state folders, and
+  the machine. Copy puts it on the clipboard for a bug report.
+
+### Changed
+
+- The interface draws its icons as SVG instead of emoji, on the hub page and the notebook page. An
+  emoji comes from the system's colour font, so its size and baseline differed between browsers and
+  platforms and rows of controls did not line up. The icons are Lucide, in one sprite at
+  `src/assets/js/icons.js`.
+- A status icon (passed, warning, failed) is coloured by its state from the theme palette.
+- Every control on the notebook toolbar has one height, and the ⌘K hint is a search field that opens
+  the command palette.
+- A cell's header keeps the actions used most — ask the agent, hide code, tags, add a cell below —
+  and moves the rest, delete included, into a ⋯ menu. Trace and surfaced controls show in the header
+  only while they are on; the tag button takes the accent once a cell has tags.
+- The docs panel opens as a search field over a list of common lookups and widens to the two-pane
+  view only when there are results. Name suggestions show inside the panel.
+- Panel headers (pipeline, contents, files, agent and the rest) share one button style.
+- The front page's header buttons are icons, with their names as tooltips.
+
+### Fixed
+
+- Docs search falls back to matching words when its embedding model is unavailable, instead of
+  returning nothing.
+- Looking up a macro by name in the docs panel (`@bind`, `Mod.@time`) finds its docstring.
+- Name suggestions in the docs panel were cut off by the panel's edge.
+- Clearing the docs search box left the previous results on screen.
+- The Files panel's dotfiles toggle read "Hiding dotfiles" while it was showing them.
+- The pipeline header's cell and edge count wrapped over several lines in a narrow pane.
+
 ## [2.4.0] - 2026-11-25
 
 ### Added
@@ -550,7 +600,6 @@ when it is next saved. Once saved by 2.0, a notebook does not open correctly in 
   which survive the double-quoted style attribute the renderer writes.
 - Precompile output printed while a worker loads a package goes through the worker's own output
   methods, which package loading could not see before.
-
 ## [1.11.1] - 2026-10-08
 
 ### Changed

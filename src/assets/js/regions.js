@@ -2,7 +2,7 @@
 // A "destination" is a named region from the GLOBAL registry (defined in the home-page Regions
 // manager) that THIS notebook uses (its `regions` footer list). Cells tagged `region=<name>` execute
 // on that region's worker; boundary values cross automatically as content-addressed blobs. This module
-// provides the per-cell "Run on" picker (🏷 tag editor) and the notebook-level Destinations manager
+// provides the per-cell "Run on" picker (tag editor) and the notebook-level Destinations manager
 // (enable/disable a region for this notebook). The DAG zones reuse it too.
 
 function _nbRegions() { return (typeof nbState !== 'undefined' && nbState && nbState.regions) || []; }
@@ -31,13 +31,13 @@ async function enableDestination(name) {
 async function removeDestination(name) {
   // Cells tagged to this region would keep it "alive" (a cell tag re-adds it to the notebook's region list
   // via _regions_json), so a bare footer-removal LOOKS like it did nothing. Warn, then actually untag those
-  // cells — they fall back to 💻 local (the main kernel) — before dropping the region.
+  // cells — they fall back to local (the main kernel) — before dropping the region.
   const tagged = ((typeof nbState !== 'undefined' && nbState && nbState.cells) || [])
     .filter(c => cellAssignedRegion(c) === name);
   if (tagged.length) {
     const n = tagged.length, plural = n === 1 ? '' : 's';
-    const msg = `${n} cell${plural} run on 🖧 ${name}.\nRemoving it moves ${n === 1 ? 'it' : 'them'} back to ` +
-      `💻 local (the main kernel). Continue?`;
+    const msg = `${n} cell${plural} run on ${name}.\nRemoving it moves ${n === 1 ? 'it' : 'them'} back to ` +
+      `local (the main kernel). Continue?`;
     if (!await confirmDark(msg, 'Remove & move to local', 'danger')) return;
     for (const c of tagged) await setCellRegion(c.id, '');   // untag → the cell runs on the main kernel again
   }
@@ -56,25 +56,25 @@ async function setCellRegion(id, name) {
 function _regionSub(r) {
   const k = window.slateModel.regionKind(r);
   return [k === 'machine' ? 'machine' : k === 'variant' ? 'on ' + r.machine : '', r.host || '',
-          r.transport === 'direct' ? 'direct' : '', r.defined === false ? '⚠ not in registry' : '']
+          r.transport === 'direct' ? 'direct' : '', r.defined === false ? 'not in registry' : '']
     .filter(Boolean).join(' · ');
 }
 
-// ── "Run on" section for the 🏷 tag editor ───────────────────────────────────────────────────────
+// ── "Run on" section for the tag editor ──────────────────────────────────────────────────────────
 // local + every region this notebook uses as a radio, plus a link to manage destinations. renderTagPop
 // injects runOnSectionHtml(id) and calls wireRunOnSection(pop, id).
 function runOnSectionHtml(id) {
   const cur = cellAssignedRegion(_cellById(id));
-  const opt = (val, label, sub) =>
+  const opt = (val, icon, label, sub) =>
     `<label class="ctlrow"><input type="radio" name="runon-${id}" value="${_escc(val)}"${cur === val ? ' checked' : ''}>` +
-    `<span>${_escc(label)}${sub ? `<span class="tagdesc">${_escc(sub)}</span>` : ''}</span></label>`;
-  let rows = opt('', '💻 local', 'main kernel · this machine');
+    `<span>${_ic(icon)} ${_escc(label)}${sub ? `<span class="tagdesc">${_escc(sub)}</span>` : ''}</span></label>`;
+  let rows = opt('', 'monitor', 'local', 'main kernel · this machine');
   const M = window.slateModel;
   // Machines first, then the regions that vary one or stand alone.
   const ordered = [..._nbRegions()].sort((a, b) => (M.regionKind(a) === 'machine' ? 0 : 1) - (M.regionKind(b) === 'machine' ? 0 : 1));
-  rows += ordered.map(r => opt(r.name, M.regionIcon(r) + ' ' + r.name, _regionSub(r))).join('');
+  rows += ordered.map(r => opt(r.name, M.regionIconName(r), r.name, _regionSub(r))).join('');
   // A cell tagged with a region NOT in the notebook's list still shows (selected) so it isn't lost.
-  if (cur && !_nbRegions().some(r => r.name === cur)) rows += opt(cur, '🖧 ' + cur, 'tagged (not enabled)');
+  if (cur && !_nbRegions().some(r => r.name === cur)) rows += opt(cur, 'server', cur, 'tagged (not enabled)');
   return '<div class="ctlhead">Run on</div>' + rows +
     '<div class="tagadd"><a href="#" class="destadd" title="manage this notebook\'s run destinations">＋ Add destination…</a></div>';
 }
@@ -109,7 +109,7 @@ function renderDestinations() {
           return `<div class="destitem"><div class="destinfo"><b>${window.slateModel.regionIcon(r)} ${_escc(r.name)}</b> <span class="desthost">${where}</span>${badge}</div>` +
             `<button class="destdel" data-n="${_escc(r.name)}" title="disable this region for this notebook">✕</button></div>`;
         }).join('')
-      : '<div class="destempty">No regions enabled yet — pick one below, then tag cells to it (🏷 → Run on) or drag them into its DAG zone.</div>';
+      : '<div class="destempty">No regions enabled yet — pick one below, then tag cells to it (Tags → Run on) or drag them into its DAG zone.</div>';
     el.querySelectorAll('.destdel').forEach(b => b.onclick = () => removeDestination(b.dataset.n));
   }
   const av = document.getElementById('destavail');
@@ -124,15 +124,15 @@ function renderDestinations() {
     };
     const machines = avail.filter(r => M.regionKind(r) === 'machine'), others = avail.filter(r => M.regionKind(r) !== 'machine');
     av.innerHTML = !avail.length
-      ? '<div class="destempty">No machines or regions defined yet. Add one on the home page under 🖧 Remotes.</div>'
+      ? '<div class="destempty">No machines or regions defined yet. Add one on the home page under Remotes.</div>'
       : (machines.length ? '<div class="ctlsub">Machines</div>' + machines.map(item).join('') : '') +
         (others.length ? '<div class="ctlsub">Regions</div>' + others.map(item).join('') : '');
     av.querySelectorAll('.desten').forEach(b => b.onclick = () => enableDestination(b.dataset.n));
   }
   const hint = document.getElementById('desthint');
   if (hint) hint.innerHTML = _destRegions.some(r => r.warm > 0)
-    ? '💡 A region with warm workers adopts one instantly — no ~90s cold boot.'
-    : '💡 Give a region a warm count on the home page (🖧 Remotes → Regions ›) so it adopts instantly.';
+    ? _ic('lightbulb') + ' A region with warm workers adopts one instantly — no ~90s cold boot.'
+    : _ic('lightbulb') + ' Give a region a warm count on the home page (Remotes → Regions ›) so it adopts instantly.';
 }
 
 // Load the global region registry, then render (warm counts + availability need it).

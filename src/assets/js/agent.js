@@ -60,7 +60,7 @@ function _apGripReset() { localStorage.removeItem('slateAgentW'); _publishAgentW
 function toggleAgentMax() {
   const max = document.getElementById('agentpanel').classList.toggle('maximized');
   const b = document.getElementById('apmaxbtn');
-  if (b) { b.textContent = max ? '🗗' : '⛶'; b.title = max ? 'restore the panel' : 'full screen'; }
+  if (b) { b.innerHTML = _ic(max ? 'minimize' : 'maximize'); b.title = max ? 'restore the panel' : 'full screen'; }
 }
 window.toggleAgentMax = toggleAgentMax;
 // Show/hide the agent's streamed thinking (.apmsg.think) — a persisted view preference.
@@ -158,32 +158,32 @@ function _crewLabel(crew) {
 // Marks a tool call driven into this notebook from OUTSIDE its chat — an external MCP agent
 // (or one Kaimon spawned for another notebook) reaching the slate.* tools directly.
 function _extBadge(on) {
-  return on ? `<span class="extbadge" title="a tool call from an external agent, outside this notebook's chat">⚡ external</span>` : '';
+  return on ? `<span class="extbadge" title="a tool call from an external agent, outside this notebook's chat">${_ic('zap')} external</span>` : '';
 }
-// Turn a raw tool identifier (e.g. "mcp__kaimon__slate_add_cell") into a friendly,
-// icon-prefixed label for the chat. Known tools get a hand-picked icon + name; any
-// other tool falls back to its prefix-stripped, de-underscored form.
+// Turn a raw tool identifier (e.g. "mcp__kaimon__slate_add_cell") into a friendly label for the
+// chat, plus an icon name from the SVG sprite (see _ic). Known tools get a hand-picked icon + name;
+// any other tool falls back to its prefix-stripped, de-underscored form and a generic wrench.
 // Keyed on the BARE verb, not the full tool name: a gate serves under a namespace, so the same
 // verb arrives as `slate_read` in one install and `slate_dbg_read` in another. Keying on the full
 // name meant every tool from a non-default namespace missed and rendered as "slate dbg dbg eval".
 const _TOOL_LABEL = {
-  read:'📖 read notebook', add_cell:'➕ add cell', edit_cell:'✏️ edit cell',
-  run:'▶ run cell', delete_cell:'🗑 delete cell', view:'🖼 view figure', surface:'🎛 surface controls',
-  search_docs:'🔎 search docs', index_docs:'📇 index docs',
-  acquire_floor:'🔒 acquire floor', release_floor:'🔓 release floor',
-  inspect:'🔬 inspect cell', diag:'🩺 diagnostics', eval:'λ scratch eval', eval_js:'🧩 eval JS', export_pdf:'📄 export PDF',
-  list:'📚 list notebooks', open:'📂 open notebook', close:'📕 close notebook',
-  rename_cell:'🏷 rename cell', pkg:'📦 packages', request_file_access:'🔑 ask for file access',
-  dbg_start:'🐞 start debugging', dbg_step:'👣 step', dbg_frame:'🧾 frame',
-  dbg_eval:'🔬 look at a value', dbg_break:'⏹ breakpoint', dbg_watch:'📈 watch',
-  spec_summon:'✳ summon specialist', spec_roles:'✳ specialists', spec_wait:'⏳ wait for specialist',
-  spec_tell:'💬 tell specialist', spec_ask:'❓ ask', spec_answer:'✔ answer',
-  spec_done:'✓ sign off', spec_findings:'📋 findings', spec_propose:'📐 propose',
-  check_ok:'✔ checked', check_flag:'⚑ flagged',
-  ex:'λ eval', qdrant_search_code:'🔎 search code', search_code:'🔎 search code', goto_definition:'↪ goto def',
-  search_methods:'🔎 search methods', format_code:'✨ format', run_tests:'✅ run tests',
-  Read:'📄 read file', Edit:'✏️ edit file', Write:'📝 write file', Bash:'⌨ shell',
-  Grep:'🔎 grep', Glob:'🔎 glob', TodoWrite:'📋 todo', WebFetch:'🌐 fetch', WebSearch:'🌐 web',
+  read:['book-open','read notebook'], add_cell:['plus','add cell'], edit_cell:['pencil','edit cell'],
+  run:['play','run cell'], delete_cell:['trash','delete cell'], view:['image','view figure'], surface:['sliders','surface controls'],
+  search_docs:['search','search docs'], index_docs:['library','index docs'],
+  acquire_floor:['lock','acquire floor'], release_floor:['unlock','release floor'],
+  inspect:['eye','inspect cell'], diag:['activity','diagnostics'], eval:['code','scratch eval'], eval_js:['blocks','eval JS'], export_pdf:['file','export PDF'],
+  list:['library','list notebooks'], open:['folder-open','open notebook'], close:['notebook','close notebook'],
+  rename_cell:['tag','rename cell'], pkg:['package','packages'], request_file_access:['key','ask for file access'],
+  dbg_start:['bug','start debugging'], dbg_step:['arrow-down','step'], dbg_frame:['list','frame'],
+  dbg_eval:['eye','look at a value'], dbg_break:['circle','breakpoint'], dbg_watch:['trending-up','watch'],
+  spec_summon:['user','summon specialist'], spec_roles:['user','specialists'], spec_wait:['hourglass','wait for specialist'],
+  spec_tell:['message','tell specialist'], spec_ask:['help','ask'], spec_answer:['message-circle','answer'],
+  spec_done:['circle-check','sign off'], spec_findings:['clipboard','findings'], spec_propose:['file-plus','propose'],
+  check_ok:['check','checked'], check_flag:['flag','flagged'],
+  ex:['code','eval'], qdrant_search_code:['search','search code'], search_code:['search','search code'], goto_definition:['corner-down','goto def'],
+  search_methods:['search','search methods'], format_code:['sparkles','format'], run_tests:['circle-check','run tests'],
+  Read:['file','read file'], Edit:['pencil','edit file'], Write:['file-text','write file'], Bash:['terminal','shell'],
+  Grep:['search','grep'], Glob:['search','glob'], TodoWrite:['clipboard','todo'], WebFetch:['globe','fetch'], WebSearch:['globe','web'],
 };
 // The bare verb behind a namespaced tool name, or the name itself when it isn't one.
 function _bareTool(name) {
@@ -196,10 +196,17 @@ function _bareTool(name) {
 }
 function _prettyTool(name) {
   const s = _bareTool(name);
-  if (_TOOL_LABEL[s]) return _TOOL_LABEL[s];
+  if (_TOOL_LABEL[s]) return _TOOL_LABEL[s][1];
   // Already-friendly title (has a space / capital) → keep as-is; else de-snake_case it.
   if (/[ A-Z]/.test(s) && !s.includes('_')) return s;
   return s.replace(/_/g, ' ');
+}
+function _toolIcon(name) { const t = _TOOL_LABEL[_bareTool(name)]; return t ? t[0] : 'wrench'; }
+// The icon a chat row leads with: one set on the message, else the tool's own (tool_use rows carry
+// the bare verb as `raw`), else none.
+function _msgIcon(m) {
+  const n = m.icon || (m.role === 'tool' && m.raw ? _toolIcon(m.raw) : '');
+  return n ? _ic(n) + ' ' : '';
 }
 // Lightweight, safe markdown → HTML for agent responses: fenced/inline code, bold/italic, links,
 // headers, lists, paragraphs. Code and math ($…$, $$…$$, \(…\), \[…\]) are stashed BEFORE any
@@ -278,7 +285,7 @@ function _agentMsgHtml(m) {
       (resStr ? `<div class="tdlabel">result</div><pre class="toolresult${m.resultErr ? ' err' : ''}">${_esca(resStr)}</pre>` : '') +
       `</div>` : '';
     return `<div class="apmsg tool${lane}${m.external ? ' ext' : ''}${m.resultErr ? ' failed' : ''}${hasDetail ? ' expandable' : ''}" ${tag}>${_crewBadge(m.crew)}${_extBadge(m.external)}` +
-      `${hasDetail ? '<span class="toolcaret">▸</span>' : ''}${_esca(m.text)}${cidChip}${codePre}${detail}</div>`;
+      `${hasDetail ? '<span class="toolcaret">▸</span>' : ''}${_msgIcon(m)}${_esca(m.text)}${cidChip}${codePre}${detail}</div>`;
   }
   if (m.role === 'searching') {
     return `<div class="apmsg note searching">${_esca(m.text)}</div>`;
@@ -308,7 +315,7 @@ function _agentMsgHtml(m) {
       const body = g.map((y, k) => detailOf(y, n > 1 ? `call ${k + 1} of ${n}` : '')).join('');
       const detail = body ? `<div class="tooldetail">${body}</div>` : '';
       return `<div class="toolline${body ? ' expandable' : ''}${x.resultErr ? ' err' : ''}">` +
-             `${_extBadge(x.external)}${_esca(x.text)}${cid}${n > 1 ? `<span class="toolx">×${n}</span>` : ''}${detail}</div>`;
+             `${_extBadge(x.external)}${_msgIcon(x)}${_esca(x.text)}${cid}${n > 1 ? `<span class="toolx">×${n}</span>` : ''}${detail}</div>`;
     }).join('');
     return `<div class="apmsg toolrun${lane}" ${tag}>` +
       `<div class="toolrunh">${_crewLabel(m.crew)}<span class="toolrunn">${m.items.length} actions</span></div>` +
@@ -353,7 +360,7 @@ function _agentMsgHtml(m) {
       m.role === 'img'  ? `<div class="apmsg img${lane}" ${tag}>${_crewBadge(m.crew)}<img src="${_safeImgSrc(m.src)}" alt="agent image"></div>`
     : m.role === 'assistant' ? `<div class="apmsg assistant apmd${lane}" ${tag}>${_crewBadge(m.crew)}${mdLite(m.text)}</div>`
     :                     `<div class="apmsg ${m.role}${lane}${m.external ? ' ext' : ''}" ${tag}>` +
-                          `${_speakerBadge(m)}${_extBadge(m.external)}${m.scope ? `<span class="apscope">✨ ${_esca(m.scope)}</span>` : ''}${_esca(m.text)}</div>`);
+                          `${_speakerBadge(m)}${_extBadge(m.external)}${m.scope ? `<span class="apscope">${_ic('sparkles')} ${_esca(m.scope)}</span>` : ''}${_msgIcon(m)}${_esca(m.text)}</div>`);
 }
 // Consecutive tool calls by the same agent, as ONE block: the crew named once as a heading, then a
 // line per call. They do not have to be the same tool — a debugging specialist's run is watch,
@@ -424,7 +431,7 @@ function renderAgentMsgs() {
   if (agentWorking) {
     const s = Math.max(0, Math.floor((Date.now() - agentT0) / 1000));
     const w = _nodeFromHtml(`<div class="apworking"><span class="dots"><i></i><i></i><i></i></span>working… ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}` +
-      `<button class="apstop" style="margin-left:10px;cursor:pointer" onclick="agentStop()">${_stopArmed ? '⛔ Force stop' : '⏹ Stop'}</button></div>`);
+      `<button class="apstop" style="margin-left:10px;cursor:pointer" onclick="agentStop()">${_stopArmed ? _ic('ban', 'err') + ' Force stop' : _ic('square') + ' Stop'}</button></div>`);
     el.appendChild(w);
   }
   // Typeset LaTeX only in the message nodes we just (re)built — completed ones keep their rendered math.
@@ -578,14 +585,14 @@ function _agentNote(text) { agentMsgs.push({ role: 'note', text }); renderAgentM
 // (MCP) agent's `slate.eval_js` running JS in this tab — as a tool entry in the chat panel, so the
 // user can SEE what's being done to their notebook. Returns the message object so the caller can
 // flip `done`/`text` (then re-render) once it resolves.
-function logAgentAction(text, code) {
+function logAgentAction(text, code, icon) {
   // A call the notebook's OWN agent makes arrives twice: once as its `tool_use` event, and once
   // from the tab when the call lands here — which is the path that exists so an OUTSIDE agent's
   // actions are visible at all. The two carry no common id, one having ACP's and the other none,
   // so they are matched on the code being run, which is what a reader matches them on too.
   const seen = code && agentMsgs.find(m => m.role === 'tool' && !m.done && m.id && m.code === code);
   if (seen) return seen;
-  const m = { role: 'tool', text, code: code || '', done: false };
+  const m = { role: 'tool', text, code: code || '', done: false, icon };
   agentMsgs.push(m); renderAgentMsgs();
   return m;
 }
@@ -602,7 +609,7 @@ async function agentStop() {
   agentStatus('killing…');
   try { await api('POST', '/api/chat-kill', {}); } catch (_) {}
   setWorking(false); agentStatus('stopped');
-  agentMsgs.push({ role: 'err', text: '⛔ agent stopped' }); renderAgentMsgs();
+  agentMsgs.push({ role: 'err', icon: 'ban', text: 'agent stopped' }); renderAgentMsgs();
 }
 // Wipe the whole conversation (memory + disk) and stop the agent. The next message
 // starts fresh on the current model/permission settings.
@@ -778,7 +785,7 @@ function agentEvent(env) {
     }
   } else if (k === 'plan') {
     const lines = (d.entries || []).map(e => `• ${e.content}${e.status === 'completed' ? ' ✓' : ''}`).join('\n');
-    if (lines) agentMsgs.push({ role: 'tool', text: '📋 plan\n' + lines, done: true, crew });
+    if (lines) agentMsgs.push({ role: 'tool', icon: 'clipboard', text: 'plan\n' + lines, done: true, crew });
   } else if (k === 'status') {
     agentStatus(d.status === 'working' ? 'working…' : (d.status || ''));
     return;

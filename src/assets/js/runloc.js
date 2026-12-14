@@ -17,6 +17,12 @@ const gapi = async (method, path, body) => {
 const _rlEsc = s => window.slateEscHtml(s);
 
 // Reflect the effective run-location into the toolbar pill (called from updateChrome on every state).
+// The pill's icon is an SVG from the sprite in notebook.html, so it swaps the <use> target, not text.
+function setRunLocIcon(name) {
+  const use = document.querySelector('#runlocicon use');
+  if (use) use.setAttribute('href', '#i-' + name);
+}
+
 function renderRunLoc(state) {
   const el = document.getElementById('runloc'); if (!el) return;
   // INACTIVE (dormant standalone): by design no worker is running, so render a grey "click to launch"
@@ -25,7 +31,7 @@ function renderRunLoc(state) {
   if (state && state.inactive) {
     el.style.display = '';   // reveal the pill even with no worker running (nothing else will here)
     el.classList.add('inactive'); el.classList.remove('remote', 'reconnecting');
-    document.getElementById('runlocicon').textContent = '⏸';
+    setRunLocIcon('pause');
     document.getElementById('runloclabel').textContent = 'Inactive — click to launch';
     const se = document.getElementById('runlocsrc'); if (se) se.style.display = 'none';
     const rs = document.getElementById('runlocstat'); if (rs) rs.style.display = 'none';
@@ -47,7 +53,7 @@ function renderRunLoc(state) {
   const host = canRemote ? wanted : '';
   const refused = !canRemote && !!wanted;
   el.classList.toggle('refused', refused);
-  document.getElementById('runlocicon').textContent = refused ? '⚠' : host ? '🖧' : '💻';
+  setRunLocIcon(refused ? 'alert' : host ? 'server' : 'monitor');
   // Worker-health overlay: while the worker is (re)provisioning/connecting — a restart, a fresh remote
   // spawn, or a genuine disconnect of a runnable notebook — the pill must NOT sit there looking
   // connected. It goes amber and pulses with "· starting…"/"· reconnecting…" so a slow remote respawn
@@ -116,7 +122,7 @@ async function rlBuild() {
   _rlSyncTransport();
   rlRenderKnown(curHost);
 }
-// The "known remotes" list (★ marks the global default). The whole row is the click target — clicking
+// The "known remotes" list (a star marks the global default). The whole row is the click target — clicking
 // it selects that remote (fills the host field); the currently-selected one is marked `.on`.
 function rlRenderKnown(curHost) {
   const known = _rlKnownHosts(), el = document.getElementById('rlknown');
@@ -124,7 +130,7 @@ function rlRenderKnown(curHost) {
   el.innerHTML = '<div class="rlknownhead">Known remotes</div>' + known.map(h => {
     const isDef = h === ((_rlHosts && _rlHosts.global) || '');
     return '<div class="rlrow' + (h === curHost ? ' on' : '') + '" role="button" title="use this remote" onclick="rlUse(' +
-      window.slateJsArg(h) + ')"><span>' + (isDef ? '★' : '🖧') + ' ' + _rlEsc(h) + (isDef ? ' <em>(default)</em>' : '') + '</span></div>';
+      window.slateJsArg(h) + ')"><span>' + _ic(isDef ? 'star' : 'server') + ' ' + _rlEsc(h) + (isDef ? ' <em>(default)</em>' : '') + '</span></div>';
   }).join('');
 }
 function rlUse(h) {
@@ -200,7 +206,7 @@ function rlTest() {
     es.close(); _rlES = null;
     const note = document.getElementById('rlnote'); if (note) note.remove();
     const v = document.createElement('div'); v.className = 'rlverdict ' + (d.ok ? 'ok' : 'fail');
-    v.textContent = d.ok ? '✅ All checks passed — host is primed and ready.' : '❌ Some checks failed — see above.';
+    v.innerHTML = d.ok ? _ic('circle-check', 'ok tint') + ' All checks passed — host is primed and ready.' : _ic('circle-x', 'err tint') + ' Some checks failed — see above.';
     steps.parentNode.insertBefore(v, steps);
   });
   es.addEventListener('failed', e => { es.close(); _rlES = null;
@@ -224,7 +230,7 @@ async function rlManageWorkers(ev) {
     const age = w.lastActivity ? (Math.round((now - w.lastActivity) / 60) + 'm ago') : 'never';
     const live = window.slateModel.isAlive(w);
     const abandoned = live && w.lastActivity && (now - w.lastActivity > 3600);
-    return '<div class="rlworker"><div class="rlwinfo"><b>' + (live ? '🟢' : '⚪') + ' :' + w.port + '</b> ' +
+    return '<div class="rlworker"><div class="rlwinfo"><b><span class="wpdot ' + (live ? 'ok' : 'off') + '"></span> :' + w.port + '</b> ' +
       _rlEsc(mf.notebook || '?') + '<div class="rldetail">last activity: ' + age +
       (abandoned ? ' · <span class="rlabandon">possibly abandoned</span>' : '') +
       (mf.spawned ? ' · since ' + _rlEsc(mf.spawned) : '') + '</div></div>' +

@@ -55,6 +55,12 @@ const _CSS_ASSET = joinpath(@__DIR__, "assets", "notebook.css")   # extracted fr
 const _ANSI_CSS_ASSET = joinpath(@__DIR__, "assets", "ansi.css")
 # What both pages need. They carry different stylesheets, so anything shared lives here.
 const _SHARED_CSS = joinpath(@__DIR__, "assets", "shared.css")
+# The Settings dialog both pages carry, put where each page has `<!-- slate:settings -->`.
+const _SETTINGS_ASSET = joinpath(@__DIR__, "assets", "settings.html")
+_with_settings(html::AbstractString) =
+    replace(String(html), "<!-- slate:settings -->" => read(_SETTINGS_ASSET, String); count = 1)
+# The theme palettes, the CSS variables both pages colour with.
+const _THEME_CSS = joinpath(@__DIR__, "assets", "theme.css")
 const _JS_DIR = joinpath(@__DIR__, "assets", "js")                # notebook UI, split into modules
 
 # One live SSE connection: what is waiting for it, and since when. `waiting` is when its writer last

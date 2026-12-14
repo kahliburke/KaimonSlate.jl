@@ -118,11 +118,11 @@
         '<button title="toggle code (c)" onclick="slideToggleCode()">&lt;/&gt;</button>' +
         '<button title="laser pointer (l)" onclick="deckLaser()">◉</button>' +
         '<button title="draw on the slide (d · x clears)" onclick="deckDraw()">✎</button>' +
-        '<button class="hud-auto" title="autoplay (a)" onclick="deckAutoplay()">⏵</button>' +
-        '<button title="record (r · ⇧R chooses audio)" onclick="window.deckRecordOptions && deckRecordOptions()">⏺</button>' +
+        '<button class="hud-auto" title="autoplay (a)" onclick="deckAutoplay()">' + _ic('play') + '</button>' +
+        '<button title="record (r · ⇧R chooses audio)" onclick="window.deckRecordOptions && deckRecordOptions()">' + _ic('circle') + '</button>' +
         '<button title="camera bubble (v)" onclick="window.deckCameraToggle && deckCameraToggle()">◎</button>' +
-        '<button title="presenter view (s)" onclick="openPresenter()">🪞</button>' +
-        '<button title="fullscreen (f)" onclick="slideFullscreen()">⛶</button>' +
+        '<button title="presenter view (s)" onclick="openPresenter()">' + _ic('presentation') + '</button>' +
+        '<button title="fullscreen (f)" onclick="slideFullscreen()">' + _ic('maximize') + '</button>' +
         '<button title="keys (?)" onclick="deckHelp()">?</button>' +
         '<button title="exit (Esc)" onclick="exitPresent()">✕</button>' +
       '</div>';
@@ -1081,7 +1081,7 @@
   // The autoplay button is a stop button while autoplay runs.
   function _syncAutoButton() {
     const b = document.querySelector('#deck .hud-auto'); if (!b) return;
-    b.textContent = D.autoplay ? '⏹' : '⏵';
+    b.innerHTML = _ic(D.autoplay ? 'square' : 'play');
     b.title = D.autoplay ? 'stop autoplay (a)' : 'autoplay (a)';
     b.classList.toggle('on', D.autoplay);
   }
@@ -1424,7 +1424,11 @@
     root.querySelector('.pp-rehearse').classList.toggle('on', !!P.rehearse);
     const ap = root.querySelector('.pp-autoplay');
     ap.classList.toggle('on', !!P.autoplay);
-    ap.textContent = P.autoplay ? '⏹ stop autoplay' : '⏵ autoplay';
+    // Rewritten only on a change: this runs on every presenter update, and the label carries an icon.
+    if (ap.dataset.on !== String(!!P.autoplay)) {
+      ap.dataset.on = String(!!P.autoplay);
+      ap.innerHTML = P.autoplay ? _ic('square') + ' stop autoplay' : _ic('play') + ' autoplay';
+    }
     _renderPace();
     if (window.typeset) try { window.typeset(root.querySelector('.pp-notes')); } catch (e) {}
   }
@@ -1705,8 +1709,8 @@
           '<div class="pp-frame pp-next"></div>' +
           '<div class="pp-noteshd">Speaker notes</div>' +
           '<div class="pp-notes"></div>' +
-          '<div class="pp-tools"><button class="pp-rehearse" title="time every step as you rehearse">⏱ rehearse</button>' +
-            '<button class="pp-autoplay" title="advance on the rehearsed timings">⏵ autoplay</button></div>' +
+          '<div class="pp-tools"><button class="pp-rehearse" title="time every step as you rehearse">' + _ic('timer') + ' rehearse</button>' +
+            '<button class="pp-autoplay" title="advance on the rehearsed timings">' + _ic('play') + ' autoplay</button></div>' +
           '<div class="pp-nav"><button onclick="__presPrev()">‹ prev</button><button onclick="__presNext()">next ›</button></div>' +
         '</div>' +
       '</div>';

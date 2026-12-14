@@ -825,7 +825,8 @@
     toDOM() {
       const s = document.createElement('span');
       s.className = 'data-uri-chit';
-      s.textContent = '🖼 ' + this.label;
+      s.innerHTML = _ic('image');
+      s.appendChild(document.createTextNode(' ' + this.label));
       s.title = 'Inline data URI, collapsed in the editor (it still renders). Select or delete this chip to remove the image.';
       return s;
     }
