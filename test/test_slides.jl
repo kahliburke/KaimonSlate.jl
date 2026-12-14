@@ -173,6 +173,17 @@ _mknb(src) = NS.LiveNotebook("deck", "/tmp/slidetest.jl", RE.parse_report(src),
         end
     end
 
+    @testset "a [@fig:label] on a slide is the figure number, not a citation" begin
+        nb = _mknb("#%% md id=a\n## A figure\n\n[@fig:growth] shows the objects.\n\n" *
+                   "#%% code id=chart\n1 + 1\n\n#%% md id=cap caption label=growth\nTracked objects.\n\n" *
+                   "#%% md id=b\n## Later\n\nAs [@fig:growth] showed.\n\n" *
+                   "#%% md id=n notes\nSee [@fig:growth] here.\n")
+        dir = NS._build_slides_project(nb; notes = true)
+        md = try join(read(joinpath(dir, f), String) for f in readdir(dir) if endswith(f, ".md")) finally rm(dir; recursive = true) end
+        @test occursin("Figure 1 shows the objects.", md) && occursin("As Figure 1 showed.", md)
+        @test occursin("See Figure 1 here.", md)      # the speaker notes
+    end
+
     @testset "a slide taller than the page shrinks without overlapping its items" begin
         # The fit-scaler must draw the body in a box as tall as the body. In a box as tall as the
         # page, a body taller than the page breaks inside the box, and its last items share one y.
