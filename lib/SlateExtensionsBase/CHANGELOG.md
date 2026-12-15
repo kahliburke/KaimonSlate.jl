@@ -14,6 +14,13 @@ Two things to know about the published GitHub releases for this package:
 
 ## [Unreleased]
 
+### Changed
+
+`ext_asset_url` and `provide_assets!` put a key of the declared directory in the URL:
+`/ext-assets/<pkg>@<key>/…`. Slate uses the key to serve each notebook the files of the copy of the
+package that it loads. A URL made before `provide_assets!` has no key, and works as before.
+`SlateExtensionsBase.asset_key` gives the key of a directory.
+
 ## [0.11.3] - 2026-11-05
 
 ### Added

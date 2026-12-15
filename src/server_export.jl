@@ -117,17 +117,24 @@ function _rewrite_geomap_url!(spec, oldurl::AbstractString, newurl::AbstractStri
     return spec
 end
 
-# Resolve a live `/ext-assets/<pkg>/<sub>` url (a SlateExtensionsBase `provide_assets!` file) to its
+# Resolve a live `/ext-assets/<pkg>@<key>/<sub>` url (a SlateExtensionsBase `provide_assets!` file) to its
 # on-disk source via the notebook's asset registry, or `nothing` if the package/file isn't found or the
 # path escapes the vendored dir. The export mirror of the `/ext-assets/**` router in server_complete.jl.
+# The exported notebook has one directory per package, so the key is not used.
 function _ext_asset_file(nb::LiveNotebook, url::AbstractString)
     m = match(r"^/ext-assets/([^/]+)/(.*)$", String(url))
     m === nothing && return nothing
-    dir = lock(() -> get(nb.assets, HTTP.URIs.unescapeuri(String(m.captures[1])), nothing), nb.lock)
+    pkg = first(_ext_asset_pkg(HTTP.URIs.unescapeuri(String(m.captures[1]))))
+    dir = lock(() -> get(nb.assets, pkg, nothing), nb.lock)
     dir === nothing && return nothing
     p = _confined_path(dir, HTTP.URIs.unescapeuri(String(m.captures[2])))
     (p !== nothing && isfile(p)) ? p : nothing
 end
+
+# An export copies the files of a package under `ext-assets/<pkg>/` (`_package_asset_files`). Thus remove
+# the `@<key>` of the live urls in `s` before they become page-local paths.
+# The package can contain `@`: the match ends at the last `@`, as `_ext_asset_pkg` splits.
+_drop_asset_key(s::AbstractString) = replace(String(s), r"(/ext-assets/[^/\"'`\s\\)]+)@[0-9a-z]+/" => s"\1/")
 
 # A chart spec's `requireScripts` (echarts extensions a chart needs loaded before render, e.g.
 # echarts-gl from `provide_assets!`). Live they're served at `/ext-assets/<pkg>/…`; a frozen export has
@@ -148,7 +155,7 @@ function _rewrite_requirescripts!(spec, nb::LiveNotebook; inline::Bool)
             f === nothing && continue
             lst[i] = "data:text/javascript;base64," * Base64.base64encode(read(f))
         else
-            lst[i] = replace(us, "/ext-assets/" => "ext-assets/"; count = 1)
+            lst[i] = replace(_drop_asset_key(us), "/ext-assets/" => "ext-assets/"; count = 1)
         end
     end
     spec["requireScripts"] = lst
@@ -167,7 +174,7 @@ end
 function _rewrite_ext_asset_urls!(spec, nb::LiveNotebook; inline::Bool)
     rw(s::AbstractString) = begin
         startswith(s, "/ext-assets/") || return s
-        inline || return replace(s, "/ext-assets/" => "ext-assets/"; count = 1)
+        inline || return replace(_drop_asset_key(s), "/ext-assets/" => "ext-assets/"; count = 1)
         f = _ext_asset_file(nb, s)
         f === nothing ? s : "data:" * _site_ctype(f) * ";base64," * Base64.base64encode(read(f))
     end
@@ -198,7 +205,7 @@ const _EXT_ASSET_URL_RE = r"(?<![\w.])/ext-assets/[^\"'`\s\\)]+"
 _inline_ext_asset_urls(nb::LiveNotebook, js::AbstractString; compress::Bool = false) =
     replace(String(js), _EXT_ASSET_URL_RE => function (u)
         f = _ext_asset_file(nb, u)
-        f === nothing && return replace(u, "/ext-assets/" => "./ext-assets/"; count = 1)
+        f === nothing && return replace(_drop_asset_key(u), "/ext-assets/" => "./ext-assets/"; count = 1)
         bytes = read(f)
         # A vendored front-end LIBRARY is the largest thing in a self-contained page — plotly.js alone is
         # 4.3 MB, which base64 inflates to 5.8. Gzipping first turns that into roughly 1.6 MB, far more
@@ -267,7 +274,7 @@ function _export_ext_asset_html(nb::LiveNotebook, html::AbstractString; inline::
     s = String(html)
     occursin("/ext-assets/", s) || return s
     return replace(s, _EXT_ASSET_URL_RE => function (u)
-        inline || return "." * u
+        inline || return "." * _drop_asset_key(u)
         return haskey(mapped, u) || _is_js(u) ? u : _inline_ext_asset_urls(nb, u)
     end)
 end
@@ -1799,7 +1806,7 @@ function _frontend_export_head(nb, inline::Bool = false, compress::Bool = false)
     # `./` is a valid relative specifier for `import()` and equivalent to the bare form for
     # `fetch`/`<script src>`, so it's correct for every consumer.
     rw(js) = inline ? _inline_ext_asset_urls(nb, js; compress = compress) :
-                      replace(js, "/ext-assets/" => "./ext-assets/")
+                      replace(_drop_asset_key(js), "/ext-assets/" => "./ext-assets/")
     # Break any literal `</script` in the JS so it can't terminate the tag early (the live path uses
     # textContent/Blob and is immune); the sequence is inert JS once the parser is past the string boundary.
     safe(js) = replace(rw(js), r"</script"i => "<\\/script")
@@ -3131,7 +3138,7 @@ function _export_importmap_for(nb::LiveNotebook, offline::Bool = false, mode::Sy
     m === :cdn || (usemap = _localize_imports(usemap, m))
     # A `provide_import!` target on the live `/ext-assets/` route has no server behind it in an export.
     usemap = Dict{String,String}(String(k) => (v = String(u); !startswith(v, "/ext-assets/") ? v :
-                                               inline ? _inline_ext_asset_urls(nb, v) : "." * v)
+                                               inline ? _inline_ext_asset_urls(nb, v) : "." * _drop_asset_key(v))
                                  for (k, u) in usemap)
     esm = _has_esm_frontend(nb)
     uimap = (esm || any(c -> c.kind == ReportEngine.WEB, nb.report.cells)) ? _slate_ui_imports(offline) : Dict{String,String}()

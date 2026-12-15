@@ -20,6 +20,9 @@ were written when they went out. They are marked.
   when the cell renders again or you delete the cell.
 - A `[@fig:label]` on a slide, or in its speaker notes, prints the figure number in the slides PDF.
   It printed `(fig:label?)`, as if it were a citation with no entry.
+- Two open notebooks that load different copies of one package each get the `provide_assets!` files
+  of their own copy on the live page. The files of one copy went to both pages. This needs a
+  SlateExtensionsBase with the directory key in `ext_asset_url`.
 
 ## [2.6.0] - 2026-12-02
 

@@ -366,26 +366,46 @@ const EXT_ASSET_PREFIX = "/ext-assets/"
 The stable, package-scoped key for a MODULE — its package root's name (e.g. `"GlobeSlate"`). The asset
 analogue of [`kind_for`](@ref) for a widget type: a module-derived identity an author never hand-types
 (and so never drifts on, nor clashes with another package's bare string). It's what a package's vendored
-assets are served under — `/ext-assets/<pkg_key>/…`. Two packages can't share a name in one session, so
+assets are served under — `/ext-assets/<pkg_key>@<key>/…`. Two packages can't share a name in one session, so
 the key is unique per process. Pass `@__MODULE__` to [`provide_assets!`](@ref) / [`ext_asset_url`](@ref).
 """
 pkg_key(m::Module) = string(nameof(Base.moduleroot(m)))
 
 """
+    asset_key(dir) -> String
+
+The key of an asset directory in its URL: the CRC32c of the path `dir`, in base 36.
+[`ext_asset_url`](@ref) puts it after the package name. Two open notebooks can load different copies
+of one package, for example a `Pkg.develop` checkout and the registered release. The key tells Slate
+which copy a URL is for. Slate calculates the key again on the hub, and the hub can use a different
+Julia version than the worker. Thus the key does not use `hash`.
+"""
+asset_key(dir::AbstractString) = string(CRC32c.crc32c(String(dir)); base = 36)
+
+"""
     ext_asset_url(mod_or_pkg, sub = "") -> String
 
 The URL a package-vendored asset (declared with [`provide_assets!`](@ref)) is served at:
-`/ext-assets/<pkg>/<sub>`. Prefer the MODULE form — pass `@__MODULE__` and the package key is derived
-([`pkg_key`](@ref)), so it can't drift from the string you passed to `provide_assets!`. The prefix is
-owned by the SDK (Slate rewrites it to a page-local sibling in a static export); `sub=""` gives the base
-URL for the package's tree.
+`/ext-assets/<pkg>@<key>/<sub>`, where `<key>` is the [`asset_key`](@ref) of the declared directory.
+Prefer the MODULE form — pass `@__MODULE__` and the package key is derived ([`pkg_key`](@ref)), so it
+can't drift from the string you passed to `provide_assets!`. The prefix is owned by the SDK (Slate
+rewrites it to a page-local sibling in a static export); `sub=""` gives the base URL for the package's
+tree.
+
+Call it after `provide_assets!`, at run time. A URL that you make before, for example at load or into
+a `const` at precompile time, has no `@<key>`. Slate then serves the files of the first open notebook
+that declares the package, which can be a different copy of the package.
 
 ```julia
-_gl = ext_asset_url(@__MODULE__, "echarts-gl.min.js")   # "/ext-assets/GlobeSlate/echarts-gl.min.js"
+_gl = ext_asset_url(@__MODULE__, "echarts-gl.min.js")   # "/ext-assets/GlobeSlate@<key>/echarts-gl.min.js"
 ```
 """
-ext_asset_url(pkg::AbstractString, sub::AbstractString = "") =
-    EXT_ASSET_PREFIX * String(pkg) * "/" * lstrip(String(sub), '/')
+function ext_asset_url(pkg::AbstractString, sub::AbstractString = "")
+    p = String(pkg)
+    dir = get(_ASSETS, p, nothing)
+    seg = dir === nothing ? p : p * "@" * asset_key(dir)
+    return EXT_ASSET_PREFIX * seg * "/" * lstrip(String(sub), '/')
+end
 ext_asset_url(m::Module, sub::AbstractString = "") = ext_asset_url(pkg_key(m), sub)
 
 """
@@ -395,8 +415,8 @@ Declare a directory of front-end assets that Slate should SERVE while this packa
 from your module's `__slate_frontend` hook (or `__init__`). Prefer the MODULE form: pass `@__MODULE__`
 and the package key is derived ([`pkg_key`](@ref)) — the same module-scoped identity `kind_for` gives a
 widget type — so there's no hand-typed string to keep in sync with your [`ext_asset_url`](@ref) calls.
-The files are served at `/ext-assets/<pkg>/<subpath>` live and copied into a static export; `dir` is an
-absolute directory, typically [`@pkg_dir`](@ref). Returns the package's base URL:
+The files are served at `/ext-assets/<pkg>@<key>/<subpath>` live and copied into a static export; `dir`
+is an absolute directory, typically [`@pkg_dir`](@ref). Returns the package's base URL:
 
 ```julia
 function __slate_frontend(slate_on)
@@ -409,7 +429,7 @@ For a front-end LIBRARY too large or multi-file to inline as a `provide_frontend
 echarts-gl, anything shipping fonts/workers/wasm). A re-declaration of the same package replaces the dir.
 The served files are pinned + offline-capable and travel in a static export. To inject a *single* script,
 prefer [`provide_frontend!`](@ref)/[`register_component!`](@ref); use this to serve the files that script
-(or a widget) then `fetch`es / `import`s / `<script src=>`s from `/ext-assets/<pkg>/…`.
+(or a widget) then `fetch`es / `import`s / `<script src=>`s from `/ext-assets/<pkg>@<key>/…`.
 """
 function provide_assets!(pkg::AbstractString, dir::AbstractString)
     _ASSETS[String(pkg)] = abspath(String(dir))
@@ -436,11 +456,13 @@ end
     @ext_asset_url(sub = "") -> String
 
 [`ext_asset_url`](@ref) for the CALLING package — the key is derived from the enclosing module, so a
-package builds its served-asset URLs with just the subpath, no key at all:
+package builds its served-asset URLs with just the subpath, no package name at all:
 
 ```julia
-@ext_asset_url("echarts-gl/echarts-gl.min.js")   # "/ext-assets/GlobeSlate/echarts-gl/echarts-gl.min.js"
+@ext_asset_url("echarts-gl/echarts-gl.min.js")   # "/ext-assets/GlobeSlate@<key>/echarts-gl/echarts-gl.min.js"
 ```
+
+Use it at run time, after [`@provide_assets!`](@ref), so that the URL gets its key.
 """
 macro ext_asset_url(sub = "")
     :(ext_asset_url($(__module__), $(esc(sub))))
@@ -612,7 +634,7 @@ page — Slate pulls it once per run drain and merges it into the notebook. Fiel
   [`register_widget!`](@ref) / [`register_component!`](@ref). `esm=true` ⇒ inject as an ES module;
   a non-empty `kind` ⇒ a component (Slate wraps its `export default` and registers it under `kind`).
 - `assets`: the package-vendored asset DIRECTORIES (`(; pkg, dir)` each) from [`provide_assets!`](@ref) —
-  Slate serves each `dir` at `/ext-assets/<pkg>/…` while the package is loaded and copies it into a
+  Slate serves each `dir` at `/ext-assets/<pkg>@<key>/…` while the package is loaded and copies it into a
   static export.
 - `imports`: the ES-module import-map entries (`(; spec, url)` each) from [`provide_import!`](@ref).
   Slate merges them UNDER the notebook's own `@use` declarations, live and in an export.

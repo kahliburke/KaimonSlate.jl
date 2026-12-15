@@ -223,16 +223,19 @@ That adds the import-map entry for every notebook that loads your package, so yo
 the bare specifier live and in exports. A notebook's own `@use` of the same specifier wins. Pin an
 exact version: an export resolves the URL to bytes.
 
-A vendored directory is served at `/ext-assets/<YourPackage>/…` while your package is loaded, and
-is copied into static exports. Build the URLs with [`@ext_asset_url`](@ref) so they cannot drift
-from what you declared:
+A vendored directory is served at `/ext-assets/<YourPackage>@<key>/…` while your package is loaded,
+and is copied into static exports. The key identifies the directory, so two notebooks that load
+different copies of your package each get the files of their own copy. Build the URLs with
+[`@ext_asset_url`](@ref) so they cannot drift from what you declared. Make them at run time, after
+`@provide_assets!`. A URL that you make before `@provide_assets!` has no key, for example a URL in a
+`const`:
 
 ```julia
 function __init__()
     @provide_assets!(@pkg_dir("assets"))
 end
 
-const GL_URL = @ext_asset_url("echarts-gl/echarts-gl.min.js")
+gl_url() = @ext_asset_url("echarts-gl/echarts-gl.min.js")
 ```
 
 An export repoints these URLs in chart specs, in front-end scripts, and in the HTML that a cell
