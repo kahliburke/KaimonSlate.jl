@@ -381,8 +381,12 @@ end
     rj = NS._run_script("https://x/y/nb.standalone.jl"; app = true, apptitle = "Demo", port = 7373)
     @test (Meta.parseall(rj); true)                       # generated Julia is valid (escaping intact)
     @test occursin("app = true", rj)                      # …and serves in app mode
-    @test occursin("default_path", rj)                    # exporting checkout baked in as a DEFAULT…
+    dev = NS._dev_checkout_path(joinpath(pkgdir(KaimonSlate), "src"))
+    @test isempty(dev) || occursin("default_path = raw\"$dev\"", rj)   # exporting checkout baked in as a DEFAULT…
     @test occursin("SLATE_KAIMONSLATE_PATH", rj)          # …with the env var still able to override
+    # A notebook page runs on a reader's machine: never bake the author's checkout.
+    nj = NS._run_script("https://x/y/nb.standalone.jl")
+    @test occursin("default_path = raw\"\"", nj)
 end
 
 @testset "exports state the Julia version KaimonSlate requires" begin

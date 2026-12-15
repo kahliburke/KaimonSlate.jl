@@ -3866,8 +3866,11 @@ function _run_script(bundle_url::AbstractString; agent::Bool = true, bundle_name
     # here: a bundle exported from a working tree can depend on behaviour no release has yet, and the
     # failure surfaces as a MethodError deep in the launcher after several minutes of precompiling.
     # Baked as a DEFAULT, so `SLATE_KAIMONSLATE_PATH` still overrides it and a release build (the
-    # source living under a package depot) bakes nothing at all and resolves normally.
-    SLATEDEV = _dev_checkout_path(@__DIR__)
+    # source living under a package depot) bakes nothing at all and resolves normally. Apps only:
+    # a notebook page runs on the reader's machine, where the author's checkout path means nothing,
+    # and on Windows a POSIX path resolves against the current drive and can land on an unrelated
+    # older copy.
+    SLATEDEV = app ? _dev_checkout_path(@__DIR__) : ""
     agentnote = agent ? """
         println(""\"
         ┌ Kaimon is installed alongside KaimonSlate, so the in-notebook AI agent is available.
