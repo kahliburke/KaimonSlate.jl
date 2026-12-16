@@ -12,6 +12,13 @@ were written when they went out. They are marked.
 
 ## [Unreleased]
 
+### Fixed
+
+- A `{{ }}` value in a `title` cell prints its value in the title block of the document PDF, the
+  slides PDF, and the HTML export. It used to print as its source, for example `{{ n }}`.
+- A `{{ }}` value whose output is a picture, such as a Makie figure, prints as that picture in the
+  document PDF and the slides PDF. It used to print as nothing.
+
 ## [2.6.1] - 2026-12-15
 
 ### Added

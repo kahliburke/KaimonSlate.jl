@@ -560,16 +560,29 @@ function _interp_typst_md(expr, o, figfile)
     return _md_fence_block(fence.lang, fence.body)
 end
 
-# The `compfig` callback `_md_for_typst` takes: interpolation index → the filename of that
-# component's captured figure, written into the project dir on first ask, or `nothing`. Staging is
-# the caller's job (only it has `dir`), so this closes over it and registers the figure's width in
-# `media.json` — the one place a markdown image can carry a size.
+# The picture in the output `o` of a `{{ }}` value, vector first: `(bytes, ext)`, or `nothing`. A
+# plotting library such as Makie shows a figure this way, with no `slate_render` component.
+function _interp_picture(o)
+    o === nothing && return nothing
+    for (mime, ext) in (("application/pdf", "pdf"), ("image/svg+xml", "svg"), ("image/png", "png")), ch in o.display
+        ch.mime == mime && return (copy(ch.data), ext)
+    end
+    return nothing
+end
+
+# The `compfig` callback `_md_for_typst` takes: interpolation index → the filename of that value's
+# figure, written into the project dir on first ask, or `nothing`. The figure is the captured figure
+# of its component, else the picture in the value's own output. Staging is the caller's job (only it
+# has `dir`), so this closes over it and registers the figure's width in `media.json` — the one place
+# a markdown image can carry a size.
 function _compfig_stager(c::Cell, dir::AbstractString, base::AbstractString, compfigs::_CompFigs, sizes)
     slotof = Dict(i => s for (s, i) in _component_slots(c))
     n = Ref(0)
     return function (i::Integer)
-        slot = get(slotof, Int(i), nothing); slot === nothing && return nothing
-        got = get(compfigs, (c.id, slot), nothing); got === nothing && return nothing
+        slot = get(slotof, Int(i), nothing)
+        got = slot === nothing ? nothing : get(compfigs, (c.id, slot), nothing)
+        got === nothing && (got = _interp_picture(get(c.interp, Int(i), nothing)))
+        got === nothing && return nothing
         bytes, ext = got
         n[] += 1
         fname = string(base, "_comp", n[], ".", ext)
@@ -1316,7 +1329,11 @@ end
 # hoisted into the title block and dropped from the body (their ids land in `skip`). With no `:title`
 # cell, the document title falls back to the first markdown H1 (then the notebook filename). One
 # resolver for PDF, slides, and HTML.
-function _parse_title_cell(src)
+#
+# `interp` are the `{{ }}` values of the cell (`Cell.interp`). With them, each part has its `{{ }}`
+# resolved, as the live page shows it. The title block prints the parts as plain text, so a `{{ }}`
+# left in a part prints as its source.
+function _parse_title_cell(src; interp = nothing)
     # The byline/subtitle are usually authored with markdown emphasis (`*A pipeline over…*`), but
     # the title block renders them as PLAIN Typst text — literal asterisks in the PDF. The block
     # already styles them, so strip one surrounding emphasis layer rather than render markdown.
@@ -1329,18 +1346,37 @@ function _parse_title_cell(src)
         end
         return t
     end
+    lines = split(String(src), '\n')
+    # The values of `interp` are numbered across the cell, so the first `{{ }}` of line `i` is the one
+    # after the `{{ }}` of the lines before it. A fence over several lines is one value, so those lines
+    # are counted together.
+    res(s, i) = interp === nothing ? s : _interp_plain(s, interp, _md_interp_count(join(view(lines, 1:i-1), '\n')))
     title = ""; subtitle = ""; byline = ""
-    for ln in split(String(src), '\n')
+    for (i, ln) in enumerate(lines)
         s = strip(ln); isempty(s) && continue
         if isempty(title) && (m = match(r"^#\s+(.+?)\s*#*$", ln)) !== nothing
-            title = unemph(m.captures[1])
+            title = unemph(res(m.captures[1], i))
         elseif isempty(subtitle) && (m = match(r"^#{2,3}\s+(.+?)\s*#*$", ln)) !== nothing
-            subtitle = unemph(m.captures[1])
+            subtitle = unemph(res(m.captures[1], i))
         elseif isempty(byline) && !startswith(s, "#")
-            byline = unemph(s)
+            byline = unemph(res(s, i))
         end
     end
     return (title, subtitle, byline)
+end
+
+# `src` with each `{{ }}` replaced by the plain text of its value. The i-th `{{ }}` of `src` is value
+# `base + i` of the cell (`interp`). A `{{ }}` that has no value yet keeps its source.
+function _interp_plain(src::AbstractString, interp, base::Integer)
+    tmpl, exprs = ReportEngine._md_template(String(src))
+    isempty(exprs) && return String(src)
+    s = tmpl
+    for (i, e) in enumerate(exprs)
+        g = Int(base) + i
+        o = g <= length(interp) ? interp[g] : nothing
+        s = replace(s, ReportEngine._interp_token(i) => o === nothing ? string("{{ ", e, " }}") : _interp_typst_text(o))
+    end
+    return s
 end
 
 function report_frontmatter(report)
@@ -1349,7 +1385,7 @@ function report_frontmatter(report)
     skip = Set{String}(); titlecell = ""
     titlei = findfirst(c -> :title in c.flags, cells)
     if titlei !== nothing
-        t, s, b = _parse_title_cell(cells[titlei].source)
+        t, s, b = _parse_title_cell(cells[titlei].source; interp = cells[titlei].interp)
         isempty(t) || (title = t); subtitle = s; byline = b
         push!(skip, cells[titlei].id)
     else
