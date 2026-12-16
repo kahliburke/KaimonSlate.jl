@@ -270,7 +270,46 @@ end
 # coupling is `LiveNotebook` (a signature annotation) and qualified `ReportEngine.*` calls.
 # A stub `LiveNotebook` lets it load here so the kernel-independent helpers are testable.
 struct LiveNotebook end
+import TOML, Pkg
 include(joinpath(@__DIR__, "..", "src", "export_bundle.jl"))
+
+@testset "a bundle's Project.toml names its bundled copies in [sources]" begin
+    dir = mktempdir()
+    pf = joinpath(dir, "Project.toml")
+    write(pf, """
+        name = "Demo"
+
+        [deps]
+        Foo = "00000000-0000-0000-0000-000000000001"
+        Bar = "00000000-0000-0000-0000-000000000002"
+        Web = "00000000-0000-0000-0000-000000000003"
+
+        [sources]
+        Foo = {path = "/authors/abs/path/Foo"}
+        Web = {url = "https://example.com/Web.jl", rev = "main"}
+
+        [compat]
+        julia = "1.12"
+        """)
+    t = Dict("Foo" => "local/Foo", "Bar" => "local/Bar", "Inner" => "local/Inner")
+    @test _rewrite_project_sources!(pf, t)
+    p = TOML.parsefile(pf)
+    @test p["sources"]["Foo"] == Dict("path" => "local/Foo")      # the author's path is replaced
+    @test p["sources"]["Bar"] == Dict("path" => "local/Bar")      # a bundled dep that had no entry gains one
+    @test p["sources"]["Web"] == Dict("url" => "https://example.com/Web.jl", "rev" => "main")   # kept
+    @test !haskey(p["sources"], "Inner")    # not listed by the project: reached through its dependent
+    @test p["compat"]["julia"] == "1.12" && p["name"] == "Demo"   # the rest of the file is untouched
+    @test count("[sources]", read(pf, String)) == 1
+    @test !_rewrite_project_sources!(pf, t)                       # already right: nothing to write
+    @test !_rewrite_project_sources!(pf, Dict{String,String}())
+
+    # A workspace member's sources belong to the workspace root.
+    ws = joinpath(mktempdir(), "Project.toml")
+    write(ws, "[deps]\nFoo = \"00000000-0000-0000-0000-000000000001\"\n\n[workspace]\nprojects = [\"docs\"]\n")
+    before = read(ws, String)
+    @test !_rewrite_project_sources!(ws, Dict("Foo" => "local/Foo"))
+    @test read(ws, String) == before
+end
 
 @testset "_unpack_tree path guard (Windows ghost-expansion regression)" begin
     # The guard compares normpath'd output paths against the destination prefix. On Windows
@@ -387,6 +426,8 @@ end
         man = read(joinpath(tdir, "Manifest.toml"), String)
         @test occursin("path = \"local/Foo\"", man)
         @test !occursin("/authors/abs/path/Foo", man)
+        # And the project names the same copy, so a re-resolve on the receiving machine keeps it.
+        @test TOML.parsefile(joinpath(tdir, "Project.toml"))["sources"]["Foo"] == Dict("path" => "local/Foo")
     end
 
     # Re-exporting over an app's folder is the documented way to UPDATE it (the generated README

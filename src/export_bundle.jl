@@ -271,6 +271,67 @@ function _rewrite_manifest_paths!(manifest::AbstractString, targets::AbstractDic
     return
 end
 
+# Point the staged Project.toml's `[sources]` at the same in-bundle copies the Manifest names. Julia
+# ≥1.11 reads `[sources]` whenever it resolves, so without an entry a re-resolve on the receiving
+# machine (another Julia version, a changed compat) loses the bundled copy and looks the package up in
+# a registry, where an unregistered one is not found. An author's own `[sources]` path would point at
+# their machine. Only a package the project lists itself may have an entry; a bundled dependency of a
+# bundled package is reached through that package. Other entries (a `url`) are kept. A workspace member
+# takes its sources from the workspace root, so a project with a `[workspace]` is left alone.
+function _rewrite_project_sources!(project::AbstractString, targets::AbstractDict)
+    (isempty(targets) || !isfile(project)) && return false
+    proj = TOML.parsefile(project)
+    haskey(proj, "workspace") && return false
+    listed = Set{String}()
+    for t in ("deps", "weakdeps", "extras")
+        d = get(proj, t, nothing)
+        d isa AbstractDict && union!(listed, keys(d))
+    end
+    old = get(proj, "sources", Dict{String,Any}())
+    new = Dict{String,Any}(String(k) => v for (k, v) in old)
+    for (nm, rel) in targets
+        nm in listed && (new[nm] = Dict{String,Any}("path" => rel))
+    end
+    new == old && return false
+    keep = String[]
+    insources = false
+    for l in readlines(project)
+        h = match(r"^\s*\[\s*([^\[\]]+?)\s*\]\s*(#.*)?$", l)
+        h === nothing || (insources = h.captures[1] == "sources" || startswith(h.captures[1], "sources."))
+        insources || push!(keep, l)
+    end
+    while !isempty(keep) && isempty(strip(keep[end])); pop!(keep); end
+    push!(keep, "", "[sources]")
+    for nm in sort!(collect(keys(new)))
+        spec = new[nm]
+        fields = [strip(sprint(TOML.print, Dict(String(k) => v))) for (k, v) in sort!(collect(spec); by = first)]
+        push!(keep, string(nm, " = {", join(fields, ", "), "}"))
+    end
+    write(project, join(keep, "\n") * "\n")
+    return true
+end
+
+# After `[sources]` changes, the Manifest's `project_hash` no longer matches on Julia ≥1.13, which hashes
+# the sources too, and every instantiate warns that the project changed since it was resolved. The check
+# uses the RECEIVING Julia's rule, so no one hash suits every version; recompute it with this Julia's
+# rule, the version the export was made with. This uses Pkg internals, so if they are not there the
+# hash is left as it was and the only cost is that warning.
+function _refresh_project_hash!(envdir::AbstractString)
+    man = joinpath(envdir, "Manifest.toml")
+    isfile(man) || return false
+    h = try
+        string(Pkg.Types.workspace_resolve_hash(Pkg.Types.EnvCache(joinpath(envdir, "Project.toml"))))
+    catch
+        return false
+    end
+    lines = readlines(man)
+    i = findfirst(l -> occursin(r"^project_hash\s*=", l), lines)
+    i === nothing && return false
+    lines[i] = "project_hash = " * repr(h)
+    write(man, join(lines, "\n") * "\n")
+    return true
+end
+
 # ── Archive: a trivial (path, bytes) container, compressed ────────────────────
 # We don't need tar — there are no symlinks (staging follows them), no exec bits or other
 # metadata that matter, and we own both ends. So pack the staged tree as a flat stream of
@@ -360,6 +421,8 @@ function _stage_env_and_deps!(envroot::AbstractString, localroot::AbstractString
     end
     man = joinpath(envroot, envrel, "Manifest.toml")
     (isempty(targets) || !isfile(man)) || _rewrite_manifest_paths!(man, targets)
+    _rewrite_project_sources!(joinpath(envroot, envrel, "Project.toml"), targets) &&
+        _refresh_project_hash!(joinpath(envroot, envrel))
     return
 end
 
@@ -485,6 +548,7 @@ function _stage_bundle_b64(stage::AbstractString, projectdir::AbstractString, pa
         targets[nm] = "local/" * nm
     end
     _rewrite_manifest_paths!(joinpath(stage, "Manifest.toml"), targets)
+    _rewrite_project_sources!(joinpath(stage, "Project.toml"), targets) && _refresh_project_hash!(stage)
     # Package-as-project: an active project carrying its OWN package source (`src/`, `ext/`) needs
     # that source at the expanded root or `using <Pkg>` fails there.
     for d in ("src", "ext")
