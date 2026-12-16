@@ -5,6 +5,7 @@ authors = ["Kahli Burke <kahli@kahliburke.com>"]
 
 [deps]
 Base64 = "2a0f44e3-6c83-55bd-87e4-b1978d98bd5f"
+CRC32c = "8bf52ea8-c179-5cab-976a-9e18b702a9bc"
 
 # Weak dependency — SEB adds NO hard dependency and stays install-light. The extension loads only
 # when Makie is already present in the process, and resolves the `showable` ambiguity between SEB's
@@ -17,6 +18,7 @@ SlateExtensionsBaseMakieExt = "Makie"
 
 [compat]
 Base64 = "1.11.0"
+CRC32c = "1.11.0"
 Makie = "0.20 - 0.24"
 julia = "1.12"
 

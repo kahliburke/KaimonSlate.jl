@@ -473,7 +473,7 @@ function _write_doc_bundle!(out::AbstractString, nb::LiveNotebook; light, dark, 
     for (i, e) in enumerate(_frontend_scripts(nb))
         file = string("frontend/", i, "-", _docbundle_slug(e.id), ".js")
         dst = joinpath(out, file); mkpath(dirname(dst))
-        write(dst, replace(e.js, "/ext-assets/" => _DOC_BUNDLE_BASE_TOKEN * "ext-assets/"))
+        write(dst, replace(_drop_asset_key(e.js), "/ext-assets/" => _DOC_BUNDLE_BASE_TOKEN * "ext-assets/"))
         push!(frontend, Dict{String,Any}("id" => e.id, "file" => file, "esm" => e.esm, "kind" => e.kind))
     end
     rt = joinpath(out, "runtime", "slate-embed.js"); mkpath(dirname(rt))

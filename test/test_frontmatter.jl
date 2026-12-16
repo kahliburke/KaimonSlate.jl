@@ -1080,6 +1080,64 @@ x = 1
             delete!(SEB._ASSETS, "NowPkg")
         end
     end
+
+    # Two open notebooks can load different copies of one package. The key of the directory in the url
+    # selects the copy, also for a url that a served CSS file makes relative to itself.
+    @testset "/ext-assets/<pkg>@<key>/ serves the copy of the key" begin
+        SEB = RE.SlateExtensionsBase
+        a, b = mktempdir(), mktempdir()
+        write(joinpath(a, "deck.css"), "body { background: url(bg.svg) }"); write(joinpath(a, "bg.svg"), "A")
+        write(joinpath(a, "m.js"), "A"); write(joinpath(b, "bg.svg"), "B"); write(joinpath(b, "m.js"), "B")
+        mk(id) = NS.LiveNotebook(id, "/tmp/$id.jl", RE.parse_report("#%% code id=c\n1 + 1\n"; title = id),
+            RE.InProcessKernel(), 1, String[], String[], ReentrantLock(), Channel{String}[],
+            ReentrantLock(), "", false, Dict{String,String}())
+        na = mk("keya"); RE.report_module(na.report)   # an in-process kernel pulls after its namespace exists
+        nb = mk("keyb"); nb.assets["Deck"] = b         # no namespace: never pulled, keeps `b`
+        h = NS.Hub(Dict("keya" => na, "keyb" => nb), nothing, "127.0.0.1", 0, ReentrantLock(), false, false,
+                   Dict{String,Any}())
+        route = NS._make_router(h)
+        body(u, hs = ["Sec-Fetch-Dest" => "image"]) = String(route(NS.HTTP.Request("GET", u, hs)).body)
+        script(u, ref = nothing) = body(u, ref === nothing ? ["Sec-Fetch-Dest" => "script"] :
+                                           ["Referer" => "http://127.0.0.1/n/$ref", "Sec-Fetch-Dest" => "script"])
+        ka, kb = SEB.asset_key(a), SEB.asset_key(b)
+        @test NS._ext_asset_pkg("Deck@$ka") == ("Deck", ka)
+        @test NS._ext_asset_pkg("Deck@dev@$ka") == ("Deck@dev", ka)   # split at the last `@`
+        @test NS._ext_asset_pkg("Deck") == ("Deck", nothing)
+
+        # The page of `a` loads before `a` declares the package, and `b` has another copy: the module
+        # request waits for the copy of `a`, it does not get the copy of `b`. With the page in the
+        # `Referer`, and with no notebook in the `Referer` (a module that a served module imports).
+        try
+            for ref in ("keya", nothing)
+                na.report.meta["hydrating"] = true
+                t = @async (sleep(1.0); SEB.provide_assets!("Deck", a))
+                try
+                    @test script("/ext-assets/Deck@$ka/m.js", ref) == "A"
+                finally
+                    wait(t); delete!(SEB._ASSETS, "Deck"); delete!(na.assets, "Deck")
+                    na.report.meta["hydrating"] = false
+                end
+            end
+        finally
+            lock(() -> (delete!(NS._ROUTE_PULLED_AT, "keya"); delete!(NS._ROUTE_PULLED_AT, "keyb")),
+                 NS._PULL_LOCKS_LOCK)
+        end
+        # A key of an older directory (a stored preview from before a package update): the page's
+        # notebook answers with its own copy.
+        na.assets["Deck"] = a
+        @test script("/ext-assets/Deck@0/m.js", "keyb") == "B"
+        @test script("/ext-assets/Deck@0/m.js", "keya") == "A"
+
+        @test body("/ext-assets/Deck@$ka/bg.svg") == "A"
+        @test body("/ext-assets/Deck@$kb/bg.svg") == "B"
+        css = "/ext-assets/Deck@$ka/deck.css"
+        @test occursin("url(bg.svg)", body(css))
+        rel = NS.HTTP.URIs.resolvereference(NS.HTTP.URI("http://127.0.0.1" * css), NS.HTTP.URI("bg.svg"))
+        @test body(rel.path) == "A"
+        # No key, or a key of no open notebook: the copy of some notebook that declares the package.
+        @test body("/ext-assets/Deck/bg.svg") in ("A", "B")
+        @test body("/ext-assets/Deck@0/bg.svg") in ("A", "B")
+    end
 end
 
 # The hub index answers while one notebook's lock is held: that notebook gets a "busy" row and the

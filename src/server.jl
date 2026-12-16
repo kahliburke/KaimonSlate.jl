@@ -2298,7 +2298,30 @@ function _pull_ext_assets!(nb::LiveNotebook; force::Bool = false)
     return nothing
 end
 
-# The asset directory of `pkg` for an `/ext-assets/` request that found no notebook that declares it.
+# Split the package segment of an `/ext-assets/` url, `<pkg>@<key>`, into the package and the key of
+# its asset directory (SlateExtensionsBase `ext_asset_url`). Split at the last `@`. A segment with no
+# `@` has no key (`nothing`).
+function _ext_asset_pkg(seg::AbstractString)
+    i = findlast('@', seg)
+    i === nothing && return String(seg), nothing
+    return String(seg[1:prevind(seg, i)]), String(seg[nextind(seg, i):end])
+end
+
+# True when `dir` is the asset directory that `key` names. No key matches every directory.
+_ext_asset_key_is(dir::AbstractString, key) = key === nothing || SlateExtensionsBase.asset_key(dir) == key
+
+# The asset directory of `pkg` in the first open notebook whose directory for `pkg` has `key`.
+# `nb.assets` under `nb.lock`: an `/ext-assets/` route pull can merge into it at any time.
+function _ext_asset_dir(h, pkg::AbstractString, key)
+    for nb in lock(() -> collect(values(h.notebooks)), h.lock)
+        d = lock(() -> get(nb.assets, pkg, nothing), nb.lock)
+        d !== nothing && _ext_asset_key_is(d, key) && return d
+    end
+    return nothing
+end
+
+# The asset directory of `pkg` for an `/ext-assets/` request that found no notebook that declares it
+# with the `key` of the url.
 # A page imports these urls before the manifest declares them in two cases: a stored preview runs its
 # scripts before the worker is up, and a figure cell shows its result before the drain-end pull. The
 # browser keeps a failed module import for the life of the page, so a 404 here is permanent for that
@@ -2306,8 +2329,10 @@ end
 # answer when a manifest declares `pkg`. Answer `nothing` when no watched notebook opens or drains after
 # a pull, or after `_EXT_ASSET_OPEN_WAIT_S` (while one opens) or `_EXT_ASSET_WAIT_S` (while one only
 # drains). The page's notebook (from the `Referer`) is the one to watch. Watch all open notebooks only
-# when the `Referer` has no `/n/<id>`.
-function _await_ext_asset_dir(h, req, pkg::AbstractString)
+# when the `Referer` has no `/n/<id>`. The page's notebook answers with its own directory, also when the
+# key is from an older directory (a stored preview from before a package update). With no `/n/<id>`,
+# only a directory with the key answers, and the route uses any directory after the wait.
+function _await_ext_asset_dir(h, req, pkg::AbstractString, key = nothing)
     # Only a module script keeps its failure. Answer other misses now, so that held `<img>`, CSS or
     # `fetch` requests do not use up the few connections that the browser opens to the hub.
     dest = HTTP.header(req, "Sec-Fetch-Dest", "")
@@ -2329,7 +2354,7 @@ function _await_ext_asset_dir(h, req, pkg::AbstractString)
         for nb in nbs
             _pull_ext_assets!(nb; force = !busy)
             d = lock(() -> get(nb.assets, pkg, nothing), nb.lock)
-            d === nothing || return d
+            d !== nothing && (id !== nothing || _ext_asset_key_is(d, key)) && return d
         end
         (busy && time() - t0 < (opening ? _EXT_ASSET_OPEN_WAIT_S : _EXT_ASSET_WAIT_S)) || return nothing
         sleep(_EXT_ASSET_POLL_S)

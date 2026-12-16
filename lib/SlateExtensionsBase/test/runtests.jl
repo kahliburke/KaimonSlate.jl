@@ -390,7 +390,9 @@ SlateExtensionsBase.to_palette_command(c::TaggedCmd) = auto_palette_command(c)
         @test ext_asset_url("GlobeSlate", "echarts-gl.min.js") == "/ext-assets/GlobeSlate/echarts-gl.min.js"
         @test ext_asset_url("P", "/lead/slash.js") == "/ext-assets/P/lead/slash.js"   # leading slash trimmed
         base = provide_assets!("GlobeSlate", "assets/echarts-gl")  # a relative dir → absolutised
-        @test base == "/ext-assets/GlobeSlate/"                    # returns the package's base URL
+        # Returns the package's base URL, with the key of the declared dir.
+        @test base == "/ext-assets/GlobeSlate@" * SlateExtensionsBase.asset_key(abspath("assets/echarts-gl")) * "/"
+        @test ext_asset_url("GlobeSlate", "x.js") == base * "x.js"
         d = asset_dirs()
         @test d["GlobeSlate"] == abspath("assets/echarts-gl")     # stored absolute
         @test isabspath(d["GlobeSlate"])
@@ -400,6 +402,11 @@ SlateExtensionsBase.to_palette_command(c::TaggedCmd) = auto_palette_command(c)
         provide_assets!("GlobeSlate", "assets/v2")                # same pkg re-declared → replaces
         @test asset_dirs()["GlobeSlate"] == abspath("assets/v2")
         @test length(asset_dirs()) == 1
+        @test ext_asset_url("GlobeSlate", "x.js") != base * "x.js"  # a new dir → a new key
+
+        # The hub calculates the key again, maybe with another Julia version, so the key is the CRC32c
+        # of the path and not `hash`.
+        @test SlateExtensionsBase.asset_key("/abs/cesium") == "w7v5qt"
 
         # The manifest the hub pulls carries an `assets` list of (; pkg, dir) mirroring the registry.
         provide_assets!("CesiumSlate", "/abs/cesium")            # already absolute → kept as-is
@@ -416,7 +423,7 @@ SlateExtensionsBase.to_palette_command(c::TaggedCmd) = auto_palette_command(c)
         @test pkg_key(SlateExtensionsBase) == "SlateExtensionsBase"
         @test ext_asset_url(SlateExtensionsBase, "x.js") == ext_asset_url("SlateExtensionsBase", "x.js")
         @test ext_asset_url(SlateExtensionsBase, "x.js") == "/ext-assets/SlateExtensionsBase/x.js"
-        @test provide_assets!(SlateExtensionsBase, "/abs/seb") == "/ext-assets/SlateExtensionsBase/"
+        @test provide_assets!(SlateExtensionsBase, "/abs/seb") == "/ext-assets/SlateExtensionsBase@" * SlateExtensionsBase.asset_key("/abs/seb") * "/"
         @test asset_dirs()["SlateExtensionsBase"] == "/abs/seb"
 
         # The MACRO forms capture the enclosing module implicitly (like `@pkg_dir`) — no `@__MODULE__`, no

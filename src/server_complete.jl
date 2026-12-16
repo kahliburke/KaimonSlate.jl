@@ -1250,24 +1250,24 @@ function _make_router(h::Hub)
         isfile(p) ? _asset(read(p, String), "application/javascript; charset=utf-8") : HTTP.Response(404)
     end)
     # Package-vendored asset directories (SlateExtensionsBase `provide_assets!`): serve a loaded package's
-    # front-end asset tree (echarts-gl, Cesium's Workers/Assets, …) from disk at `/ext-assets/<pkg>/<sub>`.
-    # `<pkg>` is package-scoped (the manifest maps it to an absolute dir on THIS host — the worker is
-    # co-located with the hub); the dir is identical across notebooks, so the first notebook that declared
-    # `<pkg>` resolves it. ETag-revalidated (the path is mutable — see below); the same `**`-greedy +
+    # front-end asset tree (echarts-gl, Cesium's Workers/Assets, …) from disk at
+    # `/ext-assets/<pkg>@<key>/<sub>`. The manifest maps `<pkg>` to an absolute dir on THIS host (the
+    # worker is co-located with the hub). Two notebooks can load different copies of one package, so the
+    # `<key>` of the dir (SlateExtensionsBase `ext_asset_url`) selects the notebook whose copy the page
+    # asked for. A relative URL inside a served file keeps the key. A url with a key that no open notebook
+    # has first waits in `_await_ext_asset_dir`, where the page's own notebook answers with its dir. A url
+    # with no key, or with a key that still has no dir after the wait, gets the dir of the first notebook
+    # that declares `<pkg>`. ETag-revalidated (the path is mutable — see below); the same `**`-greedy +
     # `..`-traversal discipline as the sibling asset routes. A static export rewrites these URLs to
     # page-local siblings (see `_frontend_export_head`).
     HTTP.register!(router, "GET", "/ext-assets/**", req -> begin
         m = match(r"^/ext-assets/([^/]+)/(.*)$", HTTP.URI(req.target).path)
         m === nothing && return HTTP.Response(404)
-        pkg = HTTP.URIs.unescapeuri(String(m.captures[1]))
+        pkg, key = _ext_asset_pkg(HTTP.URIs.unescapeuri(String(m.captures[1])))
         sub = HTTP.URIs.unescapeuri(String(m.captures[2]))
-        # `nb.assets` under `nb.lock`: an `/ext-assets/` route pull can merge into it at any time.
-        root = nothing
-        for nb in lock(() -> collect(values(h.notebooks)), h.lock)
-            root = lock(() -> get(nb.assets, pkg, nothing), nb.lock)
-            root === nothing || break
-        end
-        root === nothing && (root = _await_ext_asset_dir(h, req, pkg))
+        root = _ext_asset_dir(h, pkg, key)
+        root === nothing && (root = _await_ext_asset_dir(h, req, pkg, key))
+        root === nothing && key !== nothing && (root = _ext_asset_dir(h, pkg, nothing))
         root === nothing && return HTTP.Response(404, "no such package asset dir (package loaded?)")
         p = _confined_path(root, sub)             # stay inside the vendored dir
         p === nothing && return HTTP.Response(404)

@@ -825,6 +825,24 @@ end
     # holding a dead relative link is a better failure than a script that lost its dependency silently.
     @test occursin("./ext-assets/GlobeSlate/globe-lib/globe-lib.js", NS._frontend_export_head(fenb, true))
 
+    # A live url names the copy of the package with `@<key>` (SlateExtensionsBase `ext_asset_url`). An
+    # export has one copy of each package, under `ext-assets/<pkg>/`, so a url with a key gives the same
+    # page-local path as a url with no key.
+    k = NS.SlateExtensionsBase.asset_key(pkgdir)
+    @test NS._ext_asset_file(nb, "/ext-assets/GlobeSlate@$k/echarts-gl.min.js") == joinpath(pkgdir, "echarts-gl.min.js")
+    keyed = Dict{String,Any}("requireScripts" => ["/ext-assets/GlobeSlate@$k/echarts-gl.min.js"])
+    @test NS._rewrite_requirescripts!(keyed, nb; inline = false)["requireScripts"] == ["ext-assets/GlobeSlate/echarts-gl.min.js"]
+    knb = _gl_nb()
+    NS._register_frontend!(knb, "boot", "import(\"/ext-assets/GlobeSlate@$k/sub/extra.js\");", true, "")
+    @test occursin("import(\"./ext-assets/GlobeSlate/sub/extra.js\")", NS._frontend_export_head(knb))
+    @test occursin("data:text/javascript", NS._frontend_export_head(knb, true))   # standalone finds the file
+    @test NS._export_ext_asset_html(nb, "<img src=\"/ext-assets/GlobeSlate@$k/earth.png\">";
+                                    inline = false, mapped = Dict{String,String}()) ==
+          "<img src=\"./ext-assets/GlobeSlate/earth.png\">"
+    # A package name that contains `@` keeps it: only the key after the last `@` goes.
+    @test NS._drop_asset_key("import(\"/ext-assets/Deck@dev@$k/a.js\")") == "import(\"/ext-assets/Deck@dev/a.js\")"
+    @test NS._drop_asset_key("/ext-assets/GlobeSlate/a.js") == "/ext-assets/GlobeSlate/a.js"
+
     # A vendored-asset url in a NON-`requireScripts` spec field — a globe `baseTexture` (a binary image) —
     # must be repointed too: site → the page-local sibling; standalone → a `data:<mime>;base64,…` url of the
     # BYTES (mime by extension), so a self-contained page carries the binary. The general rewrite that
