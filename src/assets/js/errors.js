@@ -72,7 +72,23 @@ function _applyMissingPkg(c) {
   // silently install a newer version that could break the notebook.
   api('GET', '/api/pkg-info?name=' + encodeURIComponent(pkg)).then(r => {
     const v = r && r.globalVersion, cur = cellEl.querySelector(':scope > .pkgmissing[data-pkg="' + pkg + '"]');
-    if (!v || !cur) return;
+    if (!cur) return;
+    // A copy that ships with the notebook (`local/<pkg>`) is the one to add: the package may be in no
+    // registry this machine has, and the copy is the version the notebook was written against. It goes
+    // where the copy lives, the project when there is one. The path rides in a data attribute, not the
+    // onclick, so a Windows path's backslashes and spaces arrive intact.
+    if (r && r.bundled) {
+      cur.dataset.bundled = r.bundled;
+      const t = cur.querySelector('.pmtext');
+      if (t) t.innerHTML = '<b>' + pkg + '</b> ships with this notebook but isn’t in its environment.';
+      cur.querySelectorAll('.pmadd').forEach(x => x.remove());
+      const btn = document.createElement('button');
+      btn.className = 'pmadd'; btn.textContent = 'Use the bundled copy'; btn.title = r.bundled;
+      btn.onclick = () => installMissingPkg(pkg, parented ? 'project' : 'notebook');
+      cur.appendChild(btn);
+      return;
+    }
+    if (!v) return;
     cur.dataset.ver = v;
     const t = cur.querySelector('.pmtext');
     if (t) t.innerHTML = '<b>' + pkg + '</b> isn’t in this notebook’s environment <span class="pmstat">(your env has v' + v + ')</span>';
@@ -231,10 +247,11 @@ async function installMissingPkg(pkg, target) {
   const b = document.querySelector('.pkgmissing[data-pkg="' + pkg + '"]');
   const where = target === 'project' ? 'project' : 'notebook';
   const ver = b && b.dataset.ver;                            // pin to the version your global env had (if known)
-  const spec = ver ? (pkg + '@' + ver) : pkg;
-  const stop = startPkgInstall('Installing <b>' + pkg + '</b>' + (ver ? ' v' + ver : '') + ' → ' + where);
+  const bundled = b && b.dataset.bundled;                    // a copy shipped with the notebook → develop it
+  const spec = bundled || (ver ? (pkg + '@' + ver) : pkg);
+  const stop = startPkgInstall('Installing <b>' + pkg + '</b>' + (bundled ? ' (bundled copy)' : ver ? ' v' + ver : '') + ' → ' + where);
   try {
-    const r = await api('POST', '/api/package', { op: 'add', name: spec, target: where });
+    const r = await api('POST', '/api/package', { op: bundled ? 'develop' : 'add', name: spec, target: where });
     stop();
     if (r && r.ok === false) { _pkgInstallFail(r.message); return; }
     hidePkgInstalling();

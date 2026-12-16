@@ -374,6 +374,24 @@ function _global_pkg_version(name::AbstractString)
     return ""
 end
 
+# The directory of a copy of `name` that travels with the notebook — `local/<name>`, as an exported
+# bundle lays it out — beside the notebook or in its environment; "" if none. A package missing from
+# the environment but shipped this way is unregistered as often as not, so adding it by name from a
+# registry fails where developing this copy works.
+function _bundled_pkg_dir(nb, name::AbstractString)
+    k = nb.kernel
+    roots = String[dirname(abspath(String(nb.path))), String(get(nb.report.meta, "assetbase", ""))]
+    k isa ReportEngine.GateKernel && append!(roots, (k.project, k.parent))
+    for r in unique(filter(!isempty, roots))
+        dir = joinpath(r, "local", String(name))
+        pf = joinpath(dir, "Project.toml")
+        isfile(pf) || continue
+        declared = try; get(TOML.parsefile(pf), "name", ""); catch; ""; end
+        declared == name && return dir
+    end
+    return ""
+end
+
 # The gate worker's stdout/stderr log (eval output, prints, errors, package loads)
 # — the debugging surface for "what is the worker doing". In-process kernels have
 # no separate log (cells eval in the extension process).
@@ -3277,10 +3295,12 @@ function _make_router(h::Hub)
     end))
     # What version of a package the user's GLOBAL default env has — the version a notebook that resolves
     # the package from the global env is actually using. Lets the missing-package prompt SHOW it and
-    # install THAT version (not blindly latest, which could break the notebook).
-    HTTP.register!(router, "GET", "/api/{id}/pkg-info", req -> _withnb(h, req, _ -> begin
+    # install THAT version (not blindly latest, which could break the notebook). `bundled`: a copy of the
+    # package that travels with the notebook, which is what to add instead of a registry release.
+    HTTP.register!(router, "GET", "/api/{id}/pkg-info", req -> _withnb(h, req, nb -> begin
         name = strip(String(get(HTTP.queryparams(HTTP.URI(req.target)), "name", "")))
-        _json(Dict("name" => name, "globalVersion" => isempty(name) ? "" : _global_pkg_version(name)))
+        _json(Dict("name" => name, "globalVersion" => isempty(name) ? "" : _global_pkg_version(name),
+                   "bundled" => isempty(name) ? "" : _bundled_pkg_dir(nb, name)))
     end))
     HTTP.register!(router, "GET", "/api/{id}/packages", req -> _withnb(h, req, nb -> begin
         e = _notebook_adds(nb)

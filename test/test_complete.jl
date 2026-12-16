@@ -169,6 +169,21 @@ end
     @test occursin("/api/nbX/blob/", svgout) && occursin(" data-vector", svgout)
 end
 
+@testset "a package shipped beside the notebook is found for the missing-package prompt" begin
+    dir = mktempdir()
+    mkpath(joinpath(dir, "local", "Shipped"))
+    write(joinpath(dir, "local", "Shipped", "Project.toml"), "name = \"Shipped\"\n")
+    mkpath(joinpath(dir, "local", "Misnamed"))
+    write(joinpath(dir, "local", "Misnamed", "Project.toml"), "name = \"Other\"\n")
+    nb = (kernel = nothing, path = joinpath(dir, "nb.jl"), report = (meta = Dict{String,Any}(),))
+    @test NS._bundled_pkg_dir(nb, "Shipped") == joinpath(dir, "local", "Shipped")
+    @test NS._bundled_pkg_dir(nb, "Misnamed") == ""     # the directory must be the package it is named for
+    @test NS._bundled_pkg_dir(nb, "Absent") == ""
+    # Found through the asset base too, when the notebook file sits elsewhere.
+    elsewhere = (kernel = nothing, path = joinpath(mktempdir(), "nb.jl"), report = (meta = Dict{String,Any}("assetbase" => dir),))
+    @test NS._bundled_pkg_dir(elsewhere, "Shipped") == joinpath(dir, "local", "Shipped")
+end
+
 # `Mod.<tab>` enumerates `names(M; all=true, imported=true)`, which also returns everything M
 # reached through its own `using Base` — roughly eleven hundred names for a module that defines two.
 # The module's own bindings sort in behind every Base operator, so they are ordered first instead.

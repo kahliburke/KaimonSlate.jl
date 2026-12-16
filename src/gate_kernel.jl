@@ -2314,7 +2314,7 @@ function pkg_op(k::GateKernel, report::Report, op::AbstractString, name::Abstrac
         r === nothing && return Dict{String,Any}("ok" => false, "message" => "no response from worker")
         return Dict{String,Any}(String(kk) => v for (kk, v) in r)
     end
-    if String(op) == "add" && _base_mode(k)
+    if String(op) in ("add", "develop") && _base_mode(k)
         r = try
             _tool(k, "__slate_fork", Dict{String,Any}("envdir" => k.envdir, "parent" => k.parent))
         catch e

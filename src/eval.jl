@@ -890,7 +890,7 @@ Returns `{ok, message}`.
 """
 function pkg_op(k::InProcessKernel, ::Report, op::AbstractString, name::AbstractString;
                 target::AbstractString = "notebook")
-    op in ("add", "rm", "update") || return Dict{String,Any}("ok" => false, "message" => "bad op '$op'")
+    op in ("add", "rm", "update", "develop") || return Dict{String,Any}("ok" => false, "message" => "bad op '$op'")
     dir = if String(target) == "project"
         isempty(k.projectdir) && return Dict{String,Any}("ok" => false, "message" => "this notebook has no parent project")
         k.projectdir

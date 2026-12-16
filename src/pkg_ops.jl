@@ -61,17 +61,24 @@ function _pkg_add_specs(tokens)
     return (adds = adds, devs = devs, labels = labels)
 end
 
+# The specs one request names. "develop" takes ONE local path, whole: a path may contain spaces
+# (`C:\Users\First Last\…`), which the other ops' whitespace/comma split would cut apart.
+_pkg_tokens(op, name) = String(op) == "develop" ?
+    (s = strip(String(name)); isempty(s) ? String[] : [String(s)]) :
+    String[String(t) for t in split(String(name), r"[\s,]+") if !isempty(t)]
+
 """
     _pkg_apply(op, name) -> Dict("ok", "message")
 
-Add, update or remove package(s) in the active project. `op` is "add", "update" or "rm". `name` is one
+Add, update or remove package(s) in the active project. `op` is "add", "update", "rm" or "develop".
+"develop" takes one local package directory as `name`, spaces and all. Otherwise `name` is one
 spec, or several separated by whitespace/commas, all applied in a single resolve (one precompile). An
 add-spec may be a registry name (`Foo` or `Foo@1.2`), a git URL (`https://…[.git][#rev]`, `git@…`) →
 `Pkg.add(url=…)`, or a LOCAL path (`/…`, `~/…`, `./…`, or an existing dir) → `Pkg.develop(path=…)`, so
 it's a dev'd dep, hot-reloadable and carried to remote workers.
 """
 function _pkg_apply(op, name)
-    tokens = filter(!isempty, split(String(name), r"[\s,]+"))
+    tokens = _pkg_tokens(op, name)
     isempty(tokens) && return Dict{String,Any}("ok" => false, "message" => "empty package name")
     o = String(op)
     _await_loads()
@@ -93,6 +100,11 @@ function _pkg_apply_now(o, tokens)
             isempty(s.adds) || Pkg.add(s.adds)
             isempty(s.devs) || Pkg.develop(s.devs)
             return Dict{String,Any}("ok" => true, "message" => "added $(join(s.labels, ", "))")
+        elseif o == "develop"
+            path = abspath(expanduser(only(tokens)))
+            isdir(path) || return Dict{String,Any}("ok" => false, "message" => "no package directory at $path")
+            Pkg.develop(Pkg.PackageSpec(path = path))
+            return Dict{String,Any}("ok" => true, "message" => "added the package at $path")
         else
             return Dict{String,Any}("ok" => false, "message" => "unknown op '$o'")
         end

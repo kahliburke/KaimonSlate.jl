@@ -256,6 +256,17 @@ mean(data)
         @test ReportEngine._pkg_apply("add", " , ")["ok"] == false            # nothing named
     end
 
+    @testset "develop takes one local path, spaces and all" begin
+        RE = ReportEngine
+        winpath = "C:\\Users\\First Last\\week10\\local\\SlatePlotly"
+        @test RE._pkg_tokens("develop", "  $winpath ") == [winpath]
+        @test RE._pkg_tokens("add", "Foo, Bar Baz") == ["Foo", "Bar", "Baz"]
+        @test RE._pkg_tokens("develop", "   ") == String[]
+        missing_dir = joinpath(mktempdir(), "no such package")
+        r = RE._pkg_apply("develop", missing_dir)
+        @test r["ok"] == false && occursin("no package directory", r["message"])
+    end
+
     @testset "the parent project takes the same ops as the notebook env" begin
         RE = ReportEngine
         before = Base.active_project()

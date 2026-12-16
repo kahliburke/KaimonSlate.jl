@@ -2277,7 +2277,7 @@ then re-resolve the active notebook env so the change is visible. `parent` is th
 Restores the active project even on error. Returns `{ok, message}`."
 function __slate_pkg_parent(op, name, parent)
     isempty(String(parent)) && return Dict{String,Any}("ok" => false, "message" => "no parent project")
-    tokens = filter(!isempty, split(String(name), r"[\s,]+"))
+    tokens = _pkg_tokens(op, name)
     isempty(tokens) && return Dict{String,Any}("ok" => false, "message" => "empty package name")
     _await_loads()
     r = with_env_work(() -> _pkg_parent_now(String(op), tokens, String(parent)))
