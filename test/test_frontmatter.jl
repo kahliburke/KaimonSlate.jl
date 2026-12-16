@@ -54,6 +54,18 @@ x = 1
         @test fm.has
     end
 
+    @testset "a {{ }} value in the :title cell resolves in the title block" begin
+        val(repr) = RE.CellOutput("", RE.MimeChunk[], Any[], Any[], RE.BindSpec[], repr, nothing, nothing, 0.0)
+        r = RE.parse_report("#%% md id=ttl title\n# Run {{ a }}\n### Results for {{ b }} cases\nBy {{ c }}\n")
+        r.cells[1].interp = [val("1"), val("12"), val("me")]
+        fm = NS.report_frontmatter(r)
+        # Each part takes the value of its own `{{ }}`, also after the `{{ }}` of an earlier line.
+        @test (fm.title, fm.subtitle, fm.byline) == ("Run 1", "Results for 12 cases", "By me")
+        # A value that the cell does not have yet keeps its source.
+        r.cells[1].interp = [val("1")]
+        @test NS.report_frontmatter(r).subtitle == "Results for {{ b }} cases"
+    end
+
     @testset "no :title cell → title falls back to the first markdown H1 (not the filename)" begin
         r = RE.parse_report("#%% md id=intro\n# Real Title\nsome intro\n\n#%% code id=c\n1+1\n"; title = "notebook-file")
         fm = NS.report_frontmatter(r)

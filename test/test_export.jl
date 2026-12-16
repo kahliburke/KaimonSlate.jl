@@ -2166,6 +2166,26 @@ end
     @test NS._has_html_output(hc)                            # `html_fragment`, not just `text/html`
 end
 
+@testset "Typst export — a {{ }} value with a picture of its own prints as that picture" begin
+    # A plotting library such as Makie shows a figure as image bytes in the value's own output. There is
+    # no `slate_render` component to capture, so the value prints as its picture, vector first.
+    val(display, repr = "") = _RE.CellOutput("", display, Any[], Any[], _RE.BindSpec[], repr, nothing, nothing, 1.0)
+    png, svg = _RE.MimeChunk("image/png", UInt8[1, 2]), _RE.MimeChunk("image/svg+xml", Vector{UInt8}("<svg/>"))
+    c = _RE.parse_report("#%% md id=m\n@md\"\"\"\nBefore.\n\n{{ fig }}\n\nAfter.\n\"\"\"\n").cells[end]
+    dir = mktempdir()
+    stage() = NS._compfig_stager(c, dir, "m", NS._NO_COMPFIGS, nothing)
+    c.interp = [val([png, svg])]
+    md = NS._md_for_typst(c; compfig = stage())
+    @test occursin("![](m_comp1.svg)", md)
+    @test read(joinpath(dir, "m_comp1.svg"), String) == "<svg/>"
+    c.interp = [val([png])]
+    @test stage()(1) == "m_comp1.png"
+    @test read(joinpath(dir, "m_comp1.png")) == UInt8[1, 2]
+    # A value with no picture stays text.
+    c.interp = [val(_RE.MimeChunk[], "7")]
+    @test stage()(1) === nothing
+end
+
 @testset "Typst export — a claimed fence degrades to its source, never to nothing" begin
     # A ```mermaid fence is desugared to an interpolation, so with no capture available the token had
     # nothing to resolve to and the whole block — source included — dropped out of the PDF. That is
