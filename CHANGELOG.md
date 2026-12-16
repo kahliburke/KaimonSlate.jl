@@ -12,6 +12,8 @@ were written when they went out. They are marked.
 
 ## [Unreleased]
 
+## [2.6.1] - 2026-12-15
+
 ### Added
 
 - When a notebook needs a package that ships with it (`local/<name>`, beside the notebook or in its
