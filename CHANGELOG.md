@@ -12,8 +12,28 @@ were written when they went out. They are marked.
 
 ## [Unreleased]
 
+### Added
+
+- When a notebook needs a package that ships with it (`local/<name>`, beside the notebook or in its
+  environment), the missing-package banner offers **Use the bundled copy**, which develops that
+  directory into the environment.
+
+### Changed
+
+- An exported bundle names its vendored packages in its `Project.toml` `[sources]`, so a machine
+  that resolves the bundle again, on another Julia version for instance, keeps the bundled copies.
+
 ### Fixed
 
+- Opening a reconstructed bundle installs its packages again until an install finishes. A failed
+  install stops the open and shows Pkg's last lines.
+- A notebook page exported from a development checkout resolves KaimonSlate from the registry in
+  its `run.jl`. Only an app export uses the exporting checkout.
+- The hub index lists a notebook whose lock is held as busy, without its cell counts, and the rest
+  of the index loads.
+- An inlined output image keeps its proportions when the author sets only its width or height, and
+  a floated image stays inside its cell.
+- Launching an inactive notebook leaves one worker pill in the toolbar.
 - A `{{ echart }}` value in a markdown cell is drawn when the cell renders. It used to appear only
   after a theme or palette change. The deck fits such a chart to its slide, and leaving the deck
   resizes it. Slate skips the redraw when the inline chart has not changed. It disposes the chart
