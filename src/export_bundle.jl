@@ -810,6 +810,14 @@ end
 
 _joinrel(dir, rel) = (rel == "." || isempty(rel)) ? String(dir) : normpath(joinpath(dir, rel))
 
+# Written beside the coords once a reconstructed bundle's environment has instantiated. Extraction and
+# instantiation are separate steps, and only the first is atomic: a failed or interrupted instantiate
+# (a dropped download, a full disk) leaves an extracted tree that looks reusable. Without the marker a
+# later open would reuse it as is, and its cells would fail to load packages that were never installed.
+const _INSTANTIATED = ".slateinstantiated"
+_bundle_instantiated(root::AbstractString) = isfile(joinpath(root, _INSTANTIATED))
+_mark_bundle_instantiated!(root::AbstractString) = (write(joinpath(root, _INSTANTIATED), ""); nothing)
+
 # Persist the expanded project's coordinates so the open/reconstruct paths (and cache hits) know the
 # ENV dir to activate, the PARENT package, and where the notebook landed — without re-deriving.
 _write_coords!(dir; mode, env, parent, notebook) =
@@ -856,7 +864,7 @@ function _tidy_git_checkout!(dir::AbstractString, remote_url::AbstractString)
     # PR): the coords file, the forked-env dir, and any vendored external deps that landed in-tree.
     excl = joinpath(dir, ".git", "info", "exclude")
     try; isdir(dirname(excl)) &&
-        open(io -> foreach(l -> println(io, l), (".slatebundle.json", "/_slate_env/", "/local/")), excl, "a"); catch; end
+        open(io -> foreach(l -> println(io, l), (".slatebundle.json", _INSTANTIATED, "/_slate_env/", "/local/")), excl, "a"); catch; end
     return dir
 end
 

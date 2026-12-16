@@ -873,7 +873,20 @@ function _hydrate_standalone!(nb::LiveNotebook, path::AbstractString)
     end
     try
         rc = _reconstruct_bundle!(path)
-        rc.fresh && _instantiate_env!(rc.envdir; online = online)
+        # A new extraction instantiates; so does one whose last instantiate never finished. A failure
+        # stops the open here, with Pkg's own last words, rather than starting cells against an
+        # environment that is missing packages.
+        if rc.fresh || !_bundle_instantiated(rc.root)
+            rm(joinpath(rc.root, _INSTANTIATED); force = true)
+            tail = String[]
+            ok = _instantiate_env!(rc.envdir; online = line -> begin
+                push!(tail, String(line)); length(tail) > 12 && popfirst!(tail)
+                online(line)
+            end)
+            ok || error("Installing this notebook's packages failed in $(rc.envdir):\n" * join(tail, "\n") *
+                        "\nOpening it again retries the install.")
+            _mark_bundle_instantiated!(rc.root)
+        end
         # Embedded precomputed results → unpack into the local memo store BEFORE the drain, so the
         # expensive cells RESTORE instead of recompute (content-addressed: existing blobs are kept).
         # host-portable keys (manifest/src digests) make the exporter's fullkeys match here.

@@ -311,6 +311,13 @@ include(joinpath(@__DIR__, "..", "src", "export_bundle.jl"))
     @test read(ws, String) == before
 end
 
+@testset "a reconstructed bundle records that its environment installed" begin
+    root = mktempdir()
+    @test !_bundle_instantiated(root)
+    _mark_bundle_instantiated!(root)
+    @test _bundle_instantiated(root)
+end
+
 @testset "_unpack_tree path guard (Windows ghost-expansion regression)" begin
     # The guard compares normpath'd output paths against the destination prefix. On Windows
     # normpath emits BACKSLASHES, and a hardcoded "/" in the prefix silently rejected every
