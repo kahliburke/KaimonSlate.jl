@@ -1332,6 +1332,11 @@ body.wrap-output .output pre { white-space:pre-wrap; word-break:break-word; }
 .slatetable .st-goto { width:3.6em; background:var(--bg3); color:var(--text); border:1px solid var(--accent);
   border-radius:5px; padding:1px 5px; font-size:.74rem; font-family:inherit; }
 .disp.img img { max-width:min(100%, var(--fig-max, 980px)); height:auto; border-radius:4px; display:block; margin-inline:auto; }
+/* The natural size the server adds to an inlined image only reserves layout; an author's CSS width must
+   still scale it in proportion. The marker tells those attributes apart from ones the author wrote. */
+img[data-slate-dims] { height:auto; max-width:100%; }
+/* An HTML output contains its own floats, so a floated image stays in its cell. */
+.disp.html { display:flow-root; }
 /* a returned collection of figures: a grid, its columns set by the count (`_gallery_cols`) */
 .disp.gallery { display:grid; grid-template-columns:repeat(var(--gallery-cols, 2), minmax(0, 1fr)); gap:8px; align-items:start; }
 .disp.gallery .disp.img img { max-width:100%; }

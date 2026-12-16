@@ -2065,6 +2065,7 @@ $(_EXPORT_HL_CSS)
 .ansi-reverse{filter:invert(1);}
 .exp-out pre{margin:0;white-space:pre-wrap;} .exp-out .dispwrap,.disp.img{padding:10px 14px;}
 .disp.img img{max-width:100%;height:auto;border-radius:4px;display:block;}
+img[data-slate-dims]{height:auto;max-width:100%;} .disp.html{display:flow-root;}
 .disp.latex{padding:6px 14px;overflow-x:auto;} .katex{font-size:1.1em;}
 /* `@bind` controls in a frozen page. Disabled until the client finds shipped data it can drive them
    with, so the dimmed state is the DEFAULT and an enabled control is the exception — a reader can tell

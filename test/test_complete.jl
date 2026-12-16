@@ -144,6 +144,17 @@ end
     @test occursin("/api/nbX/blob/", out)          # data-URI replaced with a cached blob URL
     @test !occursin("data:image", out)
     @test occursin("width=\"640\"", out) && occursin("height=\"480\"", out)   # dims reserved → no layout shift
+    @test occursin(" data-slate-dims", out)        # marked, so the stylesheet keeps the ratio under a CSS width
+    # A CSS width in `style` is not a dimension attribute: the natural size is still reserved, marked.
+    styled = NS._externalize_blobs("nbX", "<img src=\"data:image/png;base64,$png\" style=\"width:240px;float:right\" />")
+    @test occursin("width=\"640\"", styled) && occursin(" data-slate-dims", styled)
+    # The author's own width/height attributes are theirs: nothing is added over them.
+    for tag in ("<img width=\"200\" src=\"data:image/png;base64,$png\">",
+                "<img src=\"data:image/png;base64,$png\" height=\"50\">")
+        authored = NS._externalize_blobs("nbX", tag)
+        @test occursin("/api/nbX/blob/", authored)
+        @test !occursin("data-slate-dims", authored) && !occursin("\"640\"", authored) && !occursin("\"480\"", authored)
+    end
     m = match(r"/api/nbX/blob/([0-9a-f]+)", out)
     @test m !== nothing
     b = NS.blob_get("nbX/" * m.captures[1])
